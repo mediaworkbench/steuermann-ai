@@ -115,3 +115,10 @@ def test_server_allowlist_forwards_cognitive_memory_enabled():
     assert forwarded["allowed_tools"] == ["t"]
     assert forwarded["memory_enabled"] is False
     assert forwarded["workspace_writeback_document"] == {"id": "d"}
+
+
+def test_server_allowlist_forwards_create_mode_writeback_target():
+    from universal_agentic_framework.server import _request_driven_state
+
+    target = {"mode": "create", "id": None, "filename": None, "extension": ".md", "mime_type": "text/markdown"}
+    assert _request_driven_state({"workspace_writeback_document": target})["workspace_writeback_document"] == target

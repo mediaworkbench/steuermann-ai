@@ -8,6 +8,7 @@ import {
   Compass,
   ExternalLink,
   FileEdit,
+  FilePlus,
   Search,
   Settings,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { MarkdownMessage } from "@/components/MarkdownMessage";
 import { ReasoningBox } from "@/components/ReasoningBox";
 import { ChatMessageShell } from "@/components/product/ChatMessageShell";
 import { useI18n } from "@/hooks/useI18n";
+import type { CompactWriteback } from "@/lib/writeback";
 
 function nodeStatusIcon(
   nodeStatus: string | null,
@@ -42,8 +44,8 @@ interface StreamingMessageProps {
   isThinking: boolean;
   nodeStatus: string | null;
   toolCallStatus: { name: string; status: "start" | "end"; label: string } | null;
-  /** Filename of the document being written back, or null if not a writeback turn. */
-  compactWritebackDoc: string | null;
+  /** Document being updated or created, or null if not a writeback turn. */
+  compactWriteback: CompactWriteback | null;
   /** Pre-split SUMMARY section for the compact writeback view. */
   writebackSummary: string;
 }
@@ -56,7 +58,7 @@ export function StreamingMessage({
   isThinking,
   nodeStatus,
   toolCallStatus,
-  compactWritebackDoc,
+  compactWriteback,
   writebackSummary,
 }: StreamingMessageProps) {
   const { t } = useI18n();
@@ -88,9 +90,9 @@ export function StreamingMessage({
           <ReasoningBox content={thinkingContent} isStreaming={isThinking} />
         )}
 
-        {isStreaming && streamingContent && compactWritebackDoc ? (
-          /* Compact writeback view: SUMMARY + "Updating document…" — the
-             full DOCUMENT body is saved, not streamed into the chat. */
+        {isStreaming && streamingContent && compactWriteback ? (
+          /* Compact writeback view: SUMMARY + "Updating/Creating document…" —
+             the full DOCUMENT body is saved, not streamed into the chat. */
           <div
             className="px-1 text-base leading-relaxed text-foreground"
             aria-live="polite"
@@ -100,8 +102,23 @@ export function StreamingMessage({
               <MarkdownMessage content={deferredWritebackSummary} />
             )}
             <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground animate-pulse">
-              <FileEdit size={13} className="shrink-0" />
-              <span>{t("chat.updatingDocument", { name: compactWritebackDoc })}</span>
+              {compactWriteback.mode === "create" ? (
+                <>
+                  <FilePlus size={13} className="shrink-0" />
+                  <span>
+                    {t("chat.creatingDocument", {
+                      name: compactWriteback.filename ?? t("chat.newDocument"),
+                    })}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <FileEdit size={13} className="shrink-0" />
+                  <span>
+                    {t("chat.updatingDocument", { name: compactWriteback.filename ?? "" })}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         ) : isStreaming && streamingContent ? (

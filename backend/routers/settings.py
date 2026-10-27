@@ -1269,8 +1269,6 @@ _WORKSPACE_TABLES = [
     "workspace_document_versions",
     "workspace_documents",
     "chat_document_refs",
-    "conversation_workspace_operations",
-    "conversation_workspaces",
 ]
 
 _MEMORY_TABLES = [

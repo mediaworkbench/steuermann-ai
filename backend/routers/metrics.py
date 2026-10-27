@@ -48,7 +48,6 @@ async def get_metrics() -> Dict[str, Any]:
         "attachments": {},
         "attachment_retries": {},
         "profile_guardrails": {},
-        "workspace": {},
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -186,50 +185,6 @@ async def get_metrics() -> Dict[str, Any]:
         value = extract_value(result)
         if value is not None:
             metrics["profile_guardrails"]["profile_id_mismatch_total"] = value
-
-    # Workspace operation metrics
-    workspace_created_results = await client.query('sum(langgraph_workspace_created_total)')
-    for result in workspace_created_results:
-        value = extract_value(result)
-        if value is not None:
-            metrics["workspace"]["created_total"] = value
-
-    workspace_write_allowed_results = await client.query('sum(langgraph_workspace_write_allowed_total)')
-    for result in workspace_write_allowed_results:
-        value = extract_value(result)
-        if value is not None:
-            metrics["workspace"]["write_allowed_total"] = value
-
-    workspace_write_denied_results = await client.query('sum(langgraph_workspace_write_denied_total)')
-    for result in workspace_write_denied_results:
-        value = extract_value(result)
-        if value is not None:
-            metrics["workspace"]["write_denied_total"] = value
-
-    workspace_intent_denied_results = await client.query(
-        'sum by (operation, reason) (langgraph_workspace_intent_denied_total)'
-    )
-    for result in workspace_intent_denied_results:
-        labels = result.get("metric", {})
-        operation = labels.get("operation", "unknown")
-        reason = labels.get("reason", "unknown")
-        value = extract_value(result)
-        if value is not None:
-            key = f"{operation}/{reason}"
-            metrics["workspace"]["intent_denied"] = metrics["workspace"].get("intent_denied", {})
-            metrics["workspace"]["intent_denied"][key] = value
-
-    workspace_revised_copy_results = await client.query('sum(langgraph_workspace_revised_copy_created_total)')
-    for result in workspace_revised_copy_results:
-        value = extract_value(result)
-        if value is not None:
-            metrics["workspace"]["revised_copy_created_total"] = value
-
-    workspace_cleanup_deleted_results = await client.query('sum(langgraph_workspace_cleanup_deleted_total)')
-    for result in workspace_cleanup_deleted_results:
-        value = extract_value(result)
-        if value is not None:
-            metrics["workspace"]["cleanup_deleted_total"] = value
 
     return metrics
 

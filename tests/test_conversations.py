@@ -10,7 +10,7 @@ For CI / local fast-run we mock the ConversationStore instead of hitting the DB.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock
@@ -18,8 +18,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.attachments import AttachmentManagerConfig, ChatAttachmentManager, ChatWorkspaceManager, UserWorkspaceFileManager, WorkspaceManagerConfig
-from backend.fastapi_app import _run_workspace_startup_cleanup
+from backend.attachments import AttachmentManagerConfig, ChatAttachmentManager, UserWorkspaceFileManager, WorkspaceManagerConfig
 
 # ── Minimal ConversationStore mock ────────────────────────────────────
 
@@ -271,75 +270,6 @@ class FakeConversationStore:
         return [rows_by_id[attachment_id] for attachment_id in attachment_ids if attachment_id in rows_by_id]
 
 
-class FakeWorkspaceStore:
-    def __init__(self) -> None:
-        self._workspaces: Dict[str, Dict[str, Any]] = {}
-        self._operations: List[Dict[str, Any]] = []
-
-    def upsert_workspace(self, conversation_id: str, user_id: str, root_path: str, expires_at=None, status: str = "active"):
-        now = datetime.now(timezone.utc).isoformat()
-        workspace = self._workspaces.get(conversation_id, {
-            "conversation_id": conversation_id,
-            "created_at": now,
-        })
-        workspace.update(
-            {
-                "conversation_id": conversation_id,
-                "user_id": user_id,
-                "root_path": root_path,
-                "status": status,
-                "updated_at": now,
-                "last_activity_at": now,
-                "expires_at": expires_at.isoformat() if hasattr(expires_at, "isoformat") else expires_at,
-            }
-        )
-        self._workspaces[conversation_id] = workspace
-        return dict(workspace)
-
-    def get_workspace(self, conversation_id: str, include_inactive: bool = False):
-        workspace = self._workspaces.get(conversation_id)
-        if not workspace:
-            return None
-        if not include_inactive and workspace.get("status") != "active":
-            return None
-        return dict(workspace)
-
-    def touch_workspace(self, conversation_id: str, expires_at=None):
-        workspace = self._workspaces.get(conversation_id)
-        if not workspace:
-            return None
-        workspace["updated_at"] = datetime.now(timezone.utc).isoformat()
-        workspace["last_activity_at"] = workspace["updated_at"]
-        workspace["status"] = "active"
-        if expires_at is not None:
-            workspace["expires_at"] = expires_at.isoformat() if hasattr(expires_at, "isoformat") else expires_at
-        return dict(workspace)
-
-    def list_expired_workspaces(self, reference_time=None, limit: int = 500):
-        effective_reference = reference_time or datetime.now(timezone.utc)
-        results = []
-        for workspace in self._workspaces.values():
-            expires_at = workspace.get("expires_at")
-            if not expires_at or workspace.get("status") == "deleted":
-                continue
-            expires_dt = datetime.fromisoformat(expires_at) if isinstance(expires_at, str) else expires_at
-            if expires_dt and expires_dt <= effective_reference:
-                results.append(dict(workspace))
-        return results[:limit]
-
-    def delete_workspace_record(self, conversation_id: str) -> bool:
-        return self._workspaces.pop(conversation_id, None) is not None
-
-    def log_workspace_operation(self, **kwargs):
-        entry = {
-            "id": len(self._operations) + 1,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            **kwargs,
-        }
-        self._operations.append(entry)
-        return entry
-
-
 class FakeWorkspaceDocumentStore:
     def __init__(self) -> None:
         self._documents: Dict[str, Dict[str, Any]] = {}
@@ -418,15 +348,10 @@ def client(fake_store, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         )
     )
     app.state.chat_attachment_manager = attachment_manager
-    app.state.chat_workspace_manager = ChatWorkspaceManager(
-        attachment_manager=attachment_manager,
-        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces", retention_hours=24),
-    )
-    app.state.conversation_workspace_store = FakeWorkspaceStore()
     app.state.workspace_document_store = FakeWorkspaceDocumentStore()
     app.state.user_workspace_file_manager = UserWorkspaceFileManager(
         attachment_manager=attachment_manager,
-        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces", retention_hours=24),
+        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces"),
     )
 
     with TestClient(app, raise_server_exceptions=False) as c:
@@ -761,84 +686,6 @@ class TestAttachments:
         resp = client.delete("/api/conversations/c1/attachments/missing")
 
         assert resp.status_code == 404
-
-
-class TestWorkspace:
-    def test_materialize_attachment_creates_workspace_file(self, client, fake_store, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("CHAT_WORKSPACE_ENABLED", "true")
-        fake_store.create_conversation("c1", "u1", "Workspace test")
-
-        upload = client.post(
-            "/api/conversations/c1/attachments",
-            data={"user_id": "u1"},
-            files={"file": ("notes.md", b"# Notes\nHello\n", "text/markdown")},
-        )
-        attachment_id = upload.json()["attachment"]["id"]
-
-        resp = client.post(
-            "/api/conversations/c1/workspace/materialize",
-            json={"attachment_id": attachment_id},
-        )
-
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["file"]["relative_path"] == "notes.md"
-        assert body["workspace"]["conversation_id"] == "c1"
-
-    def test_get_workspace_lists_materialized_files(self, client, fake_store, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("CHAT_WORKSPACE_ENABLED", "true")
-        fake_store.create_conversation("c1", "u1", "Workspace test")
-
-        upload = client.post(
-            "/api/conversations/c1/attachments",
-            data={"user_id": "u1"},
-            files={"file": ("draft.txt", b"Hello", "text/plain")},
-        )
-        attachment_id = upload.json()["attachment"]["id"]
-        client.post(
-            "/api/conversations/c1/workspace/materialize",
-            json={"attachment_id": attachment_id},
-        )
-
-        resp = client.get("/api/conversations/c1/workspace")
-
-        assert resp.status_code == 200
-        files = resp.json()["files"]
-        assert len(files) == 1
-        assert files[0]["relative_path"] == "draft.txt"
-
-
-class TestWorkspaceCleanup:
-    def test_startup_cleanup_removes_expired_workspace(self, tmp_path: Path):
-        from fastapi import FastAPI
-
-        app = FastAPI()
-        attachment_manager = ChatAttachmentManager(
-            AttachmentManagerConfig(root_dir=tmp_path / "chat-workspaces", max_file_bytes=128, retention_hours=24)
-        )
-        workspace_manager = ChatWorkspaceManager(
-            attachment_manager=attachment_manager,
-            config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces", retention_hours=24),
-        )
-        workspace_store = FakeWorkspaceStore()
-
-        workspace_dir = workspace_manager.get_workspace_dir("expired-conv")
-        (workspace_dir / "old.md").write_text("stale", encoding="utf-8")
-        workspace_store.upsert_workspace(
-            conversation_id="expired-conv",
-            user_id="u1",
-            root_path=str(workspace_dir),
-            expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
-        )
-
-        app.state.chat_workspace_manager = workspace_manager
-        app.state.conversation_workspace_store = workspace_store
-
-        _run_workspace_startup_cleanup(app)
-
-        assert not workspace_dir.exists()
-        assert workspace_store.get_workspace("expired-conv", include_inactive=True) is None
-        assert any(op["operation"] == "cleanup_workspace" for op in workspace_store._operations)
 
 
 # ── ConversationStore.update_assistant_node_trace_by_turn (wrapper unit test) ──

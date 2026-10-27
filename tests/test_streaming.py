@@ -20,9 +20,7 @@ from fastapi.testclient import TestClient
 from backend.attachments import (
     AttachmentManagerConfig,
     ChatAttachmentManager,
-    ChatWorkspaceManager,
     UserWorkspaceFileManager,
-    WorkspaceManagerConfig,
 )
 from backend.circuit_breaker import CircuitState
 from backend.db import WorkspaceVersionConflictError
@@ -74,11 +72,6 @@ class FakeConversationStore:
 class FakeAttachmentStore:
     def get_attachments_by_ids(self, conversation_id: str, attachment_ids: list[str], include_inactive: bool = False):
         return []
-
-
-class FakeWorkspaceStore:
-    def log_workspace_operation(self, **kwargs) -> Dict[str, Any]:
-        return {}
 
 
 class FakeWorkspaceDocumentStore:
@@ -261,7 +254,7 @@ def stream_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
             pass
 
         def json(self) -> Dict[str, Any]:
-            return {"choices": [{"message": {"content": '{"edit": false, "save": false, "new_version": false}'}}]}
+            return {"choices": [{"message": {"content": '{"edit": false, "save": false, "new_file": false}'}}]}
 
     class _FakeHttpx:
         AsyncClient = _FakeAsyncClientStream
@@ -286,7 +279,6 @@ def stream_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     app.state.settings_store = FakeSettingsStore()
     app.state.llm_capability_probe_store = FakeLLMCapabilityProbeStore()
     app.state.conversation_attachment_store = FakeAttachmentStore()
-    app.state.conversation_workspace_store = FakeWorkspaceStore()
 
     workspace_document_store = FakeWorkspaceDocumentStore()
     app.state.workspace_document_store = workspace_document_store
@@ -295,10 +287,6 @@ def stream_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         AttachmentManagerConfig(root_dir=tmp_path / "chat-workspaces")
     )
     app.state.chat_attachment_manager = attachment_manager
-    app.state.chat_workspace_manager = ChatWorkspaceManager(
-        attachment_manager=attachment_manager,
-        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces", retention_hours=24),
-    )
     app.state.user_workspace_file_manager = UserWorkspaceFileManager(
         tmp_path / "user-workspace"
     )
@@ -454,8 +442,8 @@ def test_chat_stream_workspace_writeback_uses_streaming_path(
 
     monkeypatch.setattr(chat_module, "_should_check_workspace_intent", lambda docs, atts: True)
 
-    async def _fake_classify(message: str, language: str = "en") -> Dict[str, Any]:
-        return {"edit": True, "save": True, "new_version": False}
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": True, "save": True, "new_file": False}
 
     monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
 
@@ -484,8 +472,8 @@ def test_chat_stream_writeback_pending_emitted_before_token_events(
 
     monkeypatch.setattr(chat_module, "_should_check_workspace_intent", lambda docs, atts: True)
 
-    async def _fake_classify(message: str, language: str = "en") -> Dict[str, Any]:
-        return {"edit": True, "save": True, "new_version": False}
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": True, "save": True, "new_file": False}
 
     monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
 
@@ -537,8 +525,8 @@ def test_chat_stream_writeback_event_includes_persisted_content(
 
     monkeypatch.setattr(chat_module, "_should_check_workspace_intent", lambda docs, atts: True)
 
-    async def _fake_classify(message: str, language: str = "en") -> Dict[str, Any]:
-        return {"edit": True, "save": True, "new_version": False}
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": True, "save": True, "new_file": False}
 
     monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
 
@@ -592,8 +580,8 @@ def test_chat_stream_multi_doc_save_intent_emits_warning_no_writeback(
 
     monkeypatch.setattr(chat_module, "_should_check_workspace_intent", lambda docs, atts: True)
 
-    async def _fake_classify(message: str, language: str = "en") -> Dict[str, Any]:
-        return {"edit": True, "save": True, "new_version": False}
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": True, "save": True, "new_file": False}
 
     monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
 
@@ -628,8 +616,8 @@ def test_chat_stream_image_only_save_intent_emits_warning_no_writeback(
 
     monkeypatch.setattr(chat_module, "_should_check_workspace_intent", lambda docs, atts: True)
 
-    async def _fake_classify(message: str, language: str = "en") -> Dict[str, Any]:
-        return {"edit": True, "save": True, "new_version": False}
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": True, "save": True, "new_file": False}
 
     monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
 
@@ -664,8 +652,8 @@ def test_chat_stream_writeback_conflict_emits_warning_no_saved_writeback(
 
     monkeypatch.setattr(chat_module, "_should_check_workspace_intent", lambda docs, atts: True)
 
-    async def _fake_classify(message: str, language: str = "en") -> Dict[str, Any]:
-        return {"edit": True, "save": True, "new_version": False}
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": True, "save": True, "new_file": False}
 
     monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
 
@@ -874,8 +862,8 @@ def test_chat_stream_upstream_error_event_skips_writeback_and_marks_stopped(
     workspace_document_store.add(_make_text_doc("doc-2"))
     monkeypatch.setattr(chat_module, "_should_check_workspace_intent", lambda docs, atts: True)
 
-    async def _fake_classify(message: str, language: str = "en") -> Dict[str, Any]:
-        return {"edit": True, "save": True, "new_version": False}
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": True, "save": True, "new_file": False}
 
     monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
     writebacks: list = []
@@ -938,3 +926,105 @@ def test_chat_stream_4xx_upstream_releases_half_open_probe(stream_client, monkey
 
     assert breaker.state == CircuitState.HALF_OPEN
     assert breaker._half_open_calls == 0
+
+
+# ── Tests: create mode (agent-created workspace documents) ────────────────────
+
+_SSE_CREATE_RESPONSE = (
+    "event: token\ndata: {\"delta\": \"FILENAME: notes.md\\nSUMMARY:\\nYour notes.\\n\\nDOCUMENT:\\n# Notes\"}\n\n"
+    "event: metadata\ndata: {\"tokens_used\": 15, \"model_used\": \"test-model\", \"tool_results\": {}, "
+    "\"sources\": [], \"loaded_memory\": [], \"finish_reason\": \"stop\"}\n\n"
+    "data: [DONE]\n\n"
+)
+
+
+def _patch_new_file_intent(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": False, "save": True, "new_file": True}
+
+    monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
+
+
+def test_chat_stream_create_mode_events(stream_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Create mode: writeback_pending (mode=create) before tokens, then a `created`
+    writeback event after metadata carrying the clean confirmation."""
+    test_client, _, fake_client, _ = stream_client
+    _patch_new_file_intent(monkeypatch)
+    monkeypatch.setattr(fake_client, "_response_body", _SSE_CREATE_RESPONSE)
+    created_with: Dict[str, Any] = {}
+
+    def _fake_create(_request, **kwargs):
+        created_with.update(kwargs)
+        return {
+            "status": "created",
+            "document_id": "new-doc",
+            "filename": "notes.md",
+            "version": 1,
+            "size_bytes": 7,
+            "mime_type": "text/markdown",
+        }
+
+    monkeypatch.setattr(chat_module, "_create_workspace_document_from_response", _fake_create)
+
+    response = test_client.post(
+        "/api/chat/stream",
+        json={"message": "Write your last answer into a markdown file", "user_id": "u1"},
+    )
+
+    events = parse_sse_stream(response.text)
+    event_types = [e["event"] for e in events]
+    assert event_types.index("writeback_pending") < event_types.index("token")
+    assert event_types.index("metadata") < event_types.index("writeback")
+    pending = json.loads(events[event_types.index("writeback_pending")]["data"])
+    assert pending == {"mode": "create", "document_id": None, "filename": None, "version": None}
+    assert fake_client.last_request_json["workspace_writeback_document"]["mode"] == "create"
+
+    wb = json.loads(events[event_types.index("writeback")]["data"])
+    assert wb["status"] == "created"
+    assert wb["summary"] == "Your notes."
+    assert wb["persisted_content"] == "Created `notes.md` in your workspace.\n\nYour notes."
+    assert created_with["new_file"]["extension"] == ".md"
+
+
+def test_chat_stream_truncated_answer_skips_create(stream_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_client, _, fake_client, _ = stream_client
+    _patch_new_file_intent(monkeypatch)
+    monkeypatch.setattr(
+        fake_client, "_response_body", _SSE_CREATE_RESPONSE.replace('"stop"', '"length"')
+    )
+
+    def _must_not_create(*_args, **_kwargs):
+        raise AssertionError("a truncated answer must not be written")
+
+    monkeypatch.setattr(chat_module, "_create_workspace_document_from_response", _must_not_create)
+
+    response = test_client.post(
+        "/api/chat/stream",
+        json={"message": "Write your last answer into a markdown file", "user_id": "u1"},
+    )
+
+    events = parse_sse_stream(response.text)
+    assert not [e for e in events if e["event"] == "writeback"]
+    warnings = [json.loads(e["data"])["message"] for e in events if e["event"] == "warning"]
+    assert any("output limit" in w for w in warnings)
+
+
+def test_chat_stream_create_failure_warns(stream_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_client, _, fake_client, _ = stream_client
+    _patch_new_file_intent(monkeypatch)
+    monkeypatch.setattr(fake_client, "_response_body", _SSE_CREATE_RESPONSE)
+
+    def _fail(*_args, **_kwargs):
+        raise chat_module.HTTPException(status_code=400, detail="Refusing to create an empty workspace document")
+
+    monkeypatch.setattr(chat_module, "_create_workspace_document_from_response", _fail)
+
+    response = test_client.post(
+        "/api/chat/stream",
+        json={"message": "Write your last answer into a markdown file", "user_id": "u1"},
+    )
+
+    events = parse_sse_stream(response.text)
+    assert not [e for e in events if e["event"] == "writeback"]
+    warnings = [json.loads(e["data"])["message"] for e in events if e["event"] == "warning"]
+    assert chat_module._CREATE_FAILED_WARNING in warnings

@@ -310,12 +310,12 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       const stopped = manualStopRef.current || wasCancelled;
       const interrupted = !stopped && streamError != null;
       if (belongsToActive && (streamingContent || stopped)) {
-        // On a successful writeback, commit the clean confirmation the backend
-        // persisted (not the raw SUMMARY:/DOCUMENT: blob) so the bubble survives
-        // a reload unchanged. A cancelled stream never wrote back.
+        // On a successful save/create, commit the clean confirmation the backend
+        // persisted (not the raw FILENAME:/SUMMARY:/DOCUMENT: blob) so the bubble
+        // survives a reload unchanged. A cancelled stream never wrote back.
         const wb = finalMetadata?.workspace_document_writeback;
         const committedContent =
-          !stopped && wb?.status === "saved" && wb.persisted_content
+          !stopped && (wb?.status === "saved" || wb?.status === "created") && wb.persisted_content
             ? wb.persisted_content
             : streamingContent;
         setMessages((prev) => [

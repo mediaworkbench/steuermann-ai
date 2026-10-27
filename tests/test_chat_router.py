@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, Optional
@@ -11,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
-from backend.attachments import AttachmentManagerConfig, ChatAttachmentManager, ChatWorkspaceManager, UserWorkspaceFileManager, WorkspaceManagerConfig
+from backend.attachments import AttachmentManagerConfig, ChatAttachmentManager, UserWorkspaceFileManager, WorkspaceManagerConfig
 from backend.db import WorkspaceVersionConflictError
 from backend.rate_limit import limiter
 from backend.routers import chat as chat_module
@@ -81,60 +80,6 @@ class FakeAttachmentStore:
         return None
 
 
-class FakeWorkspaceStore:
-    def __init__(self) -> None:
-        self._workspaces: Dict[str, Dict[str, Any]] = {}
-        self._operations: list[Dict[str, Any]] = []
-
-    def get_workspace(self, conversation_id: str, include_inactive: bool = False):
-        workspace = self._workspaces.get(conversation_id)
-        if not workspace:
-            return None
-        if not include_inactive and workspace.get("status") != "active":
-            return None
-        return dict(workspace)
-
-    def upsert_workspace(self, conversation_id: str, user_id: str, root_path: str, expires_at=None, status: str = "active"):
-        now = datetime.now(timezone.utc).isoformat()
-        workspace = self._workspaces.get(conversation_id, {
-            "conversation_id": conversation_id,
-            "created_at": now,
-        })
-        workspace.update(
-            {
-                "conversation_id": conversation_id,
-                "user_id": user_id,
-                "root_path": root_path,
-                "status": status,
-                "updated_at": now,
-                "last_activity_at": now,
-                "expires_at": expires_at.isoformat() if hasattr(expires_at, "isoformat") else expires_at,
-            }
-        )
-        self._workspaces[conversation_id] = workspace
-        return dict(workspace)
-
-    def touch_workspace(self, conversation_id: str, expires_at=None):
-        workspace = self._workspaces.get(conversation_id)
-        if not workspace:
-            return None
-        workspace["status"] = "active"
-        workspace["updated_at"] = datetime.now(timezone.utc).isoformat()
-        workspace["last_activity_at"] = workspace["updated_at"]
-        if expires_at is not None:
-            workspace["expires_at"] = expires_at.isoformat() if hasattr(expires_at, "isoformat") else expires_at
-        return dict(workspace)
-
-    def log_workspace_operation(self, **kwargs):
-        entry = {
-            "id": len(self._operations) + 1,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            **kwargs,
-        }
-        self._operations.append(entry)
-        return entry
-
-
 class FakeWorkspaceDocumentStore:
     def __init__(self, documents: Optional[list[Dict[str, Any]]] = None) -> None:
         self._documents = documents or []
@@ -183,6 +128,39 @@ class FakeWorkspaceDocumentStore:
     def count_documents(self, user_id: str) -> int:
         return sum(1 for row in self._documents if row["user_id"] == user_id)
 
+    def create_document(
+        self,
+        document_id: str,
+        user_id: str,
+        filename: str,
+        stored_path: str,
+        mime_type: str,
+        size_bytes: int,
+        sha256: str,
+        content_text: str,
+        source: str = "user",
+    ):
+        row = {
+            "id": document_id,
+            "user_id": user_id,
+            "filename": filename,
+            "stored_path": stored_path,
+            "mime_type": mime_type,
+            "size_bytes": size_bytes,
+            "sha256": sha256,
+            "content_text": content_text,
+            "version": 1,
+            "last_source": source,
+        }
+        self._documents.append(row)
+        return row
+
+    def filename_exists(self, user_id: str, filename: str) -> bool:
+        return any(
+            row["user_id"] == user_id and row["filename"].casefold() == filename.casefold()
+            for row in self._documents
+        )
+
 
 class FakeLLMCapabilityProbeStore:
     def list_probe_results(self, profile_id: str, limit: int = 100) -> list[Dict[str, Any]]:
@@ -230,11 +208,13 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
                 "profile_id": _FakeAsyncClient.response_profile_id,
                 "tool_results": {},
                 "sources": [],
+                "finish_reason": _FakeAsyncClient.response_finish_reason,
             }
 
     class _FakeAsyncClient:
         response_content = "Attachment-aware answer"
         response_profile_id = "safety"
+        response_finish_reason = "stop"
 
         def __init__(self, *args, **kwargs) -> None:
             self.last_json = None
@@ -286,13 +266,8 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         AttachmentManagerConfig(root_dir=tmp_path / "chat-workspaces")
     )
     app.state.chat_attachment_manager = attachment_manager
-    app.state.chat_workspace_manager = ChatWorkspaceManager(
-        attachment_manager=attachment_manager,
-        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces", retention_hours=24),
-    )
-    app.state.conversation_workspace_store = FakeWorkspaceStore()
     user_workspace_manager = UserWorkspaceFileManager(
-        WorkspaceManagerConfig(root_dir=tmp_path / "user-workspaces", retention_hours=24)
+        WorkspaceManagerConfig(root_dir=tmp_path / "user-workspaces")
     )
     stored_metadata = user_workspace_manager.store_document_file(
         user_id="u1",
@@ -1139,90 +1114,6 @@ def test_extract_writeback_summary_tolerates_single_newline() -> None:
     assert chat_module._extract_writeback_summary(content) == "Tightened the intro."
 
 
-def test_workspace_write_revised_requires_explicit_intent(client, monkeypatch: pytest.MonkeyPatch) -> None:
-    test_client, _, _ = client
-    monkeypatch.setenv("CHAT_WORKSPACE_ENABLED", "true")
-
-    tracked_intent_denials: list[tuple[str, str, str]] = []
-
-    def _track_intent_denied(profile_name: str, operation: str, reason: str) -> None:
-        tracked_intent_denials.append((profile_name, operation, reason))
-
-    monkeypatch.setattr(chat_module, "track_workspace_intent_denied", _track_intent_denied)
-
-    response = test_client.post(
-        "/api/chat",
-        json={
-            "message": "summarize this draft",
-            "user_id": "u1",
-            "language": "en",
-            "conversation_id": "conv-1",
-            "workspace_action": {
-                "operation": "write_revised_copy",
-                "path": "notes.md",
-                "content": "Updated text",
-            },
-        },
-    )
-
-    assert response.status_code == 400
-    assert "explicit edit intent" in response.json()["detail"]
-    assert tracked_intent_denials == [
-        (chat_module.PROFILE_ID, "write_revised_copy", "explicit_edit_intent_required")
-    ]
-
-
-def test_workspace_write_revised_creates_revised_copy(client, monkeypatch: pytest.MonkeyPatch) -> None:
-    test_client, _, _ = client
-    monkeypatch.setenv("CHAT_WORKSPACE_ENABLED", "true")
-
-    workspace_dir = test_client.app.state.chat_workspace_manager.get_workspace_dir("conv-1")
-    source_file = workspace_dir / "notes.md"
-    source_file.write_text("Original text", encoding="utf-8")
-
-    response = test_client.post(
-        "/api/chat",
-        json={
-            "message": "rewrite the uploaded markdown file",
-            "user_id": "u1",
-            "language": "en",
-            "conversation_id": "conv-1",
-            "workspace_action": {
-                "operation": "write_revised_copy",
-                "path": "notes.md",
-                "content": "Updated text",
-            },
-        },
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["metadata"]["workspace_action"]["revised_path"] == "notes.revised.md"
-    assert source_file.read_text(encoding="utf-8") == "Original text"
-    assert (workspace_dir / "notes.revised.md").read_text(encoding="utf-8") == "Updated text"
-
-
-def test_workspace_read_rejects_path_escape(client, monkeypatch: pytest.MonkeyPatch) -> None:
-    test_client, _, _ = client
-    monkeypatch.setenv("CHAT_WORKSPACE_ENABLED", "true")
-
-    response = test_client.post(
-        "/api/chat",
-        json={
-            "message": "read the workspace file",
-            "user_id": "u1",
-            "language": "en",
-            "conversation_id": "conv-1",
-            "workspace_action": {
-                "operation": "read_workspace_file",
-                "path": "../secrets.txt",
-            },
-        },
-    )
-
-    assert response.status_code == 400
-    assert "escapes" in response.json()["detail"].lower()
-
 def _doc_resolution_request(conv_store, doc_store):
     from types import SimpleNamespace
 
@@ -1282,3 +1173,373 @@ def test_history_inference_uses_newest_messages() -> None:
     resolved = _resolve_workspace_documents(_doc_resolution_request(conv, docs), body, "u1")
 
     assert [d["id"] for d in resolved] == ["doc-new"]
+
+
+# ── Agent-created workspace documents (create mode) ─────────────────────────
+
+_CREATE_ANSWER = (
+    "FILENAME: kubernetes-notes.md\n"
+    "SUMMARY:\nYour Kubernetes notes as a markdown file.\n\n"
+    "DOCUMENT:\n# Kubernetes\nPods, services and deployments."
+)
+
+
+def _created_docs(test_client) -> list[Dict[str, Any]]:
+    store = test_client.app.state.workspace_document_store
+    return [d for d in store.list_documents("u1") if d.get("last_source") == "assistant" and d["version"] == 1]
+
+
+def test_chat_creates_new_document_when_asked_to_write_answer_to_file(client) -> None:
+    test_client, conversation_store, fake_async_client = client
+    fake_async_client.response_content = _CREATE_ANSWER
+
+    response = test_client.post(
+        "/api/chat",
+        json={
+            "message": "Write your last answer into a markdown file",
+            "user_id": "u1",
+            "language": "en",
+            "conversation_id": "conv-1",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    wb = body["metadata"]["workspace_document_writeback"]
+    assert wb["status"] == "created"
+    assert wb["filename"] == "kubernetes-notes.md"
+    assert wb["version"] == 1
+    assert wb["mime_type"] == "text/markdown"
+    # The graph got a create-mode target (no existing document to revise).
+    sent = fake_async_client.last_request_json["workspace_writeback_document"]
+    assert sent["mode"] == "create"
+    assert sent["id"] is None
+    assert sent["extension"] == ".md"
+    stored = test_client.app.state.workspace_document_store.get_document(wb["document_id"], "u1")
+    assert stored["content_text"] == "# Kubernetes\nPods, services and deployments."
+    assert stored["last_source"] == "assistant"
+    assert Path(stored["stored_path"]).read_text() == stored["content_text"]
+    assert body["response"] == (
+        "Created `kubernetes-notes.md` in your workspace.\n\nYour Kubernetes notes as a markdown file."
+    )
+    assert body["metadata"]["documents_used"] == [
+        {"id": wb["document_id"], "filename": "kubernetes-notes.md", "version": 1}
+    ]
+    assert conversation_store.messages[1]["metadata"]["workspace_document_writeback"]["status"] == "created"
+
+
+def test_new_file_request_does_not_overwrite_history_document(client) -> None:
+    """Regression: a document from an earlier turn used to be overwritten by 'save as a file'."""
+    test_client, _conversation_store, fake_async_client = client
+    fake_async_client.response_content = "# Flat split\nFirst revision"
+    first = test_client.post(
+        "/api/chat",
+        json={
+            "message": 'Improve workspace document "flatsplit.md" and save it back to the workspace',
+            "conversation_id": "conv-1",
+        },
+    )
+    assert first.json()["metadata"]["workspace_document_writeback"]["version"] == 2
+
+    fake_async_client.response_content = _CREATE_ANSWER
+    second = test_client.post(
+        "/api/chat",
+        json={"message": "Now save your answer as a new markdown file", "conversation_id": "conv-1"},
+    )
+
+    wb = second.json()["metadata"]["workspace_document_writeback"]
+    assert wb["status"] == "created"
+    assert wb["document_id"] != "916f651c-fbe5-4df6-a7c9-f156fb96e9fa"
+    old_doc = test_client.app.state.workspace_document_store.get_document(
+        "916f651c-fbe5-4df6-a7c9-f156fb96e9fa", "u1"
+    )
+    assert old_doc["version"] == 2
+    assert old_doc["content_text"] == "# Flat split\nFirst revision"
+
+
+def test_new_file_request_naming_existing_document_updates_it(client) -> None:
+    test_client, _conversation_store, fake_async_client = client
+    fake_async_client.response_content = "SUMMARY:\nReplaced.\n\nDOCUMENT:\n# Flat split\nNew body"
+
+    response = test_client.post(
+        "/api/chat",
+        json={"message": "Save this as flatsplit.md", "conversation_id": "conv-1"},
+    )
+
+    wb = response.json()["metadata"]["workspace_document_writeback"]
+    assert wb["status"] == "saved"
+    assert wb["document_id"] == "916f651c-fbe5-4df6-a7c9-f156fb96e9fa"
+    assert wb["version"] == 2
+    assert _created_docs(test_client) == []
+
+
+def test_follow_up_edit_updates_the_created_document(client) -> None:
+    test_client, _conversation_store, fake_async_client = client
+    fake_async_client.response_content = _CREATE_ANSWER
+    first = test_client.post(
+        "/api/chat",
+        json={"message": "Write your last answer into a markdown file", "conversation_id": "conv-1"},
+    )
+    created_id = first.json()["metadata"]["workspace_document_writeback"]["document_id"]
+
+    fake_async_client.response_content = (
+        "SUMMARY:\nAdded a conclusion.\n\nDOCUMENT:\n# Kubernetes\nPods.\n\n## Conclusion\nDone."
+    )
+    second = test_client.post(
+        "/api/chat",
+        json={"message": "Add a conclusion and save it", "conversation_id": "conv-1"},
+    )
+
+    wb = second.json()["metadata"]["workspace_document_writeback"]
+    assert wb["status"] == "saved"
+    assert wb["document_id"] == created_id
+    assert wb["version"] == 2
+    assert fake_async_client.last_request_json["workspace_writeback_document"]["mode"] == "update"
+
+
+def test_truncated_answer_is_never_written(client) -> None:
+    test_client, _conversation_store, fake_async_client = client
+    fake_async_client.response_content = _CREATE_ANSWER
+    fake_async_client.response_finish_reason = "length"
+
+    response = test_client.post(
+        "/api/chat",
+        json={"message": "Write your last answer into a markdown file", "conversation_id": "conv-1"},
+    )
+
+    body = response.json()
+    assert body["metadata"]["workspace_document_writeback"] is None
+    assert "output limit" in body["metadata"]["workspace_warning"]
+    assert body["response"] == _CREATE_ANSWER
+    assert _created_docs(test_client) == []
+
+
+def test_empty_create_body_warns_and_keeps_answer(client) -> None:
+    test_client, _conversation_store, fake_async_client = client
+    fake_async_client.response_content = "FILENAME: x.md\nSUMMARY:\nNothing.\n\nDOCUMENT:\n"
+
+    response = test_client.post(
+        "/api/chat",
+        json={"message": "Write your last answer into a markdown file", "conversation_id": "conv-1"},
+    )
+
+    body = response.json()
+    assert body["metadata"]["workspace_document_writeback"] is None
+    assert body["metadata"]["workspace_warning"] == chat_module._CREATE_FAILED_WARNING
+    assert _created_docs(test_client) == []
+
+
+def test_plain_chat_turn_skips_intent_classifier(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_client, _conversation_store, _fake_async_client = client
+    calls: list[str] = []
+
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True):
+        calls.append(message)
+        return {"edit": False, "save": False, "new_file": False}
+
+    monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
+    response = test_client.post("/api/chat", json={"message": "What is Kubernetes?"})
+
+    assert response.status_code == 200
+    assert calls == []
+
+
+def test_classifier_new_file_label_drives_create_mode(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_client, _conversation_store, fake_async_client = client
+    seen: Dict[str, Any] = {}
+
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True):
+        seen["document_open"] = document_open
+        return {"edit": False, "save": True, "new_file": True}
+
+    monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
+    fake_async_client.response_content = _CREATE_ANSWER
+    response = test_client.post(
+        "/api/chat",
+        json={"message": "Pack das bitte in eine Datei", "language": "de"},
+    )
+
+    assert seen["document_open"] is False
+    assert response.json()["metadata"]["workspace_document_writeback"]["status"] == "created"
+
+
+@pytest.mark.parametrize(
+    ("message", "filename", "extension"),
+    [
+        ("Write your last answer into a markdown file", None, ".md"),
+        ("save that to a file", None, ".md"),
+        ("Speichere die Tabelle als CSV-Datei", None, ".csv"),
+        ("convert this JSON into a markdown file", None, ".md"),
+        ("export it as a text file", None, ".txt"),
+        ("save it as notes.md", "notes.md", ".md"),
+        ('save it as "Meeting Notes.yml"', "Meeting Notes.yml", ".yaml"),
+        ("write that to a file called notes.md", "notes.md", ".md"),
+        ("speichere es unter bericht.md", "bericht.md", ".md"),
+        # A file named as the *source* is never the target (it would be overwritten).
+        ("Summarize report.csv into a markdown file", None, ".md"),
+        ("Summarize what is in notes.md into a new file", None, ".md"),
+        ("turn data.json into a file", None, ".md"),
+        ("Summarize notes.md as a list and save it to summary.md", "summary.md", ".md"),
+    ],
+)
+def test_requested_new_file_spec(message: str, filename: Optional[str], extension: str) -> None:
+    spec = chat_module._requested_new_file_spec(message)
+    assert spec["filename"] == filename
+    assert spec["extension"] == extension
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("Write your last answer into a markdown file", True),
+        ("save this as a new document", True),
+        ("Schreib deine letzte Antwort in eine Markdown-Datei", True),
+        ("Speichere das als neue Datei", True),
+        ("save it as notes.md", True),
+        ("create a markdown table of the results", False),
+        ("save it", False),
+        ("what is in the file?", False),
+        ("what is in notes.md", False),
+    ],
+)
+def test_new_file_intent_regex_fallback(message: str, expected: bool) -> None:
+    assert chat_module._has_new_file_intent(message) is expected
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("FILENAME: notes.md\nSUMMARY:\nx\n\nDOCUMENT:\nbody", "notes.md"),
+        ("FILENAME:\n`notes.md`\n\nSUMMARY:\nx\n\nDOCUMENT:\nbody", "notes.md"),
+        ("SUMMARY:\nx\n\nDOCUMENT:\nFILENAME: inside.md", None),
+        ("plain answer", None),
+    ],
+)
+def test_extract_writeback_filename(content: str, expected: Optional[str]) -> None:
+    assert chat_module._extract_writeback_filename(content) == expected
+
+
+def test_extract_create_document_body_variants() -> None:
+    extract = chat_module._extract_create_document_body
+    assert extract("SUMMARY:\nx\n\nDOCUMENT:\n# Title\nBody") == "# Title\nBody"
+    # A single fence wrapping the whole body is unwrapped; inner fences are kept.
+    assert extract("DOCUMENT:\n```markdown\n# T\nB\n```") == "# T\nB"
+    assert extract("DOCUMENT:\n# T\n```py\nx = 1\n```\nmore") == "# T\n```py\nx = 1\n```\nmore"
+    # Format ignored: the whole answer minus the FILENAME/SUMMARY header, fences and all.
+    assert extract("FILENAME: a.md\nSUMMARY:\nIntro text\n```py\nx = 1\n```") == "Intro text\n```py\nx = 1\n```"
+
+
+def test_resolve_new_document_filename_sanitizes_and_deduplicates(tmp_path: Path) -> None:
+    manager = UserWorkspaceFileManager(WorkspaceManagerConfig(root_dir=tmp_path))
+    store = FakeWorkspaceDocumentStore([_doc("d1", "notes.md"), _doc("d2", "notes-2.md")])
+    resolve = chat_module._resolve_new_document_filename
+
+    assert resolve(store, manager, user_id="u1", requested_name="notes.md", extension=".md") == "notes-3.md"
+    # Case-insensitive, like document lookup by name in chat requests.
+    assert resolve(store, manager, user_id="u1", requested_name="NOTES.md", extension=".md") == "NOTES-3.md"
+    assert resolve(store, manager, user_id="u1", requested_name="My Notes!.txt", extension=".md") == "My_Notes.md"
+    assert resolve(store, manager, user_id="u1", requested_name="../../etc/passwd", extension=".txt") == "passwd.txt"
+    assert resolve(store, manager, user_id="u1", requested_name=None, extension=".csv").startswith("note-")
+
+
+def test_regenerate_of_create_turn_reuses_created_document() -> None:
+    from backend.routers.chat import ChatRequest
+
+    conv = FakeConversationStore()
+    conv.delete_messages_from = lambda *_args: None  # marks the store as rewind-capable
+    conv.messages.extend([
+        {"id": 10, "conversation_id": "c1", "role": "user", "metadata": {}},
+        {"id": 11, "conversation_id": "c1", "role": "assistant",
+         "metadata": {"workspace_document_writeback": {"status": "created", "document_id": "doc-new"}}},
+    ])
+    docs = FakeWorkspaceDocumentStore([_doc("doc-new", "notes.md")])
+    request = _doc_resolution_request(conv, docs)
+
+    regenerate = ChatRequest(message="save it as a file", conversation_id="c1", replace_from_message_id=10)
+    reused = chat_module._created_document_in_replaced_turns(request, regenerate, "u1")
+    assert reused is not None and reused["id"] == "doc-new"
+
+    fresh = ChatRequest(message="save it as a file", conversation_id="c1")
+    assert chat_module._created_document_in_replaced_turns(request, fresh, "u1") is None
+
+
+def test_writeback_confirmation_is_localized() -> None:
+    answer = "SUMMARY:\nKurz.\n\nDOCUMENT:\nx"
+    build = chat_module._build_writeback_chat_message
+    assert build({"status": "created", "filename": "a.md"}, answer, "de") == "`a.md` im Workspace erstellt.\n\nKurz."
+    assert build({"status": "saved", "filename": "a.md", "version": 3}, answer, "de").startswith(
+        "`a.md` als Version 3 gespeichert (vorher v2)."
+    )
+    assert build({"status": "created", "filename": "a.md"}, answer).startswith("Created `a.md`")
+
+
+def test_source_document_named_in_request_is_not_overwritten(client) -> None:
+    test_client, _conversation_store, fake_async_client = client
+    fake_async_client.response_content = _CREATE_ANSWER
+
+    response = test_client.post(
+        "/api/chat",
+        json={"message": "Summarize flatsplit.md into a new markdown file", "conversation_id": "conv-1"},
+    )
+
+    wb = response.json()["metadata"]["workspace_document_writeback"]
+    assert wb["status"] == "created"
+    assert wb["document_id"] != "916f651c-fbe5-4df6-a7c9-f156fb96e9fa"
+    source = test_client.app.state.workspace_document_store.get_document(
+        "916f651c-fbe5-4df6-a7c9-f156fb96e9fa", "u1"
+    )
+    assert source["version"] == 1
+
+
+def test_save_only_intent_without_any_document_creates_a_file(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_client, _conversation_store, fake_async_client = client
+
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True):
+        return {"edit": False, "save": True, "new_file": False}
+
+    monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
+    fake_async_client.response_content = _CREATE_ANSWER
+    response = test_client.post("/api/chat", json={"message": "Save this to a file"})
+
+    body = response.json()["metadata"]
+    assert body["workspace_document_writeback"]["status"] == "created"
+    assert body["workspace_warning"] is None
+
+
+def test_failed_update_warns(client) -> None:
+    test_client, _conversation_store, fake_async_client = client
+    fake_async_client.response_content = "SUMMARY:\nNothing.\n\nDOCUMENT:\n"
+
+    response = test_client.post(
+        "/api/chat",
+        json={
+            "message": 'Improve workspace document "flatsplit.md" and save it back to the workspace',
+            "conversation_id": "conv-1",
+        },
+    )
+
+    body = response.json()["metadata"]
+    assert body["workspace_document_writeback"] is None
+    assert body["workspace_warning"] == chat_module._WRITEBACK_FAILED_WARNING
+
+
+@pytest.mark.parametrize(
+    ("filename", "new_file", "expected"),
+    [
+        ("notes.md", None, True),
+        ("notes.md", {"filename": None, "extension": ".md"}, True),
+        ("notes.md", {"filename": None, "extension": ".csv"}, False),
+        ("notes.md", {"filename": "notes.md", "extension": ".md"}, True),
+        ("notes.md", {"filename": "other.md", "extension": ".md"}, False),
+    ],
+)
+def test_replaced_document_still_matches(filename: str, new_file, expected: bool) -> None:
+    assert chat_module._replaced_document_still_matches({"filename": filename}, new_file) is expected
+
+
+def test_writeback_sections_on_the_marker_line() -> None:
+    assert chat_module._extract_writeback_summary("FILENAME: a.md\nSUMMARY: One line.\n\nDOCUMENT:\nX") == "One line."
+    # Update path: content starting on the DOCUMENT: line must not save the SUMMARY header.
+    assert chat_module._normalize_workspace_writeback_content("SUMMARY:\nFixed.\n\nDOCUMENT: # Title\nBody") == (
+        "# Title\nBody"
+    )

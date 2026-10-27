@@ -417,6 +417,7 @@ async def invoke_graph(request: Dict[str, Any]) -> Dict[str, Any]:
                     "sources": result.get("sources", []),
                     "rag_attempted": result.get("rag_attempted", False),
                     "rag_doc_count": result.get("rag_doc_count", 0),
+                    "finish_reason": result.get("last_finish_reason"),
                 }
 
             except Exception as e:
@@ -906,6 +907,7 @@ async def stream_graph(request: Dict[str, Any]) -> StreamingResponse:
                                         "tool_results_detail": build_tool_results_detail(_captured_tool_exec),
                                         "context_breakdown": _final_output.get("context_breakdown", {}),
                                         "final_content": _final_assistant_content(_final_output),
+                                        "finish_reason": _final_output.get("last_finish_reason"),
                                     }
                                     yield f"event: metadata\ndata: {json.dumps(meta_payload)}\n\n"
                                     yield "data: [DONE]\n\n"
@@ -1019,6 +1021,7 @@ async def stream_graph(request: Dict[str, Any]) -> StreamingResponse:
                     "tool_results_detail": build_tool_results_detail(_captured_tool_exec),
                     "context_breakdown": _final_output.get("context_breakdown", {}),
                     "final_content": _final_assistant_content(_final_output),
+                    "finish_reason": _final_output.get("last_finish_reason"),
                 }
                 yield f"event: metadata\ndata: {json.dumps(meta_payload)}\n\n"
 

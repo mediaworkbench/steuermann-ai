@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
-from backend.attachments import ChatAttachmentManager, ChatWorkspaceManager, UserWorkspaceFileManager
+from backend.attachments import ChatAttachmentManager, UserWorkspaceFileManager
 from backend.routers.admin_users import router as admin_users_router
 from backend.routers.auth import router as auth_router
 from backend.routers.chat import router as chat_router
@@ -31,7 +31,6 @@ from backend.db import (
     AnalyticsStore,
     ConversationStore,
     ConversationAttachmentStore,
-    ConversationWorkspaceStore,
     WorkspaceDocumentStore,
     UserStore,
     GlobalSettingsStore,
@@ -44,7 +43,6 @@ from backend.db import (
 from backend.rate_limit import limiter, RateLimitExceeded, _rate_limit_exceeded_handler
 from backend.secrets import validate_secrets
 from backend.version import get_framework_version
-from universal_agentic_framework.monitoring.metrics import track_workspace_cleanup_deleted
 
 logger = logging.getLogger(__name__)
 
@@ -72,65 +70,10 @@ def _validate_workspace_storage_permissions(chat_workspace_config: dict[str, obj
     attachments_root = str(chat_workspace_config["attachments_root"])
     _ensure_writable_directory(attachments_root, setting_name="CHAT_ATTACHMENTS_ROOT")
 
-    if bool(chat_workspace_config["workspace_enabled"]):
-        workspace_root = chat_workspace_config.get("workspace_root")
-        if isinstance(workspace_root, str) and workspace_root.strip():
-            _ensure_writable_directory(workspace_root, setting_name="CHAT_WORKSPACE_ROOT")
-
-
-def _run_workspace_startup_cleanup(app: FastAPI) -> None:
-    workspace_store = getattr(app.state, "conversation_workspace_store", None)
-    workspace_manager = getattr(app.state, "chat_workspace_manager", None)
-    if workspace_store is None or workspace_manager is None:
-        return
-
-    profile_name = os.getenv("PROFILE_ID", "starter")
-    deleted_items_total = 0
-    expired_workspaces = workspace_store.list_expired_workspaces()
-
-    for workspace in expired_workspaces:
-        conversation_id = workspace.get("conversation_id")
-        user_id = workspace.get("user_id")
-        root_path = workspace.get("root_path")
-        if not conversation_id or not root_path:
-            continue
-
-        try:
-            deleted_items = workspace_manager.delete_workspace_tree(root_path=root_path)
-            deleted_items_total += deleted_items
-            workspace_store.log_workspace_operation(
-                conversation_id=conversation_id,
-                user_id=user_id or "unknown",
-                operation="cleanup_workspace",
-                result="allowed",
-                reason="startup_ttl_sweep",
-                target_path=root_path,
-            )
-            workspace_store.delete_workspace_record(conversation_id)
-        except Exception as exc:
-            logger.warning("Workspace startup cleanup failed for %s: %s", conversation_id, exc)
-            try:
-                workspace_store.log_workspace_operation(
-                    conversation_id=conversation_id,
-                    user_id=user_id or "unknown",
-                    operation="cleanup_workspace",
-                    result="failed",
-                    reason=str(exc),
-                    target_path=root_path,
-                )
-            except Exception:
-                logger.warning("Failed to record cleanup failure for %s", conversation_id)
-
-    if deleted_items_total > 0:
-        track_workspace_cleanup_deleted(profile_name, deleted_items_total)
-
-    logger.info(
-        "Workspace startup cleanup complete",
-        extra={
-            "expired_workspaces_found": len(expired_workspaces),
-            "deleted_items_total": deleted_items_total,
-        },
-    )
+    # CHAT_WORKSPACE_ROOT holds the persistent workspace documents when set.
+    workspace_root = chat_workspace_config.get("workspace_root")
+    if isinstance(workspace_root, str) and workspace_root.strip():
+        _ensure_writable_directory(workspace_root, setting_name="CHAT_WORKSPACE_ROOT")
 
 
 def _run_llm_capability_startup_probe(app: FastAPI) -> None:
@@ -223,10 +166,8 @@ def _build_chat_workspace_config() -> dict[str, object]:
     return {
         "attachments_root": attachments_root,
         "attachments_retention_hours": _env_int("CHAT_ATTACHMENTS_RETENTION_HOURS", 168),
-        "workspace_enabled": _env_bool("CHAT_WORKSPACE_ENABLED", False),
         "workspace_root": workspace_root,
-        "workspace_root_effective": workspace_root or f"{attachments_root}/<conversation_id>/workspace",
-        "workspace_retention_hours": _env_int("CHAT_WORKSPACE_RETENTION_HOURS", 24),
+        "workspace_documents_root": f"{workspace_root or attachments_root}/user-workspaces",
     }
 
 
@@ -242,9 +183,7 @@ async def lifespan(app: FastAPI):
         extra={
             "attachments_root": chat_workspace_config["attachments_root"],
             "attachments_retention_hours": chat_workspace_config["attachments_retention_hours"],
-            "workspace_enabled": chat_workspace_config["workspace_enabled"],
-            "workspace_root_effective": chat_workspace_config["workspace_root_effective"],
-            "workspace_retention_hours": chat_workspace_config["workspace_retention_hours"],
+            "workspace_documents_root": chat_workspace_config["workspace_documents_root"],
         },
     )
 
@@ -265,7 +204,6 @@ async def lifespan(app: FastAPI):
     app.state.analytics_store = AnalyticsStore(db_pool)
     app.state.conversation_store = ConversationStore(db_pool)
     app.state.conversation_attachment_store = ConversationAttachmentStore(db_pool)
-    app.state.conversation_workspace_store = ConversationWorkspaceStore(db_pool)
     app.state.workspace_document_store = WorkspaceDocumentStore(db_pool)
     app.state.user_store = UserStore(db_pool)
     app.state.role_tool_store = RoleToolPermissionStore(db_pool)
@@ -302,10 +240,8 @@ async def lifespan(app: FastAPI):
 
     attachment_manager = ChatAttachmentManager()
     app.state.chat_attachment_manager = attachment_manager
-    app.state.chat_workspace_manager = ChatWorkspaceManager(attachment_manager=attachment_manager)
     app.state.user_workspace_file_manager = UserWorkspaceFileManager(attachment_manager=attachment_manager)
 
-    _run_workspace_startup_cleanup(app)
     # Run the capability probe off the event loop so a slow/offline provider can never
     # delay readiness (and therefore Next.js, which gates on FastAPI being healthy).
     # It is sync and already non-fatal; keep a reference so the task isn't GC'd.

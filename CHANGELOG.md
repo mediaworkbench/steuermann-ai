@@ -2,6 +2,9 @@
 
 ## [0.5.1] — components updates
 
+- feature: the assistant can write into new workspace files ("write your last answer into a markdown file", "save this as notes.csv"); the file opens in the editor, and follow-up requests edit it.
+- fix: asking to save something as a new file no longer overwrites a document used earlier in the conversation, and an answer cut off by the model's output limit is never saved into a document.
+- chore: removed the unused conversation-scoped workspace actions (`workspace_action`, the per-conversation scratch folder and its endpoints, tables and metrics); `CHAT_WORKSPACE_ENABLED` and `CHAT_WORKSPACE_RETENTION_HOURS` are gone, `CHAT_WORKSPACE_ROOT` still sets where workspace documents are stored.
 - chore: model IDs are now the provider's own IDs (e.g. `google/gemma-4-e4b`) without LiteLLM's `openai/` prefix; stored model preferences were reset.
 - chore: replaced LiteLLM with a small OpenAI-compatible client (langchain-openai); every provider and gateway is reached over its OpenAI-compatible API, images are about 250 MB smaller, and the `llm.router` section is replaced by `llm.max_retries`.
 - chore: upgraded the frontend's charts (Recharts 3), tables (TanStack Table 9), icons (Lucide 1) and accessibility test tooling; decorative icons are now hidden from screen readers.

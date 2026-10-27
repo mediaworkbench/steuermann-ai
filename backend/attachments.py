@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
-import shutil
 
 
 _DEFAULT_ATTACHMENTS_ROOT = "/tmp/steuermann-ai/chat-workspaces"
@@ -178,148 +177,19 @@ class ChatAttachmentManager:
 
 @dataclass(frozen=True)
 class WorkspaceManagerConfig:
+    """Where persistent workspace documents live (``<root>/user-workspaces/<user_id>/``).
+
+    ``CHAT_WORKSPACE_ROOT`` overrides the root; it defaults to the attachments root.
+    """
+
     root_dir: Path
-    retention_hours: int = 24
 
     @classmethod
     def from_env(cls) -> "WorkspaceManagerConfig":
         attachments_root = Path(os.getenv("CHAT_ATTACHMENTS_ROOT", _DEFAULT_ATTACHMENTS_ROOT))
         configured_workspace_root = os.getenv("CHAT_WORKSPACE_ROOT", "").strip()
         root_dir = Path(configured_workspace_root) if configured_workspace_root else attachments_root
-        retention_hours = int(os.getenv("CHAT_WORKSPACE_RETENTION_HOURS", "24"))
-        return cls(root_dir=root_dir, retention_hours=retention_hours)
-
-
-class ChatWorkspaceManager:
-    """Manage conversation-scoped ephemeral workspace files."""
-
-    def __init__(
-        self,
-        attachment_manager: Optional[ChatAttachmentManager] = None,
-        config: Optional[WorkspaceManagerConfig] = None,
-    ) -> None:
-        self.attachment_manager = attachment_manager or ChatAttachmentManager()
-        self.config = config or WorkspaceManagerConfig.from_env()
-
-    def ensure_root(self) -> Path:
-        self.config.root_dir.mkdir(parents=True, exist_ok=True)
-        return self.config.root_dir
-
-    def get_workspace_dir(self, conversation_id: str) -> Path:
-        safe_conversation_id = self._validate_identifier(conversation_id, name="conversation_id")
-        workspace_dir = self.ensure_root() / safe_conversation_id / "workspace"
-        workspace_dir.mkdir(parents=True, exist_ok=True)
-        return workspace_dir
-
-    def remove_conversation_dir(self, conversation_id: str) -> int:
-        """Delete a conversation's on-disk directory (its ``workspace/`` copies).
-        Returns bytes freed; a missing directory is a no-op."""
-        safe_conversation_id = self._validate_identifier(conversation_id, name="conversation_id")
-        root = self.config.root_dir.resolve()
-        conv_dir = (root / safe_conversation_id).resolve()
-        if conv_dir == root or not conv_dir.is_relative_to(root) or not conv_dir.exists():
-            return 0
-        freed = sum(f.stat().st_size for f in conv_dir.rglob("*") if f.is_file())
-        shutil.rmtree(conv_dir, ignore_errors=True)
-        return freed
-
-    def materialize_attachment_copy(
-        self,
-        conversation_id: str,
-        stored_attachment_path: str,
-        target_name: Optional[str] = None,
-    ) -> dict[str, Any]:
-        source_path = Path(stored_attachment_path).resolve()
-        if not source_path.exists() or not source_path.is_file():
-            raise WorkspaceValidationError("Attachment source file does not exist.")
-
-        requested_name = target_name or source_path.name.split("__", 1)[-1]
-        safe_name = self.attachment_manager.sanitize_filename(requested_name)
-        workspace_dir = self.get_workspace_dir(conversation_id)
-        destination = self._next_available_path(workspace_dir / safe_name)
-
-        shutil.copy2(source_path, destination)
-
-        now = datetime.now(timezone.utc)
-        expires_at = now + timedelta(hours=self.config.retention_hours)
-        relative_path = str(destination.relative_to(workspace_dir))
-
-        return {
-            "workspace_root": str(workspace_dir),
-            "path": str(destination),
-            "relative_path": relative_path,
-            "name": destination.name,
-            "size_bytes": destination.stat().st_size,
-            "created_at": now,
-            "expires_at": expires_at,
-        }
-
-    def list_workspace_files(self, conversation_id: str) -> list[dict[str, Any]]:
-        workspace_dir = self.get_workspace_dir(conversation_id)
-        files: list[dict[str, Any]] = []
-        for path in sorted(workspace_dir.rglob("*")):
-            if not path.is_file():
-                continue
-            stat = path.stat()
-            files.append(
-                {
-                    "name": path.name,
-                    "relative_path": str(path.relative_to(workspace_dir)),
-                    "size_bytes": stat.st_size,
-                    "modified_at": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
-                }
-            )
-        return files
-
-    def delete_workspace_tree(
-        self,
-        conversation_id: Optional[str] = None,
-        root_path: Optional[str] = None,
-    ) -> int:
-        if root_path:
-            workspace_dir = Path(root_path).resolve()
-        elif conversation_id:
-            workspace_dir = self.get_workspace_dir(conversation_id).resolve()
-        else:
-            raise WorkspaceValidationError("conversation_id or root_path is required")
-
-        root = self.ensure_root().resolve()
-        if not workspace_dir.is_relative_to(root):
-            raise WorkspaceValidationError("Workspace root escapes configured workspace base directory.")
-
-        if not workspace_dir.exists():
-            return 0
-
-        deleted_count = sum(1 for _ in workspace_dir.rglob("*")) + 1
-        shutil.rmtree(workspace_dir)
-
-        conversation_root = workspace_dir.parent
-        if conversation_root.exists() and conversation_root.is_dir():
-            try:
-                next(conversation_root.iterdir())
-            except StopIteration:
-                conversation_root.rmdir()
-                deleted_count += 1
-
-        return deleted_count
-
-    def _next_available_path(self, desired_path: Path) -> Path:
-        if not desired_path.exists():
-            return desired_path
-
-        suffix = desired_path.suffix
-        stem = desired_path.stem
-        counter = 1
-        while True:
-            candidate = desired_path.with_name(f"{stem}.{counter}{suffix}")
-            if not candidate.exists():
-                return candidate
-            counter += 1
-
-    def _validate_identifier(self, value: str, *, name: str) -> str:
-        if not _SAFE_ID_RE.match(value or ""):
-            raise WorkspaceValidationError(f"Invalid {name}.")
-        return value
+        return cls(root_dir=root_dir)
 
 
 class UserWorkspaceFileManager:

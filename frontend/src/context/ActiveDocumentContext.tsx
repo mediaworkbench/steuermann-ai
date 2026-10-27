@@ -9,10 +9,17 @@ import { useVersionHistory } from "@/components/workspace/useVersionHistory";
 type DocumentEditor = ReturnType<typeof useDocumentEditor>;
 type VersionHistory = ReturnType<typeof useVersionHistory>;
 
-/** Minimal editor surface exposed to the chat composer for auto-save-before-send. */
+/** Minimal editor surface exposed to the chat composer (auto-save-before-send,
+ *  opening a document the assistant just created). */
 export interface ActiveDocumentEditorApi {
   isDirty: boolean;
   flushSave: () => Promise<boolean>;
+  /**
+   * Open `docId` in the editor (the split-view pane follows). Unsaved edits to the
+   * currently open document are saved first; if that save fails the editor is left
+   * untouched and this resolves `false`.
+   */
+  openDocument: (docId: string) => Promise<boolean>;
 }
 
 type ActiveDocumentContextValue = DocumentEditor &
@@ -112,14 +119,22 @@ export function ActiveDocumentProvider({
   // the writeback effect) can reach loadHistory without a render-time ref write.
   useLayoutEffect(() => { historyRef.current = history; });
 
+  const openDocument = useCallback(async (docId: string) => {
+    const ed = editorRef.current;
+    if (ed.editorDocId === docId) return true;
+    if (ed.isDirty && ed.editorDocId && !(await ed.flushSave())) return false;
+    await editorRef.current.openEditor(docId);
+    return true;
+  }, []);
+
   // Expose the live editor API to the chat composer (rendered above this provider).
   useLayoutEffect(() => {
     if (!editorApiRef) return;
-    editorApiRef.current = { isDirty, flushSave };
+    editorApiRef.current = { isDirty, flushSave, openDocument };
     return () => {
       editorApiRef.current = null;
     };
-  }, [editorApiRef, isDirty, flushSave]);
+  }, [editorApiRef, isDirty, flushSave, openDocument]);
 
   // Unsaved edits must survive leaving the chat page (this provider unmounts on
   // route change) and warn before a reload/tab close discards them.

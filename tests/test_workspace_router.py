@@ -248,7 +248,7 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     app.state.conversation_attachment_store = FakeAttachmentStore()
     app.state.workspace_document_store = FakeWorkspaceDocumentStore()
     app.state.user_workspace_file_manager = UserWorkspaceFileManager(
-        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces", retention_hours=24)
+        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces")
     )
 
     with TestClient(app, raise_server_exceptions=False) as test_client:
@@ -348,7 +348,7 @@ def test_workspace_requires_api_token_when_configured(monkeypatch: pytest.Monkey
 
     app.state.workspace_document_store = FakeWorkspaceDocumentStore()
     app.state.user_workspace_file_manager = UserWorkspaceFileManager(
-        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces", retention_hours=24)
+        config=WorkspaceManagerConfig(root_dir=tmp_path / "chat-workspaces")
     )
 
     with TestClient(app, raise_server_exceptions=False) as test_client:
