@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import sys
 import tarfile
 import tempfile
@@ -993,6 +994,19 @@ def cmd_config_contract_check(args: argparse.Namespace) -> int:
     return 1 if payload["status"] == "error" else 0
 
 
+def _endpoint_from_here(endpoint: str) -> str:
+    """``host.docker.internal`` only resolves inside containers; on the host itself the
+    same service is on localhost."""
+    name = "host.docker.internal"
+    if name not in endpoint:
+        return endpoint
+    try:
+        socket.getaddrinfo(name, None)
+    except OSError:
+        return endpoint.replace(name, "localhost", 1)
+    return endpoint
+
+
 def cmd_setup_doctor(args: argparse.Namespace) -> int:
     checks: list[dict[str, Any]] = []
     env = _load_env_file()
@@ -1085,10 +1099,13 @@ def cmd_setup_doctor(args: argparse.Namespace) -> int:
                 probe_ok = False
                 probe_details = f"{var_name} missing"
                 try:
+                    url = _endpoint_from_here(endpoint)
                     with httpx.Client(timeout=3.0) as client:
-                        response = client.get(endpoint)
+                        response = client.get(url)
                     probe_ok = response.status_code < 500
                     probe_details = f"HTTP {response.status_code}"
+                    if url != endpoint:
+                        probe_details += f" (checked as {url})"
                 except Exception as exc:
                     probe_ok = False
                     probe_details = str(exc)
@@ -1199,7 +1216,21 @@ def _copytree(src: Path, dst: Path) -> None:
     shutil.copytree(src, dst)
 
 
+def _reject_invalid_profile_id(profile_id: str) -> bool:
+    """Profile ids become directory names, so anything but a plain id could leave the
+    profiles directory (and could not be loaded anyway)."""
+    if profile_id != "base" and re.fullmatch(r"[a-z0-9_-]+", profile_id):
+        return False
+    print(
+        f"Invalid profile id {profile_id!r}: use lowercase letters, digits, '-' and '_' ('base' is reserved)",
+        file=sys.stderr,
+    )
+    return True
+
+
 def cmd_profile_scaffold(args: argparse.Namespace) -> int:
+    if _reject_invalid_profile_id(args.from_profile) or _reject_invalid_profile_id(args.profile):
+        return 1
     starter_dir = _profiles_root() / args.from_profile
     if not starter_dir.exists():
         print(f"Starter profile not found: {starter_dir}", file=sys.stderr)
@@ -1245,6 +1276,8 @@ def _bundle_manifest(profile_id: str, profile_dir: Path | None = None) -> dict[s
 
 
 def cmd_profile_bundle_export(args: argparse.Namespace) -> int:
+    if _reject_invalid_profile_id(args.profile):
+        return 1
     profile_dir = _profiles_root() / args.profile
     if not profile_dir.exists():
         print(f"Profile not found: {profile_dir}", file=sys.stderr)
@@ -1285,6 +1318,8 @@ class _BytesReader:
 
 
 def cmd_profile_bundle_import(args: argparse.Namespace) -> int:
+    if _reject_invalid_profile_id(args.profile):
+        return 1
     bundle = Path(args.bundle)
     if not bundle.exists():
         print(f"Bundle not found: {bundle}", file=sys.stderr)

@@ -211,3 +211,28 @@ def test_reading_a_file_does_not_wake_the_loop(tmp_path, make_service):
         sync._wake.clear()
         sync.dispatch(SimpleNamespace(event_type=kind))
         assert sync._wake.is_set()
+
+
+def test_single_files_do_not_replace_each_other(tmp_path, make_service):
+    for name in ("one.md", "two.md"):
+        (tmp_path / name).write_text(GREEN)
+        make_service(tmp_path / name).ingest_directory()
+    service = make_service(tmp_path)
+    assert set(_entries(service)) == {"one.md", "two.md"}
+
+
+def test_validate_command_needs_no_services(tmp_path, monkeypatch):
+    """It only parses: no Qdrant, no embedding provider, exit code 0 for good files."""
+    from universal_agentic_framework.cli import ingest as cli
+
+    monkeypatch.setenv("PROFILE_ID", "starter")
+    (tmp_path / "a.md").write_text(GREEN)
+    parser = cli.create_parser()
+    with (
+        patch("universal_agentic_framework.ingestion.service.QdrantClient") as qdrant,
+        patch("universal_agentic_framework.ingestion.service.build_embedding_provider") as embedder,
+    ):
+        args = parser.parse_args(["validate", "--source", str(tmp_path)])
+        assert args.func(args) == 0
+    qdrant.assert_not_called()
+    embedder.assert_not_called()

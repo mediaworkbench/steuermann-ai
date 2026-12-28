@@ -404,7 +404,7 @@ steuermann ingest watch --source <dir> --collection <name> [--language <lang>]
 
 ### `steuermann ingest validate`
 
-Validate documents without indexing them (parse-only, no Qdrant writes).
+Validate documents without indexing them. Only parses the files, so neither Qdrant nor the embedding provider has to be running. Exits with 1 when a file cannot be parsed.
 
 ```bash
 steuermann ingest validate --source <dir>

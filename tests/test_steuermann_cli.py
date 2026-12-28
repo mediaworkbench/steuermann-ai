@@ -1,5 +1,6 @@
 """Smoke tests for the steuermann CLI surface."""
 
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -1556,3 +1557,31 @@ def test_prompt_model_from_list(monkeypatch: pytest.MonkeyPatch) -> None:
     # Empty catalog → falls back to the free-text default prompt.
     monkeypatch.setattr("builtins.input", lambda *a, **k: "")
     assert setup_init._prompt_model_from_list("Chat model", [], "def-model") == "def-model"
+
+
+@pytest.mark.parametrize("profile", ["../evil", "a/b", "Upper", "base", ""])
+def test_profile_scaffold_refuses_names_that_are_not_plain_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str
+) -> None:
+    from universal_agentic_framework.cli import steuermann
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config" / "profiles" / "starter").mkdir(parents=True)
+    args = argparse.Namespace(from_profile="starter", profile=profile, format="text")
+    assert steuermann.cmd_profile_scaffold(args) == 1
+    assert [p.name for p in tmp_path.rglob("*")].count("starter") == 1
+    assert sorted(p.name for p in (tmp_path / "config").iterdir()) == ["profiles"]
+
+
+def test_endpoint_probe_uses_localhost_outside_docker(monkeypatch: pytest.MonkeyPatch) -> None:
+    from universal_agentic_framework.cli import steuermann
+
+    def unresolvable(*_args):
+        raise OSError("nodename nor servname provided")
+
+    endpoint = "http://host.docker.internal:1234/v1"
+    monkeypatch.setattr(steuermann.socket, "getaddrinfo", unresolvable)
+    assert steuermann._endpoint_from_here(endpoint) == "http://localhost:1234/v1"
+    assert steuermann._endpoint_from_here("https://openrouter.ai/api/v1") == "https://openrouter.ai/api/v1"
+    monkeypatch.setattr(steuermann.socket, "getaddrinfo", lambda *_args: [])
+    assert steuermann._endpoint_from_here(endpoint) == endpoint

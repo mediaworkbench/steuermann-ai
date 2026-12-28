@@ -78,11 +78,13 @@ class IngestionConfig:
 class IngestionService:
     """Orchestrates document ingestion into Qdrant."""
     
-    def __init__(self, config: IngestionConfig):
+    def __init__(self, config: IngestionConfig, *, validate_only: bool = False):
         """Initialize ingestion service.
         
         Args:
             config: Ingestion configuration
+            validate_only: Only parse and check documents; needs neither Qdrant nor the
+                embedding provider
         """
         self.config = config
         
@@ -105,6 +107,9 @@ class IngestionService:
             target_language=config.target_language,
             confidence_threshold=config.language_threshold
         )
+        
+        if validate_only:
+            return
         
         # Initialize embedding provider
         logger.info(
@@ -174,7 +179,7 @@ class IngestionService:
         deterministic point ID.
         """
         try:
-            rel = os.path.relpath(file_path, self.config.source_path)
+            rel = os.path.relpath(file_path, self._source_root())
         except ValueError:
             # Windows: relpath raises when paths are on different drives.
             rel = ".."
@@ -192,7 +197,9 @@ class IngestionService:
     def _source_root(self) -> str:
         """The directory a point was ingested from. Several directories can feed one
         collection, and only the owner may clean up entries whose file is gone."""
-        return os.path.abspath(self.config.source_path)
+        source = self.config.source_path
+        # A single file is keyed like any other file of its directory.
+        return os.path.abspath(source.parent if source.is_file() else source)
 
     def _safe_count(self, ingestion_filter: models.Filter) -> int:
         """Count matching points while tolerating client/API variations."""
@@ -425,7 +432,7 @@ class IngestionService:
                         )
 
         for result in file_results:
-            if result["status"] == "success":
+            if result["status"] in ("success", "valid"):
                 stats["processed"] += 1
                 stats["total_chunks"] += result.get("chunks", 0)
             elif result["status"] == "skipped":

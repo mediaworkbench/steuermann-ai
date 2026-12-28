@@ -150,7 +150,7 @@ def load_config_from_yaml(config_path: Path) -> Dict[str, Any]:
     return ingestion_config
 
 
-def create_service_from_config(config_dict: Dict[str, Any]) -> IngestionService:
+def create_service_from_config(config_dict: Dict[str, Any], *, validate_only: bool = False) -> IngestionService:
     """Create ingestion service from config dictionary.
     
     Args:
@@ -203,7 +203,7 @@ def create_service_from_config(config_dict: Dict[str, Any]) -> IngestionService:
         metadata=collection.get("metadata", {})
     )
     
-    return IngestionService(config)
+    return IngestionService(config, validate_only=validate_only)
 
 
 def cmd_ingest(args):
@@ -220,7 +220,7 @@ def cmd_ingest(args):
         if args.source:
             config_dict.setdefault("source", {})["path"] = args.source
         
-        service = create_service_from_config(config_dict)
+        service = create_service_from_config(config_dict, validate_only=args.validate_only)
     else:
         config = _build_runtime_ingestion_config(
             source_override=args.source,
@@ -228,7 +228,7 @@ def cmd_ingest(args):
             language_override=args.language,
             collection_description="Manual ingestion collection",
         )
-        service = IngestionService(config)
+        service = IngestionService(config, validate_only=args.validate_only)
     
     # Run ingestion
     stats = service.ingest_directory(validate_only=args.validate_only)
@@ -245,7 +245,7 @@ def cmd_ingest(args):
     
     if args.verbose:
         for file_result in stats["files"]:
-            status_level = "info" if file_result["status"] == "success" else "warning"
+            status_level = "info" if file_result["status"] in ("success", "valid") else "warning"
             log_fn = getattr(logger, status_level)
             log_fn(
                 f"{file_result['file']} - {file_result['status']}",
@@ -332,6 +332,7 @@ def cmd_validate(args):
     
     # Run with validate_only flag
     args.validate_only = True
+    args.collection = None
     return cmd_ingest(args)
 
 
