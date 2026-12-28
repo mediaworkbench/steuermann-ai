@@ -191,7 +191,7 @@ On failure after writing, the original file is automatically restored from backu
 | `memory.embeddings` | Embedding model/provider endpoint overrides |
 | `memory.retention` | Memory retention periods |
 
-All other keys are considered deployment-global and will be rejected.
+All other keys are considered deployment-global and will be rejected. `config set` also refuses settings that do not exist (for example `core.rag.topk`) and suggests the closest match.
 
 ```bash
 steuermann config set \

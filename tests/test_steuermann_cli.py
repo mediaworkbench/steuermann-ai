@@ -101,7 +101,7 @@ def test_config_explain_emits_source_chain(
 def test_config_set_dry_run_does_not_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     profile_dir = _create_profile_dir(tmp_path)
     core_path = profile_dir / "core.yaml"
-    core_path.write_text("llm:\n  temperature: 0.7\n", encoding="utf-8")
+    core_path.write_text("tool_routing:\n  similarity_threshold: 0.7\n", encoding="utf-8")
     before = core_path.read_text(encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
@@ -112,7 +112,7 @@ def test_config_set_dry_run_does_not_write(tmp_path: Path, monkeypatch: pytest.M
             "--profile",
             "starter",
             "--key",
-            "core.llm.temperature",
+            "core.tool_routing.similarity_threshold",
             "--value",
             "0.4",
             "--format",
@@ -130,7 +130,7 @@ def test_config_set_dry_run_does_not_write(tmp_path: Path, monkeypatch: pytest.M
 def test_config_set_apply_writes_and_validates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     profile_dir = _create_profile_dir(tmp_path)
     core_path = profile_dir / "core.yaml"
-    core_path.write_text("llm:\n  temperature: 0.7\n", encoding="utf-8")
+    core_path.write_text("tool_routing:\n  similarity_threshold: 0.7\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         steuermann,
@@ -145,7 +145,7 @@ def test_config_set_apply_writes_and_validates(tmp_path: Path, monkeypatch: pyte
             "--profile",
             "starter",
             "--key",
-            "core.llm.temperature",
+            "core.tool_routing.similarity_threshold",
             "--value",
             "0.5",
             "--apply",
@@ -161,7 +161,7 @@ def test_config_set_apply_writes_and_validates(tmp_path: Path, monkeypatch: pyte
     assert payload["mode"] == "apply"
     assert payload["reverted"] is False
     data = yaml.safe_load(core_path.read_text(encoding="utf-8"))
-    assert data["llm"]["temperature"] == 0.5
+    assert data["tool_routing"]["similarity_threshold"] == 0.5
 
 
 def test_config_set_rejects_non_profile_safe_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
@@ -195,7 +195,7 @@ def test_config_set_apply_reverts_on_validation_error(
 ) -> None:
     profile_dir = _create_profile_dir(tmp_path)
     core_path = profile_dir / "core.yaml"
-    core_path.write_text("llm:\n  temperature: 0.7\n", encoding="utf-8")
+    core_path.write_text("tool_routing:\n  similarity_threshold: 0.7\n", encoding="utf-8")
     before = core_path.read_text(encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
@@ -211,7 +211,7 @@ def test_config_set_apply_reverts_on_validation_error(
             "--profile",
             "starter",
             "--key",
-            "core.llm.temperature",
+            "core.tool_routing.similarity_threshold",
             "--value",
             "0.1",
             "--apply",
@@ -235,7 +235,7 @@ def test_config_unset_dry_run_does_not_write(
 ) -> None:
     profile_dir = _create_profile_dir(tmp_path)
     core_path = profile_dir / "core.yaml"
-    core_path.write_text("llm:\n  temperature: 0.7\n", encoding="utf-8")
+    core_path.write_text("tool_routing:\n  similarity_threshold: 0.7\n", encoding="utf-8")
     before = core_path.read_text(encoding="utf-8")
     monkeypatch.chdir(tmp_path)
 
@@ -246,7 +246,7 @@ def test_config_unset_dry_run_does_not_write(
             "--profile",
             "starter",
             "--key",
-            "core.llm.temperature",
+            "core.tool_routing.similarity_threshold",
             "--format",
             "json",
         ]
@@ -266,7 +266,7 @@ def test_config_unset_apply_removes_key(
 ) -> None:
     profile_dir = _create_profile_dir(tmp_path)
     core_path = profile_dir / "core.yaml"
-    core_path.write_text("llm:\n  temperature: 0.7\n", encoding="utf-8")
+    core_path.write_text("tool_routing:\n  similarity_threshold: 0.7\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         steuermann,
@@ -281,7 +281,7 @@ def test_config_unset_apply_removes_key(
             "--profile",
             "starter",
             "--key",
-            "core.llm.temperature",
+            "core.tool_routing.similarity_threshold",
             "--apply",
             "--confirm",
             "APPLY",
@@ -306,7 +306,7 @@ def test_config_unset_apply_reverts_on_validation_error(
 ) -> None:
     profile_dir = _create_profile_dir(tmp_path)
     core_path = profile_dir / "core.yaml"
-    core_path.write_text("llm:\n  temperature: 0.7\n", encoding="utf-8")
+    core_path.write_text("tool_routing:\n  similarity_threshold: 0.7\n", encoding="utf-8")
     before = core_path.read_text(encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
@@ -322,7 +322,7 @@ def test_config_unset_apply_reverts_on_validation_error(
             "--profile",
             "starter",
             "--key",
-            "core.llm.temperature",
+            "core.tool_routing.similarity_threshold",
             "--apply",
             "--confirm",
             "APPLY",
@@ -382,7 +382,7 @@ def test_config_set_apply_requires_confirm_token(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     profile_dir = _create_profile_dir(tmp_path)
-    (profile_dir / "core.yaml").write_text("llm:\n  temperature: 0.7\n", encoding="utf-8")
+    (profile_dir / "core.yaml").write_text("tool_routing:\n  similarity_threshold: 0.7\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
 
@@ -393,7 +393,7 @@ def test_config_set_apply_requires_confirm_token(
             "--profile",
             "starter",
             "--key",
-            "core.llm.temperature",
+            "core.tool_routing.similarity_threshold",
             "--value",
             "0.5",
             "--apply",
@@ -628,7 +628,7 @@ def test_config_set_apply_accepts_interactive_confirm(
 ) -> None:
     profile_dir = _create_profile_dir(tmp_path)
     core_path = profile_dir / "core.yaml"
-    core_path.write_text("llm:\n  temperature: 0.7\n", encoding="utf-8")
+    core_path.write_text("tool_routing:\n  similarity_threshold: 0.7\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _prompt: "APPLY")
@@ -645,7 +645,7 @@ def test_config_set_apply_accepts_interactive_confirm(
             "--profile",
             "starter",
             "--key",
-            "core.llm.temperature",
+            "core.tool_routing.similarity_threshold",
             "--value",
             "0.2",
             "--apply",
@@ -658,7 +658,7 @@ def test_config_set_apply_accepts_interactive_confirm(
     assert payload["status"] == "ok"
     assert payload["confirmation_source"] == "interactive"
     data = yaml.safe_load(core_path.read_text(encoding="utf-8"))
-    assert data["llm"]["temperature"] == 0.2
+    assert data["tool_routing"]["similarity_threshold"] == 0.2
 
 
 
@@ -1585,3 +1585,40 @@ def test_endpoint_probe_uses_localhost_outside_docker(monkeypatch: pytest.Monkey
     assert steuermann._endpoint_from_here("https://openrouter.ai/api/v1") == "https://openrouter.ai/api/v1"
     monkeypatch.setattr(steuermann.socket, "getaddrinfo", lambda *_args: [])
     assert steuermann._endpoint_from_here(endpoint) == endpoint
+
+
+@pytest.mark.parametrize(
+    ("key", "message"),
+    [
+        ("rag.topk", "did you mean core.rag.top_k?"),
+        ("llm.roles.chta.model", "did you mean core.llm.roles.chat?"),
+        ("llm.roles.chat.modle", "did you mean core.llm.roles.chat.model?"),
+        ("rag.zzz", "known here: "),
+        ("rag.top_k.deeper", "single value"),
+    ],
+)
+def test_config_set_refuses_unknown_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], key: str, message: str
+) -> None:
+    core_path = _create_profile_dir(tmp_path) / "core.yaml"
+    before = core_path.read_text(encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    argv = ["config", "set", "--profile", "starter", "--key", f"core.{key}", "--value", "9", "--format", "json"]
+    for extra in ([], ["--apply", "--confirm", "APPLY"]):
+        assert steuermann.main([*argv, *extra]) == 1
+        assert message in json.loads(capsys.readouterr().out)["error"]
+    assert core_path.read_text(encoding="utf-8") == before
+
+
+def test_every_setting_of_the_starter_profile_is_known() -> None:
+    """Guards the check against refusing real settings, and starter against dead keys."""
+
+    def walk(node, prefix=""):
+        for key, value in node.items():
+            path = f"{prefix}{key}"
+            yield path
+            if isinstance(value, dict):
+                yield from walk(value, f"{path}.")
+
+    core = yaml.safe_load(Path("config/profiles/starter/core.yaml").read_text(encoding="utf-8"))
+    assert [msg for key in walk(core) if (msg := steuermann._unknown_core_key(key))] == []

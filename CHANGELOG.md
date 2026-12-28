@@ -19,6 +19,7 @@
 - fix: the version history of workspace documents opens again; viewing or restoring an older version ended in a server error.
 - fix: the knowledge base follows changed and renamed files; it kept the old text until a restart. Entries of files that were deleted while the service was stopped are removed at startup.
 - fix: after stopping an answer, the next question is answered on its own; the assistant used to start the stopped task again. "Continue" picks up where the stopped answer ended.
+- improvement: `steuermann config set` refuses unknown settings and suggests the closest match; a typo used to be saved without any effect.
 - fix: file names keep umlauts and other letters, spaces and parentheses, for attachments, renames and files the assistant creates ("Übersicht.md", "Notes (1).md"); the assistant also understands "namens …" and "unter dem Namen …".
 - fix: asking to turn "the file named report.csv" into a new file no longer overwrites report.csv.
 - fix: `steuermann ingest validate` works again and needs neither Qdrant nor an embedding provider; ingesting single files no longer replaces the previously ingested one.

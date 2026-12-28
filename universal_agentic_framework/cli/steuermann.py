@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 from pathlib import Path
@@ -13,8 +14,10 @@ import sys
 import tarfile
 import tempfile
 import tomllib
-from typing import Any, Iterable
+from types import UnionType
+from typing import Annotated, Any, Iterable, Union, get_args, get_origin
 
+from pydantic import BaseModel
 import yaml
 
 from universal_agentic_framework.cli.ingest import add_ingest_subcommands
@@ -26,6 +29,7 @@ from universal_agentic_framework.config.loader import (
     _deep_merge,
 )
 from universal_agentic_framework.config import (
+    CoreConfig,
     get_active_profile_id,
     get_profile_dir,
     load_core_config,
@@ -824,6 +828,42 @@ def _resolve_apply_confirmation(confirm_value: str, payload: dict[str, Any]) -> 
     payload["error"] = "Apply confirmation failed; expected APPLY"
     return False, None
 
+def _model_in_annotation(annotation: Any) -> type[BaseModel] | None:
+    """The settings class inside ``X``, ``Optional[X]`` …; None for anything else."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return annotation
+    if get_origin(annotation) in (Union, UnionType, Annotated):
+        return next((m for arg in get_args(annotation) if (m := _model_in_annotation(arg))), None)
+    return None
+
+
+def _unknown_core_key(dotted: str) -> str | None:
+    """Explain the first part of ``dotted`` that is no setting. The schema ignores unknown
+    keys, so a typo would be written to core.yaml and then have no effect."""
+    model: type[BaseModel] | None = CoreConfig
+    parts = dotted.split(".")
+    for idx, part in enumerate(parts):
+        if model is None or model.model_config.get("extra") == "allow":
+            return None  # free-form content (maps, lists, provider entries)
+        if part not in model.model_fields:
+            prefix = ".".join(["core", *parts[:idx]])
+            close = difflib.get_close_matches(part, model.model_fields, n=1)
+            hint = f"did you mean {prefix}.{close[0]}?" if close else f"known here: {', '.join(model.model_fields)}"
+            return f"Unknown setting {prefix}.{part}; {hint}"
+        annotation = model.model_fields[part].annotation
+        model = _model_in_annotation(annotation)
+        if model is None and idx + 1 < len(parts) and not _is_container(annotation):
+            return f"{'.'.join(['core', *parts[: idx + 1]])} is a single value and has no setting {parts[idx + 1]!r}"
+    return None
+
+
+def _is_container(annotation: Any) -> bool:
+    origin = get_origin(annotation)
+    if origin in (Union, UnionType, Annotated):
+        return any(_is_container(arg) for arg in get_args(annotation))
+    return annotation in (Any, dict, list) or origin in (dict, list)
+
+
 def cmd_config_set(args: argparse.Namespace) -> int:
     profile_id = args.profile
     payload: dict[str, Any] = {
@@ -841,6 +881,11 @@ def cmd_config_set(args: argparse.Namespace) -> int:
     if not _is_profile_safe_core_key(args.key):
         payload["error"] = "Only profile-safe core keys can be set"
         payload["allowed_core_prefixes"] = sorted(_PROFILE_CORE_ALLOWED_PREFIXES)
+        _print_payload(payload, args.format)
+        return 1
+
+    if unknown := _unknown_core_key(args.key.split(".", 1)[1]):
+        payload["error"] = unknown
         _print_payload(payload, args.format)
         return 1
 
