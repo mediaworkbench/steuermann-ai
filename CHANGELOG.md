@@ -16,6 +16,7 @@
 - fix: short questions that contain a word like "day", "now" or "percent" ("Wie viel Prozent haben Reizdarm?") are searched in the knowledge base again; they were mistaken for small talk or arithmetic.
 - security: Mem0 and Qdrant no longer report usage data to their vendors.
 - security: the web interface sends protective browser headers; among other things, other sites can no longer embed it.
+- fix: removed the "Terms of Service" and "Privacy Policy" links from the login page; the pages never existed.
 - feature: web search now runs on a SearXNG server inside the stack, which asks several search engines; the previous DuckDuckGo search was blocked and returned nothing. Set `SEARXNG_URL` and `WEB_FETCH_MCP_URL` instead of `WEB_SEARCH_MCP_URL`; `SEARCH_REGION` is gone.
 - fix: "search online …" and "suche online …" now start a web search, and the page-reading tool is no longer described to the model as a search tool.
 - fix: links in answers are no longer replaced with "source omitted" when they are in bold, code, quotes or angle brackets, and source links that contain parentheses stay complete.
