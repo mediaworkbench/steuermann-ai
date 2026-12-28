@@ -377,56 +377,22 @@ class TestRoutingIntentDetection:
     def test_detects_datetime_and_save_intents(self):
         intents = _detect_tool_routing_intents(
             user_msg="How old am I and save this result please",
-            language="en",
         )
 
         assert intents["mentions_datetime"] is True
         assert intents["wants_save_to_rag"] is True
-        assert intents["search_language"] == "en"
-        assert intents["search_region"] == "us-en"
 
     def test_detects_url_and_enhances_sentiment_query(self):
         intents = _detect_tool_routing_intents(
             user_msg="Check sentiment for BTC at www.example.com/news",
-            language="de",
         )
 
         assert intents["url_in_query"] == "https://www.example.com/news"
         assert intents["enhanced_web_query"] == "BTC coin crypto sentiment market outlook social media news"
-        assert intents["search_language"] == "de"
-        assert intents["search_region"] == "de-de"
-
-    def test_country_specific_region_override_for_web_search(self):
-        intents = _detect_tool_routing_intents(
-            user_msg="can you search the web for latest news in Spain?",
-            language="en",
-        )
-
-        assert intents["search_language"] == "en"
-        assert intents["search_region"] == "es-es"
-
-    def test_country_region_inference_for_non_hardcoded_country(self):
-        intents = _detect_tool_routing_intents(
-            user_msg="Find the latest headlines in Japan",
-            language="en",
-        )
-
-        assert intents["search_language"] == "en"
-        assert intents["search_region"] == "jp-jp"
-
-    def test_country_alias_region_inference_for_uk(self):
-        intents = _detect_tool_routing_intents(
-            user_msg="what happened in the UK today?",
-            language="en",
-        )
-
-        assert intents["search_language"] == "en"
-        assert intents["search_region"] == "uk-en"
 
     def test_cleans_conversational_web_query_and_infers_result_count(self):
         intents = _detect_tool_routing_intents(
             user_msg="can you search the web for the 3 latest recent news in spain?",
-            language="en",
         )
 
         assert intents["enhanced_web_query"] == "latest recent news in spain"
@@ -435,7 +401,6 @@ class TestRoutingIntentDetection:
     def test_detects_explicit_web_search_intent(self):
         intents = _detect_tool_routing_intents(
             user_msg="search the web for rosuvastatin",
-            language="en",
         )
 
         assert intents["mentions_web_search"] is True

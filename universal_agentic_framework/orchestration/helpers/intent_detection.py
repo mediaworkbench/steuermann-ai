@@ -29,14 +29,13 @@ _CALCULATION_WORDS = _FILLER_WORDS | frozenset(
 )
 
 
-def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
+def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
     """Detect routing intents and query enrichments in one place.
 
     Keeping this logic centralized makes routing policy easier to evolve and test
     without changing execution semantics.
     """
-    from .region_inference import infer_country_iso2, region_for_country
-    
+
     def _clean_web_query(text: str) -> str:
         """Strip conversational wrappers so search terms stay semantically focused."""
         cleaned = text.strip()
@@ -94,22 +93,6 @@ def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
         return default
 
     user_msg_lower = user_msg.casefold()
-    routing_lang = (language or "en").lower()
-
-    # Region mapping for web search MCP defaults
-    language_map = {
-        "de": ("de", "de-de"),
-        "en": ("en", "us-en"),
-        "fr": ("fr", "fr-fr"),
-        "es": ("es", "es-es"),
-    }
-    search_language, search_region = language_map.get(routing_lang, ("en", "us-en"))
-
-    # Universal country-aware override: infer country from the prompt and map to
-    # a DDG region automatically instead of relying on a short hardcoded list.
-    country_iso2 = infer_country_iso2(user_msg)
-    if country_iso2:
-        search_region = region_for_country(country_iso2, search_language)
 
     # Datetime: date/time patterns or keywords
     datetime_keywords = [
@@ -344,8 +327,6 @@ def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
 
     return {
         "user_msg_lower": user_msg_lower,
-        "search_language": search_language,
-        "search_region": search_region,
         "mentions_datetime": mentions_datetime,
         "asks_current_time": asks_current_time,
         "mentions_calculation": mentions_calculation,

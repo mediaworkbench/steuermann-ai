@@ -63,7 +63,7 @@ def test_weather_intent_match():
 
 
 def _asks_time(message):
-    return detect_tool_routing_intents(message, "en")["asks_current_time"]
+    return detect_tool_routing_intents(message)["asks_current_time"]
 
 
 @pytest.mark.parametrize("message", [
@@ -169,9 +169,9 @@ def test_override_signalled_false_for_non_eligible_tool():
     ],
 )
 def test_photo_questions_ask_for_the_metadata(question):
-    assert detect_tool_routing_intents(question, "de")["mentions_image_metadata"]
+    assert detect_tool_routing_intents(question)["mentions_image_metadata"]
 
 
 def test_describing_a_photo_does_not_ask_for_the_metadata():
     for question in ("Was ist auf dem Foto zu sehen?", "Describe this image"):
-        assert not detect_tool_routing_intents(question, "en")["mentions_image_metadata"]
+        assert not detect_tool_routing_intents(question)["mentions_image_metadata"]

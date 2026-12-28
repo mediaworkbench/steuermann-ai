@@ -22,6 +22,7 @@ import yaml
 
 from universal_agentic_framework.cli.ingest import add_ingest_subcommands
 from universal_agentic_framework.cli.setup_init import add_setup_init_subcommand
+from universal_agentic_framework.cli.yaml_edit import edit_yaml_text
 from universal_agentic_framework.config.loader import (
     ENV_PLACEHOLDER_RE,
     _DISALLOWED_PROFILE_FEATURE_FLAGS,
@@ -191,8 +192,44 @@ def _stable_dump(payload: Any, fmt: str) -> str:
     return yaml.safe_dump(payload, sort_keys=True, allow_unicode=False)
 
 
+_SECRET_KEY_RE = re.compile(
+    r"(?:^|[_-])(?:api_?key|access_?key|private_?key|password|passwd|secret|token|credentials?|authorization)$",
+    re.IGNORECASE,
+)
+_SECRET_IN_TEXT_RE = re.compile(
+    r"(?P<url>://[^/\s:@]*:)(?P<url_secret>\S+)(?=@)"
+    r"|(?P<param>\b(?:password|passwd|api_?key|secret|token)=)(?P<param_secret>[^\s&]+)",
+    re.IGNORECASE,
+)
+
+
+def _mask_text(text: str) -> str:
+    """Hide passwords inside URLs and connection strings; ``$VAR`` placeholders stay."""
+
+    def mask(match: re.Match[str]) -> str:
+        secret = match["url_secret"] or match["param_secret"]
+        shown = secret if ENV_PLACEHOLDER_RE.fullmatch(secret) else "***"
+        return (match["url"] or match["param"]) + shown
+
+    return _SECRET_IN_TEXT_RE.sub(mask, text)
+
+
+def _mask_secrets(value: Any, key: str = "") -> Any:
+    """Copy of ``value`` without passwords and API keys. ``key`` is the (dotted) name it is
+    stored under. Output of this tool ends up in chats, tickets and CI logs."""
+    if isinstance(value, dict):
+        return {k: _mask_secrets(v, str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_mask_secrets(item, key) for item in value]
+    if value is None or value == "" or isinstance(value, bool):
+        return value
+    if _SECRET_KEY_RE.search(key.rsplit(".", 1)[-1]):
+        return value if isinstance(value, str) and ENV_PLACEHOLDER_RE.fullmatch(value) else "***"
+    return _mask_text(value) if isinstance(value, str) else value
+
+
 def _print_payload(payload: Any, fmt: str) -> None:
-    print(_stable_dump(payload, fmt))
+    print(_stable_dump(_mask_secrets(payload), fmt))
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -734,8 +771,8 @@ def cmd_config_explain(args: argparse.Namespace) -> int:
     payload = {
         "active_profile": active,
         "key": args.key,
-        "value": value,
-        "raw_value_pre_env": raw_value if raw_exists else None,
+        "value": _mask_secrets(value, args.key),
+        "raw_value_pre_env": _mask_secrets(raw_value, args.key) if raw_exists else None,
         "source_chain": source_chain,
     }
     _print_payload(payload, args.format)
@@ -910,8 +947,8 @@ def cmd_config_set(args: argparse.Namespace) -> int:
     _set_dot_path(updated_data, profile_key, parsed_value)
 
     payload["file"] = str(core_path)
-    payload["old_value"] = old_value if old_exists else None
-    payload["new_value"] = parsed_value
+    payload["old_value"] = _mask_secrets(old_value, args.key) if old_exists else None
+    payload["new_value"] = _mask_secrets(parsed_value, args.key)
     payload["would_change"] = (old_value != parsed_value) if old_exists else True
 
     if not args.apply:
@@ -928,10 +965,8 @@ def cmd_config_set(args: argparse.Namespace) -> int:
     payload["confirmation_source"] = confirmation_source
 
     original_text = core_path.read_text(encoding="utf-8")
-    core_path.write_text(
-        yaml.safe_dump(updated_data, allow_unicode=True),
-        encoding="utf-8",
-    )
+    new_text, payload["comments_kept"] = edit_yaml_text(original_text, profile_key, updated_data)
+    core_path.write_text(new_text, encoding="utf-8")
 
     validation = _validate_one_profile(profile_id)
     payload["validation"] = validation
@@ -984,7 +1019,7 @@ def cmd_config_unset(args: argparse.Namespace) -> int:
     found, old_value = _unset_dot_path(updated_data, profile_key)
 
     payload["file"] = str(core_path)
-    payload["old_value"] = old_value if found else None
+    payload["old_value"] = _mask_secrets(old_value, args.key) if found else None
     payload["new_value"] = None
     payload["would_change"] = found
 
@@ -1010,10 +1045,8 @@ def cmd_config_unset(args: argparse.Namespace) -> int:
         return 0
 
     original_text = core_path.read_text(encoding="utf-8")
-    core_path.write_text(
-        yaml.safe_dump(updated_data, allow_unicode=True),
-        encoding="utf-8",
-    )
+    new_text, payload["comments_kept"] = edit_yaml_text(original_text, profile_key, updated_data)
+    core_path.write_text(new_text, encoding="utf-8")
 
     validation = _validate_one_profile(profile_id)
     payload["validation"] = validation
@@ -1704,9 +1737,9 @@ def main(argv: Iterable[str] | None = None) -> int:
         return int(args.func(args))
     except Exception as exc:
         if hasattr(args, "format") and getattr(args, "format") == "json":
-            print(json.dumps({"status": "error", "error": str(exc)}, indent=2, sort_keys=True))
+            print(json.dumps({"status": "error", "error": _mask_text(str(exc))}, indent=2, sort_keys=True))
         else:
-            print(f"Error: {exc}", file=sys.stderr)
+            print(f"Error: {_mask_text(str(exc))}", file=sys.stderr)
         return 1
 
 

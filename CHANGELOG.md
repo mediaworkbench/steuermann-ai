@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0] — memory and file answers
+
+- fix: older memories are found again when they fit the question; after a few weeks without use, recent but unrelated memories always replaced them.
+- fix: answers about uploaded files and web pages are no longer generated twice because of phrases such as "the document you provided"; German refusals ("Ich kann das Dokument nicht öffnen") are now noticed and retried.
+- security: the `steuermann` command no longer shows passwords and API keys in its output, for example in `config show`.
+- fix: `steuermann config set` and `config unset` change only the given setting; they used to delete all comments in the profile's `core.yaml`.
+- chore: removed the unused country detection for web searches and the `pycountry` package.
+
 ## [0.5.1] — components updates
 
 - fix: memory and the knowledge base keep working after an administrator resets them; both failed until the next restart. Documents in the knowledge base folder are read in again on their own.

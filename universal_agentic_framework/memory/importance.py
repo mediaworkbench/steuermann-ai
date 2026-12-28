@@ -20,19 +20,23 @@ logger = logging.getLogger(__name__)
 class MemoryImportanceScorer:
     """Calculates importance scores for memories to prioritize retrieval.
     
-    Formula: importance = relevance * recency_factor * frequency_factor * feedback_factor
-    
-    Where:
-    - relevance: Cosine similarity from Qdrant search (0.0-1.0)
-    - recency_factor: e^(-λ * days_since_access)
-    - frequency_factor: log(1 + access_count) / log(1 + max_frequency)
-    - feedback_factor: user rating (1.0 default, 0.5-2.0 range)
+    Relevance (similarity to the question, 0.0-1.0) decides; the other factors only choose
+    between similar matches. Each moves the score by its weight at most:
+    importance = relevance
+                 * (1 + recency_weight * (recency - 1))      recency = e^(-λ * days_since_access)
+                 * (1 + frequency_weight * (frequency - 1))  0.5 (never used) .. 2.0 (very often)
+                 * (1 + feedback_weight * (feedback - 1))    0.5 (1 star) .. 2.0 (5 stars)
+
+    Keep recency and frequency small: similarities of matching and unrelated texts are only
+    about 1.25x apart, and every retrieved memory counts as used. With larger weights the
+    memories used last win every question and older facts are never found again.
     """
     
     def __init__(
         self,
         recency_decay_rate: float = 0.1,  # λ, decay per day
-        frequency_weight: float = 0.3,
+        recency_weight: float = 0.1,
+        frequency_weight: float = 0.05,
         feedback_weight: float = 0.2,
         min_importance: float = 0.01,  # Minimum score to keep memory
     ):
@@ -40,11 +44,13 @@ class MemoryImportanceScorer:
         
         Args:
             recency_decay_rate: Exponential decay rate (default: 0.1/day)
+            recency_weight: Share of the score an old memory can lose (0.0-1.0)
             frequency_weight: Weight for frequency factor (0.0-1.0)
             feedback_weight: Weight for user feedback (0.0-1.0)
             min_importance: Minimum score threshold for retrieval
         """
         self.recency_decay_rate = recency_decay_rate
+        self.recency_weight = recency_weight
         self.frequency_weight = frequency_weight
         self.feedback_weight = feedback_weight
         self.min_importance = min_importance
@@ -86,7 +92,7 @@ class MemoryImportanceScorer:
         feedback_factor = self._calculate_feedback_factor(metadata)
         
         # Combined importance with weights
-        importance = base_score * recency_factor
+        importance = base_score * (1.0 + self.recency_weight * (recency_factor - 1.0))
         importance *= (1.0 + self.frequency_weight * (frequency_factor - 1.0))
         importance *= (1.0 + self.feedback_weight * (feedback_factor - 1.0))
         

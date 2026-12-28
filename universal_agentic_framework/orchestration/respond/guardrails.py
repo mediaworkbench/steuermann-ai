@@ -118,14 +118,52 @@ def retry_synthesis_if_empty(
     return response_text
 
 
+# The refusal checks must only match the model speaking about itself or about the file as a
+# whole. Answers are full of "the document you provided", "40 rooms are available" or "users
+# cannot access their accounts"; each false match costs a second full model call.
+_EN_FILE = (
+    r"(?:(?:any|the|an?|your|this|that|these|those|attached|uploaded|provided|workspace|text|pdf|csv|word"
+    r"|contents?\s+of)\s+){0,5}"
+    r"(?:attachments?|documents?|files?|[`*\"“]*[\w-]+\.(?:pdf|docx?|txt|csv|md|json|xlsx?)\b)"
+)
+_DE_FILE_NOUN = (
+    r"(?:dokument(?:e[ns]?|s)?|datei(?:en)?|anh[aä]ng(?:e[ns]?|s)?|textdatei(?:en)?|dateianh[aä]ng(?:e[ns]?|s)?"
+    r"|inhalte?s?\s+(?:de[rs]|deine[rs]|ihre[rs])\s+\w+|[`*\"„“]*[\w-]+\.(?:pdf|docx?|txt|csv|md|json|xlsx?)\b)"
+)
+_DE_FILE = (
+    r"(?:(?:das|die|den|der|dein|deine|deinen|ihr|ihre|ihren|dieses|diese|diesen|angehängte[ns]?|hochgeladene[ns]?"
+    r"|beigefügte[ns]?|bereitgestellte[ns]?)\s+){0,3}" + _DE_FILE_NOUN
+)
+_FILE_NAME = r"(?:[`*\"'„“”]*[\w-]+(?:\.[\w-]+)*\.\w{2,5}[`*\"'“”]*\s+)?"  # optional, after the noun
+_DE_FILLER = r"(?:(?:leider|aktuell|derzeit|momentan|zurzeit|direkt|mir|hier|noch|selbst|jedoch|aber|auch)\s+){0,3}"
+
 _ATTACHMENT_REFUSAL_RE = re.compile(
-    r"("
-    r"can(?:not|'t)\s+(?:view|access|see).{0,60}(?:attach|workspace\s+document|document)|"
-    r"don['’]t\s+see.{0,60}(?:attach|workspace\s+document|document)|"
-    r"(?:attach\w*|workspace\s+document\w*|document\w*).{0,60}"
-    r"(?:not\s+)?(?:available|accessible|provided|found|readable|unavailable|inaccessible)|"
-    r"not\s+accessible.{0,60}(?:content\s+extraction|extract)"
-    r")",
+    # "I can't see the attached document", "I'm unable to open report.pdf"
+    r"\bI(?:['’]m|\s+am)?\s+(?:\w+\s+){0,2}?(?:can(?:not|['’]t)|unable\s+to|not\s+able\s+to)\s+(?:\w+ly\s+)?"
+    r"(?:view|access|see|open|read)\s+" + _EN_FILE +
+    # "I don't see any attachment", "I don't have access to the file"
+    r"|\bI\s+(?:\w+\s+){0,2}?(?:don['’]t|do\s+not)\s+(?:\w+ly\s+)?(?:see|have(?:\s+\w+)?\s+access\s+to)\s+" + _EN_FILE +
+    r"|\bI\s+(?:\w+\s+)?have\s+no\s+(?:\w+\s+)?access\s+to\s+" + _EN_FILE +
+    # "the document is not available", "the file you mentioned was not provided"
+    r"|\b(?:attachments?|documents?|files?)\s+" + _FILE_NAME + r"(?:(?:you\s+\w+|itself|content|contents)\s+)?"
+    r"(?:(?:is|are|was|were)(?:n['’]t|\s+(?:\w+ly\s+)?not)\s+(?:\w+ly\s+)?"
+    r"(?:available|accessible|provided|attached|uploaded|readable)|(?:is|are|was|were)\s+(?:unavailable|inaccessible))"
+    # "no document was provided"
+    r"|\bno\s+(?:attachments?|documents?|files?)\s+(?:(?:has|have|was|were|is|are|been)\s+){0,2}"
+    r"(?:available|accessible|provided|attached|uploaded)"
+    # "Ich kann das Dokument (leider) nicht öffnen", "kann ich nicht auf die Datei zugreifen"
+    r"|\b(?:ich\s+kann|kann\s+ich)\s+" + _DE_FILLER + r"(?:nicht\s+)?(?:auf\s+)?" + _DE_FILE + r"\s+" + _DE_FILLER +
+    r"(?:nicht\s+)?(?:\w+\s+)?(?<=nicht\s)(?:ein)?(?:sehen|öffnen|lesen|abrufen|anzeigen|zugreifen)\b"
+    r"|\b(?:ich\s+kann|kann\s+ich)\s+" + _DE_FILLER + r"nicht\s+(?:direkt\s+)?auf\s+" + _DE_FILE + r"\s+zugreifen\b"
+    # "Ich habe keinen Zugriff auf die Datei", "Ich sehe kein Dokument"
+    r"|\b(?:ich\s+habe|habe\s+ich)\s+" + _DE_FILLER + r"keinen\s+(?:\w+\s+)?zugriff\s+auf\s+" + _DE_FILE +
+    r"|\b(?:ich\s+sehe|sehe\s+ich)\s+" + _DE_FILLER + r"keine?n?\s+(?:\w+\s+)?" + _DE_FILE_NOUN +
+    # "Das Dokument ist nicht verfügbar", "Die Datei liegt mir nicht vor", "Es wurde kein Dokument bereitgestellt"
+    r"|\b" + _DE_FILE_NOUN + r"\s+" + _FILE_NAME + r"(?:ist|sind|war|waren|wurde|wurden)\s+" + _DE_FILLER +
+    r"nicht\s+(?:verfügbar|zugänglich|lesbar|abrufbar|bereitgestellt|hochgeladen|angehängt|beigefügt)"
+    r"|\b" + _DE_FILE_NOUN + r"\s+" + _FILE_NAME + r"lieg(?:t|en)\s+" + _DE_FILLER + r"nicht\s+vor\b"
+    r"|\bkeine?n?\s+" + _DE_FILE_NOUN + r"\s+" + _DE_FILLER +
+    r"(?:verfügbar|bereitgestellt|hochgeladen|angehängt|beigefügt)",
     flags=re.IGNORECASE,
 )
 
@@ -197,12 +235,19 @@ def retry_on_attachment_refusal(
 
 
 _ACCESS_REFUSAL_RE = re.compile(
-    r"(unable\s+to\s+(?:access|retrieve|visit)|"
-    r"cannot\s+(?:access|retrieve|visit|reach)|"
-    r"can't\s+(?:access|retrieve|visit|reach)|"
-    r"connection\s+error|not\s+directly\s+retrievable|"
-    r"verbindungsproblem|nicht\s+abrufbar|nicht\s+zugaenglich|"
-    r"kann\s+(?:nicht|keine)\s+(?:zugreifen|abrufen|erreichen))",
+    # "I am unable to access the website", "I can't open that link"
+    r"\bI(?:['’]m|\s+am|\s+was)?\s+(?:\w+\s+){0,2}?(?:can(?:not|['’]t)|could(?:\s+not|n['’]t)|unable\s+to|not\s+able\s+to)\s+"
+    r"(?:\w+ly\s+)?(?:access|retrieve|visit|reach|open|load|browse)\b"
+    # "The headline is not directly retrievable", "the page could not be loaded due to a connection error"
+    r"|\bnot\s+(?:directly\s+|currently\s+)?retrievable\b"
+    r"|\b(?:due\s+to|because\s+of)\s+an?\s+(?:\w+\s+)?connection\s+(?:error|problem|issue)"
+    # "Ich kann nicht auf die Webseite zugreifen", "kann ich die Seite nicht abrufen"
+    r"|\b(?:ich\s+(?:kann|konnte)|(?:kann|konnte)\s+ich)\s+(?:[^\s.!?]+\s+){0,6}?nicht\s+(?:[^\s.!?]+\s+){0,5}?"
+    r"(?:zugreifen|abrufen|erreichen|öffnen|laden|aufrufen)\b"
+    r"|\b(?:ich\s+habe|habe\s+ich)\s+(?:\w+\s+){0,2}?keinen\s+(?:\w+\s+)?zugriff\s+auf\b"
+    # "wegen eines Verbindungsproblems", "ist aktuell nicht abrufbar"
+    r"|\bwegen\s+eines\s+verbindungsproblems\b"
+    r"|\b(?:ist|sind)\s+(?:\w+\s+){0,2}?nicht\s+(?:direkt\s+)?(?:abrufbar|zugänglich)\b",
     flags=re.IGNORECASE,
 )
 

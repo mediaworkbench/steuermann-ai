@@ -226,11 +226,11 @@ class TestBuildWorkspaceToolPaths:
 
 
 class TestCsvAnalysisIntentDetection:
-    def _intents(self, msg, lang="en"):
+    def _intents(self, msg):
         from universal_agentic_framework.orchestration.helpers.intent_detection import (
             detect_tool_routing_intents,
         )
-        return detect_tool_routing_intents(msg, lang)
+        return detect_tool_routing_intents(msg)
 
     def test_sum_triggers(self):
         assert self._intents("sum the amount column")["mentions_csv_analysis"]
@@ -248,16 +248,16 @@ class TestCsvAnalysisIntentDetection:
         assert self._intents("filter where status == active")["mentions_csv_analysis"]
 
     def test_de_summe_triggers(self):
-        assert self._intents("Berechne die Summe der Spalte", lang="de")["mentions_csv_analysis"]
+        assert self._intents("Berechne die Summe der Spalte")["mentions_csv_analysis"]
 
     def test_de_durchschnitt_triggers(self):
-        assert self._intents("Was ist der Durchschnitt?", lang="de")["mentions_csv_analysis"]
+        assert self._intents("Was ist der Durchschnitt?")["mentions_csv_analysis"]
 
     def test_de_wie_viele_zeilen(self):
-        assert self._intents("Wie viele Zeilen hat die Tabelle?", lang="de")["mentions_csv_analysis"]
+        assert self._intents("Wie viele Zeilen hat die Tabelle?")["mentions_csv_analysis"]
 
     def test_de_csv_auswerten(self):
-        assert self._intents("CSV auswerten", lang="de")["mentions_csv_analysis"]
+        assert self._intents("CSV auswerten")["mentions_csv_analysis"]
 
     def test_general_question_does_not_trigger(self):
         assert not self._intents("what is the capital of France?")["mentions_csv_analysis"]

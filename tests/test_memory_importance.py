@@ -235,6 +235,38 @@ class TestMemoryImportanceScorer:
         for i in range(len(ranked) - 1):
             assert ranked[i]["importance"] >= ranked[i + 1]["importance"]
     
+    def test_matching_old_memory_beats_recent_unrelated_ones(self):
+        """Similarities as measured with the embedding model: 0.66-0.81 for the memory that
+        answers the question, up to 0.59 for unrelated ones."""
+        now = datetime.now(timezone.utc)
+
+        def memory(text, score, days, access_count):
+            stamp = (now - timedelta(days=days)).isoformat()
+            return {"text": text, "score": score, "metadata": {"created_at": stamp, "access_count": access_count}}
+
+        ranked = MemoryImportanceScorer().rank_memories(
+            [
+                memory("asked how to boil eggs", 0.52, 0, 100),
+                memory("works as a nurse", 0.66, 365, 0),
+                memory("likes the new colors", 0.52, 0, 0),
+            ],
+            now,
+        )
+        assert [m["text"] for m in ranked] == [
+            "works as a nurse", "asked how to boil eggs", "likes the new colors",
+        ]
+
+    def test_recency_decides_between_similar_matches(self):
+        now = datetime.now(timezone.utc)
+        ranked = MemoryImportanceScorer().rank_memories(
+            [
+                {"text": "old", "score": 0.80, "metadata": {"created_at": (now - timedelta(days=60)).isoformat()}},
+                {"text": "new", "score": 0.78, "metadata": {"created_at": now.isoformat()}},
+            ],
+            now,
+        )
+        assert [m["text"] for m in ranked] == ["new", "old"]
+
     def test_rank_memories_filters_low_scores(self):
         """Test that ranking filters out low importance scores."""
         scorer = MemoryImportanceScorer()

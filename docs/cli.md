@@ -124,6 +124,8 @@ steuermann config show [--profile <id>] [--section <section>] [--format json]
 - `--profile` — override `PROFILE_ID`
 - `--section` — filter output to a single section: `core`, `features`, `tools`, `ui`, `profile_metadata`
 
+Passwords and API keys are shown as `***`, here and in the output of all other `config` commands.
+
 **Example:**
 
 ```bash
@@ -172,6 +174,8 @@ poetry run steuermann config validate --profile medical-ai-de --strict --format 
 ### `steuermann config set`
 
 Set a profile-safe key in a profile's `core.yaml` overlay. Operates as a **dry-run by default** — use `--apply --confirm APPLY` to persist the change. Deployment-global keys are blocked regardless of flags.
+
+Only the given setting is changed; comments, order and formatting of the rest of the file stay as they are. Files that use YAML anchors may have to be rewritten completely, which drops their comments; the output then says `comments_kept: false`.
 
 On failure after writing, the original file is automatically restored from backup.
 

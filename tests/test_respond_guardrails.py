@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from universal_agentic_framework.orchestration.respond.guardrails import (
     retry_synthesis_if_empty,
     retry_on_attachment_refusal,
@@ -184,3 +186,62 @@ def test_attachment_refusal_is_accepted_when_only_images_are_attached():
     state = {"attachment_context": [{"original_name": "i.png", "mime_type": "image/png"}]}
     assert retry_on_attachment_refusal(text, model=model, state=state, system_prompt="s", payload=[None]) == text
     assert model.calls == 0
+
+
+def _attachment_retries(answer: str) -> int:
+    model = _Model()
+    state = {"attachment_context": [{"text": "doc"}], "profile_name": "p"}
+    retry_on_attachment_refusal(answer, model=model, state=state, system_prompt="s", payload=[None])
+    return model.calls
+
+
+@pytest.mark.parametrize("answer", [
+    "Based on the document you provided, revenue rose by 12 %.",
+    "According to the document, 40 rooms are available in the hotel.",
+    "Here is a summary of the attachment provided.",
+    "The document lists the lost items that were found.",
+    "I don't see any mention of penalties in the document.",
+    "The document says that rooms are not available in May.",
+    "Users cannot access the file without a password.",
+    "Laut dem Dokument sind 40 Zimmer nicht verfügbar.",
+    "Ich kann im Dokument keinen Hinweis auf eine Strafe finden.",
+    "Mitarbeiter haben keinen Zugriff auf die Datei.",
+])
+def test_normal_answers_about_a_file_are_not_generated_twice(answer):
+    assert _attachment_retries(answer) == 0
+
+
+@pytest.mark.parametrize("answer", [
+    "I can't see the attached document.",
+    "I’m sorry, but I can’t open report.pdf.",
+    "I don't have access to the file.",
+    "I don't see any attachment.",
+    "The document is not available.",
+    "I cannot tell you the revenue because no document has been provided.",
+    "The attachment is not accessible for content extraction.",
+    "Ich kann das Dokument leider nicht öffnen.",
+    "Leider kann ich nicht auf die Datei zugreifen.",
+    "Ich habe keinen Zugriff auf die Datei.",
+    "Ich sehe keinen Anhang.",
+    "Es wurde kein Dokument bereitgestellt.",
+    "Die Datei liegt mir nicht vor.",
+    'Die Datei "bericht.pdf" ist leider nicht lesbar.',
+])
+def test_refusals_to_read_a_file_are_retried(answer):
+    assert _attachment_retries(answer) == 1
+
+
+@pytest.mark.parametrize("answer,retries", [
+    ("The article says users were unable to access their accounts.", 0),
+    ("Customers cannot reach support by phone.", 0),
+    ("Laut Artikel konnten Kunden ihre Konten nicht erreichen.", 0),
+    ("I'm sorry, I couldn't load the page.", 1),
+    ("Ich kann nicht auf die Webseite zugreifen.", 1),
+    ("Leider kann ich die Seite nicht abrufen.", 1),
+])
+def test_web_page_retry_only_for_the_models_own_refusal(answer, retries):
+    model = _Model()
+    retry_on_web_extract_contradiction(
+        answer, model=model, tool_results={"extract_webpage_mcp": "page body"}, user_msg="q",
+    )
+    assert model.calls == retries

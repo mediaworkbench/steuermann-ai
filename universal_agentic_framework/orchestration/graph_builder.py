@@ -574,14 +574,9 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
             intent_boost = getattr(tool_routing, "intent_boost", 0.2)
             min_top_score = getattr(tool_routing, "min_top_score", 0.7)
             min_spread = getattr(tool_routing, "min_spread", 0.10)
-            routing_language = state.get("language") or getattr(
-                config.profile, "language", "en"
-            )
 
             # Detect intents for score boosting
-            intents = detect_tool_routing_intents(
-                user_msg=user_msg, language=routing_language
-            )
+            intents = detect_tool_routing_intents(user_msg=user_msg)
 
             image_attachment_present = any(
                 str(a.get("mime_type", "")).startswith("image/")

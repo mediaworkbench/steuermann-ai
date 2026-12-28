@@ -29,7 +29,7 @@ def _set_mock_config(mock_config):
         get_tool_calling_mode=lambda _m: "structured",
     )
     config = SimpleNamespace(
-        profile=SimpleNamespace(name="test-fork", language="en"),
+        profile=SimpleNamespace(name="test-fork"),
         tool_routing=SimpleNamespace(
             similarity_threshold=0.3,
             top_k=5,
@@ -117,7 +117,7 @@ class TestForceToolUseIntentFlag:
         "Such mal online nach Flügen nach Rom",
     ])
     def test_web_search_sets_force_tool_use(self, msg):
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["mentions_web_search"] is True
         assert intents["force_tool_use"] is True, f"Expected force_tool_use=True for: {msg!r}"
 
@@ -130,11 +130,11 @@ class TestForceToolUseIntentFlag:
         "Is the shop online?",
     ])
     def test_non_web_query_does_not_set_force_tool_use(self, msg):
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["force_tool_use"] is False, f"Expected force_tool_use=False for: {msg!r}"
 
     def test_force_tool_use_key_always_present(self):
-        intents = _detect_intents("anything", language="en")
+        intents = _detect_intents("anything")
         assert "force_tool_use" in intents
 
 

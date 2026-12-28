@@ -270,5 +270,5 @@ async def test_async_compare():
     "wetter in Berlin diese Woche",
 ])
 def test_weather_intent_detected(prompt):
-    intents = detect_tool_routing_intents(prompt, "en")
+    intents = detect_tool_routing_intents(prompt)
     assert intents["mentions_weather"] is True

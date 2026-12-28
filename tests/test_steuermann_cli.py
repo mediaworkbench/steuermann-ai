@@ -1642,3 +1642,96 @@ def test_every_setting_of_the_starter_profile_is_known() -> None:
 
     core = yaml.safe_load(Path("config/profiles/starter/core.yaml").read_text(encoding="utf-8"))
     assert [msg for key in walk(core) if (msg := steuermann._unknown_core_key(key))] == []
+
+
+_COMMENTED_CORE = """\
+# My profile
+rag:
+  top_k: 5            # passages per question
+  # tried 0.6, too many wrong passages
+  pill_score_threshold: 0.72
+
+# Answers
+tokens:
+  default_budget: 10000
+"""
+
+
+@pytest.mark.parametrize("argv,expected", [
+    (["set", "--key", "core.rag.top_k", "--value", "8"], _COMMENTED_CORE.replace("top_k: 5", "top_k: 8")),
+    (
+        ["set", "--key", "core.rag.collection_name", "--value", "docs"],
+        _COMMENTED_CORE.replace("0.72\n", "0.72\n  collection_name: docs\n"),
+    ),
+    (["unset", "--key", "core.rag.pill_score_threshold"], _COMMENTED_CORE.replace("  pill_score_threshold: 0.72\n", "")),
+    (["unset", "--key", "core.tokens.default_budget"], _COMMENTED_CORE.replace("tokens:\n  default_budget: 10000\n", "")),
+])
+def test_config_changes_leave_the_rest_of_the_file_alone(argv, expected, tmp_path, monkeypatch, capsys) -> None:
+    core_path = _create_profile_dir(tmp_path) / "core.yaml"
+    core_path.write_text(_COMMENTED_CORE, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(steuermann, "_validate_one_profile", lambda profile_id: {"status": "ok"})
+
+    code = steuermann.main(["config", *argv, "--profile", "starter", "--apply", "--confirm", "APPLY", "--format", "json"])
+
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["comments_kept"] is True
+    assert core_path.read_text(encoding="utf-8") == expected
+
+
+def test_yaml_edit_handles_files_that_become_or_are_empty() -> None:
+    from universal_agentic_framework.cli.yaml_edit import edit_yaml_text
+
+    emptied, _ = edit_yaml_text("# mine\nrag:\n  top_k: 5\n", "rag.top_k", {})
+    assert emptied == "# mine\n{}\n"
+    assert edit_yaml_text(emptied, "rag.top_k", {"rag": {"top_k": 7}}) == ("# mine\nrag:\n  top_k: 7\n", True)
+    assert edit_yaml_text("", "rag.top_k", {"rag": {"top_k": 7}}) == ("rag:\n  top_k: 7\n", True)
+
+
+def test_yaml_edit_falls_back_to_a_full_rewrite_when_the_text_edit_would_be_wrong() -> None:
+    from universal_agentic_framework.cli.yaml_edit import edit_yaml_text
+
+    text = "a: &shared\n  x: 1\nb: *shared\n"
+    updated = {"a": {"x": 1}, "b": {"x": 2}}
+    new_text, comments_kept = edit_yaml_text(text, "b.x", updated)
+    assert yaml.safe_load(new_text) == updated
+    assert comments_kept is False
+
+
+def test_output_hides_passwords_and_keys(capsys) -> None:
+    steuermann._print_payload(
+        {
+            "core": {
+                "database": {"url": "postgresql://app:pw1@db@postgres:5432/x"},
+                "llm": {"roles": {"chat": {"api_key": "sk-1", "max_tokens": 512, "api_base": "http://host:1234/v1"}}},
+            },
+            "raw": {"api_key": "$OPENAI_API_KEY", "url": "postgresql://app:${POSTGRES_PASSWORD}@postgres/x"},
+            "dsn": "host=db password=pw2 dbname=x",
+            "unset": {"api_key": None},
+        },
+        "json",
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["core"]["database"]["url"] == "postgresql://app:***@postgres:5432/x"
+    assert payload["core"]["llm"]["roles"]["chat"] == {
+        "api_key": "***", "max_tokens": 512, "api_base": "http://host:1234/v1",
+    }
+    # Placeholders name the variable, not its value, and stay readable.
+    assert payload["raw"] == {
+        "api_key": "$OPENAI_API_KEY", "url": "postgresql://app:${POSTGRES_PASSWORD}@postgres/x",
+    }
+    assert payload["dsn"] == "host=db password=*** dbname=x"
+    assert payload["unset"]["api_key"] is None
+
+
+def test_config_set_does_not_echo_an_api_key(tmp_path, monkeypatch, capsys) -> None:
+    core_path = _create_profile_dir(tmp_path) / "core.yaml"
+    core_path.write_text("llm:\n  roles:\n    chat:\n      api_key: sk-old\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    code = steuermann.main(
+        ["config", "set", "--profile", "starter", "--key", "core.llm.roles.chat.api_key", "--value", "sk-new", "--format", "json"]
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "sk-old" not in out and "sk-new" not in out

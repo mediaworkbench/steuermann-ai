@@ -84,7 +84,7 @@ class TestSkipRagIntentDetection:
         "Yo",
     ])
     def test_greeting_triggers_skip_rag(self, greeting):
-        intents = _detect_intents(greeting, language="en")
+        intents = _detect_intents(greeting)
         assert intents["skip_rag"] is True, f"Expected skip_rag=True for greeting: {greeting!r}"
 
     # Short pure math — no web intent
@@ -96,7 +96,7 @@ class TestSkipRagIntentDetection:
     ])
     def test_short_math_without_web_triggers_skip_rag(self, msg):
         assert len(msg) < _RAG_SKIP_SHORT_QUERY_CHARS, f"Test message too long: {msg!r}"
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["mentions_calculation"] is True
         assert intents["skip_rag"] is True, f"Expected skip_rag=True for: {msg!r}"
 
@@ -111,7 +111,7 @@ class TestSkipRagIntentDetection:
     ])
     def test_short_datetime_without_web_triggers_skip_rag(self, msg):
         assert len(msg) < _RAG_SKIP_SHORT_QUERY_CHARS, f"Test message too long: {msg!r}"
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["mentions_datetime"] is True
         assert intents["skip_rag"] is True, f"Expected skip_rag=True for: {msg!r}"
 
@@ -123,7 +123,7 @@ class TestSkipRagIntentDetection:
         "What tools hast du?",                 # "tools hast du"
     ])
     def test_tool_meta_question_triggers_skip_rag(self, msg):
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["asks_about_tools"] is True, f"Expected asks_about_tools=True for: {msg!r}"
         assert intents["skip_rag"] is True, f"Expected skip_rag=True for: {msg!r}"
 
@@ -144,7 +144,7 @@ class TestSkipRagIntentDetection:
         "Hi, Symptome Reizdarm?",
     ])
     def test_knowledge_query_does_not_skip_rag(self, msg):
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["skip_rag"] is False, f"Expected skip_rag=False for knowledge query: {msg!r}"
 
     # Greeting-prefixed substantive queries must NOT skip RAG — the greeting skip is
@@ -156,13 +156,13 @@ class TestSkipRagIntentDetection:
     ])
     def test_greeting_prefixed_knowledge_query_does_not_skip_rag(self, msg):
         assert len(msg) >= _RAG_SKIP_SHORT_QUERY_CHARS, f"Test message too short: {msg!r}"
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["skip_rag"] is False, f"Expected skip_rag=False for greeting-prefixed query: {msg!r}"
 
     def test_short_math_with_web_intent_does_not_skip_rag(self):
         """Math + explicit web search should still run RAG (web search supersedes the math skip)."""
         msg = "search the web for math"
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["mentions_web_search"] is True
         assert intents["skip_rag"] is False
 
@@ -170,7 +170,7 @@ class TestSkipRagIntentDetection:
         """A long math query exceeds the short-query threshold and should not be skipped."""
         msg = "Can you calculate the compound interest over 10 years at 5% per annum for me?"
         assert len(msg) >= _RAG_SKIP_SHORT_QUERY_CHARS
-        intents = _detect_intents(msg, language="en")
+        intents = _detect_intents(msg)
         assert intents["skip_rag"] is False
 
 

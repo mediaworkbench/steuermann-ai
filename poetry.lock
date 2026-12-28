@@ -2469,18 +2469,6 @@ files = [
 ]
 
 [[package]]
-name = "pycountry"
-version = "26.2.16"
-description = "ISO country, subdivision, language, currency and script definitions and their translations"
-optional = false
-python-versions = ">=3.10"
-groups = ["langgraph"]
-files = [
-    {file = "pycountry-26.2.16-py3-none-any.whl", hash = "sha256:115c4baf7cceaa30f59a4694d79483c9167dbce7a9de4d3d571c5f3ea77c305a"},
-    {file = "pycountry-26.2.16.tar.gz", hash = "sha256:5b6027d453fcd6060112b951dd010f01f168b51b4bf8a1f1fc8c95c8d94a0801"},
-]
-
-[[package]]
 name = "pycparser"
 version = "3.12"
 description = "C parser in Python"
@@ -4622,4 +4610,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.14"
-content-hash = "1b6c03fb3ac6a543a3dda01f0c81a5140df15e132a635e169ba5b6ac5a19c848"
+content-hash = "585e89c80fecc30616dc78e22b4bb3b0510e0041cc74c6a639146cce10f8c501"

@@ -237,6 +237,7 @@ memory:
 
 - Users can rate retrieved memories from `1` to `5` stars via `POST /api/memories/{memory_id}/rate`.
 - Ratings are persisted as `metadata.user_rating` through the Mem0 adapter and automatically feed the feedback factor in memory importance scoring.
+- Similarity to the question decides which memories are used. Age, frequency of use and ratings only choose between similar matches, so an old memory is still found when it fits the question.
 - Authorization is enforced per memory owner (`user_id`) and non-owned memories return `403`.
 
 **Mem0 extraction behavior:**

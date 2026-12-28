@@ -1,12 +1,5 @@
 """Helpers for graph building and orchestration."""
 
-# Region inference
-from .region_inference import (
-    build_country_alias_map,
-    infer_country_iso2,
-    region_for_country,
-)
-
 # Directive parsing
 from .directives import extract_exact_reply_directive
 
@@ -89,10 +82,6 @@ from .rag_retrieval import (
 )
 
 __all__ = [
-    # Region inference
-    "build_country_alias_map",
-    "infer_country_iso2",
-    "region_for_country",
     # Directives
     "extract_exact_reply_directive",
     # Tool payloads
