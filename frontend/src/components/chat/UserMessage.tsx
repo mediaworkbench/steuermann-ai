@@ -12,7 +12,8 @@ import type { Message } from "@/lib/types";
 interface UserMessageProps {
   message: Message;
   index: number;
-  onEdit: (index: number, newContent: string) => void;
+  /** False = not sent; the edit field stays open. */
+  onEdit: (index: number, newContent: string) => boolean;
   loading: boolean;
 }
 
@@ -43,9 +44,7 @@ export function UserMessage({ message, index, onEdit, loading }: UserMessageProp
 
   const handleSubmitEdit = () => {
     const trimmed = editValue.trim();
-    if (trimmed && trimmed !== message.content) {
-      onEdit(index, trimmed);
-    }
+    if (trimmed && trimmed !== message.content && !onEdit(index, trimmed)) return;
     setEditing(false);
   };
 

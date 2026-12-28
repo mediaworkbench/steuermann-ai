@@ -1,6 +1,7 @@
 "use client";
 
 import { apiFetch } from "@/lib/apiFetch";
+import { ServerMessageError, responseError } from "@/lib/requestErrors";
 import { useCallback, useRef, useState } from "react";
 import type { ChatResponse, NodeTraceEntry } from "@/lib/types";
 
@@ -18,6 +19,8 @@ export interface StreamingChatParams {
   replaceFromMessageId?: number | null;
 }
 
+export type StreamOutcome = "done" | "rejected";
+
 /** Signalled mid-stream when the model is about to write back to a document. */
 export interface WritebackPending {
   /** update = revise an existing document; create = write a new one. */
@@ -31,7 +34,7 @@ export interface WritebackPending {
 export interface UseStreamingChatReturn {
   streamingContent: string;
   isStreaming: boolean;
-  streamError: string | null;
+  streamError: Error | null;
   streamWarning: string | null;
   toolCallStatus: { name: string; status: "start" | "end"; label: string } | null;
   nodeStatus: string | null;
@@ -41,7 +44,8 @@ export interface UseStreamingChatReturn {
   wasCancelled: boolean;
   thinkingContent: string;
   isThinking: boolean;
-  sendMessage: (params: StreamingChatParams) => Promise<void>;
+  /** "rejected": the turn never reached the model and nothing was stored. */
+  sendMessage: (params: StreamingChatParams) => Promise<StreamOutcome>;
   cancel: () => void;
   reset: () => void;
 }
@@ -100,7 +104,7 @@ export function parseSseBlock(block: string): { eventType: string; dataLine: str
 export function useStreamingChat(): UseStreamingChatReturn {
   const [streamingContent, setStreamingContent] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<Error | null>(null);
   const [streamWarning, setStreamWarning] = useState<string | null>(null);
   const [toolCallStatus, setToolCallStatus] = useState<{ name: string; status: "start" | "end"; label: string } | null>(null);
   const [nodeStatus, setNodeStatus] = useState<string | null>(null);
@@ -139,7 +143,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
   }, [cancel]);
 
   const sendMessage = useCallback(
-    async (params: StreamingChatParams): Promise<void> => {
+    async (params: StreamingChatParams): Promise<StreamOutcome> => {
       // Cancel any in-flight request first
       abortControllerRef.current?.abort();
       cancelledRef.current = false;
@@ -161,6 +165,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
+      let accepted = false;
       const apiBase = process.env.NEXT_PUBLIC_API_BASE || "/api/proxy";
 
       try {
@@ -185,8 +190,9 @@ export function useStreamingChat(): UseStreamingChatReturn {
         });
 
         if (!response.ok) {
-          throw new Error(`API error: ${response.status}`);
+          throw await responseError(response);
         }
+        accepted = true;
 
         if (!response.body) {
           throw new Error("Response body is null");
@@ -317,7 +323,10 @@ export function useStreamingChat(): UseStreamingChatReturn {
                 break;
 
               case "error":
-                throw new Error((parsed.message as string) ?? "Unknown stream error");
+                if (parsed.rejected === true) accepted = false;
+                throw typeof parsed.message === "string"
+                  ? new ServerMessageError(parsed.message)
+                  : new Error("Unknown stream error");
             }
           }
 
@@ -328,19 +337,20 @@ export function useStreamingChat(): UseStreamingChatReturn {
           if (streamEnded) {
             setIsStreaming(false);
             setNodeStatus(null);
-            return;
+            return "done";
           }
           if (done) break;
         }
       } catch (err) {
         // A newer sendMessage superseded (and aborted) this run: its state now
         // belongs to the new stream, so this stale run must not touch it.
-        if (abortControllerRef.current !== controller) return;
+        if (abortControllerRef.current !== controller) return "done";
         if (cancelledRef.current || (err instanceof DOMException && err.name === "AbortError")) {
           setWasCancelled(true);
         } else {
-          setStreamError(err instanceof Error ? err.message : "Unknown streaming error");
+          setStreamError(err instanceof Error ? err : new Error("Unknown streaming error"));
           setThinkingContent(""); // stream errored before any content was committed
+          if (!accepted) return "rejected";
         }
       } finally {
         // Same guard: never clear the refs / isStreaming of the stream that replaced us.
@@ -354,6 +364,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
           abortControllerRef.current = null;
         }
       }
+      return "done";
     },
     [],
   );

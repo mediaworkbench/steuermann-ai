@@ -382,20 +382,18 @@ class TestRoutingIntentDetection:
         assert intents["mentions_datetime"] is True
         assert intents["wants_save_to_rag"] is True
 
-    def test_detects_url_and_enhances_sentiment_query(self):
+    def test_detects_url(self):
         intents = _detect_tool_routing_intents(
             user_msg="Check sentiment for BTC at www.example.com/news",
         )
 
         assert intents["url_in_query"] == "https://www.example.com/news"
-        assert intents["enhanced_web_query"] == "BTC coin crypto sentiment market outlook social media news"
 
-    def test_cleans_conversational_web_query_and_infers_result_count(self):
+    def test_infers_web_result_count(self):
         intents = _detect_tool_routing_intents(
             user_msg="can you search the web for the 3 latest recent news in spain?",
         )
 
-        assert intents["enhanced_web_query"] == "latest recent news in spain"
         assert intents["requested_web_results"] == 3
 
     def test_detects_explicit_web_search_intent(self):
@@ -404,7 +402,6 @@ class TestRoutingIntentDetection:
         )
 
         assert intents["mentions_web_search"] is True
-        assert intents["enhanced_web_query"] == "rosuvastatin"
 
 
 @patch("universal_agentic_framework.orchestration.graph_builder.get_model")

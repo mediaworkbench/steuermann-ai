@@ -39,7 +39,7 @@ interface MessageListProps {
   onSelectEvidence: (tab: WorkspaceTabId, index: number) => void;
   onRegenerate: () => void;
   onFeedback: (index: number, value: "up" | "down") => void;
-  onEditAndResend: (index: number, newContent: string) => void;
+  onEditAndResend: (index: number, newContent: string) => boolean;
   onClearQueue: () => void;
   onSendQueuedNow: () => void;
   onEditQueued: () => void;

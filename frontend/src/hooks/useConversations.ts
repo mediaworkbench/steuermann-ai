@@ -128,23 +128,23 @@ export function useConversations() {
   // ── Delete ─────────────────────────────────────────────────────────
 
   const remove = useCallback(
-    async (id: string) => {
+    // `silent`: the app cleans up after itself, nothing the user asked for.
+    async (id: string, { silent = false }: { silent?: boolean } = {}) => {
       const ok = await deleteConversation(id);
       if (ok) {
         setConversations((prev) => prev.filter((c) => c.id !== id));
         setTotal((t) => Math.max(0, t - 1));
-        if (activeId === id) {
-          setActiveIdState(null);
-          setActiveConvCache(null);
-        }
+        // Updaters: the chat may have been opened after this callback was created.
+        setActiveIdState((current) => (current === id ? null : current));
+        setActiveConvCache((current) => (current?.id === id ? null : current));
         bump();
-        toast.success(translate("sidebar.conversationDeleted"));
-      } else {
+        if (!silent) toast.success(translate("sidebar.conversationDeleted"));
+      } else if (!silent) {
         toast.error(translate("sidebar.conversationDeleteFailed"));
       }
       return ok;
     },
-    [activeId, bump, translate],
+    [bump, translate],
   );
 
   // ── Rename (convenience wrapper) ──────────────────────────────────
@@ -190,10 +190,10 @@ export function useConversations() {
       setActiveConvCache((prev) => (prev && ids.includes(prev.id) ? { ...prev, pinned } : prev));
       bump();
       toast.success(
-        `${pinned ? "Pinned" : "Unpinned"} ${ids.length} conversation${ids.length > 1 ? "s" : ""}`,
+        translate(pinned ? "sidebar.conversationsPinned" : "sidebar.conversationsUnpinned", { count: ids.length }),
       );
     },
-    [bump],
+    [bump, translate],
   );
 
   return {

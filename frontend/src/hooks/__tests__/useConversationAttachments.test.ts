@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useConversationAttachments } from "@/hooks/useConversationAttachments";
-import { fetchConversationAttachments } from "@/lib/api";
+import { toast } from "sonner";
+import { fetchConversationAttachments, uploadConversationAttachment } from "@/lib/api";
+import { RequestError } from "@/lib/requestErrors";
 import type { ConversationAttachment } from "@/lib/types";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
@@ -63,4 +65,34 @@ test("files of another conversation are never shown", async () => {
   // An upload for the first chat finishes after the switch.
   await act(async () => result.current.addAttachment(file("late", "c1")));
   expect(result.current.attachments).toEqual([]);
+});
+
+test("a refused upload says why and removes the chat made for it", async () => {
+  jest
+    .mocked(uploadConversationAttachment)
+    .mockRejectedValue(new RequestError(413, "File too large", "file_too_large", { max_bytes: 10485760 }));
+  mockList.mockResolvedValue([]);
+  const discardConversation = jest.fn();
+  const upload = async (activeId: string | null) => {
+    const { result } = renderHook(() => useConversationAttachments(activeId));
+    const event = { target: { files: [new File(["x"], "big.txt")], value: "big.txt" } };
+    await act(async () =>
+      result.current.handleAttachmentUpload(event as unknown as React.ChangeEvent<HTMLInputElement>, {
+        loading: false,
+        ensureConversation: async () => activeId ?? "new",
+        discardConversation,
+      }),
+    );
+  };
+
+  await upload(null);
+  expect(toast.error).toHaveBeenCalledWith("Attachment upload failed", {
+    description: "The file is too large. The limit is 10 MB.",
+  });
+  expect(discardConversation).toHaveBeenCalledWith("new");
+
+  // A chat the user already had stays.
+  discardConversation.mockClear();
+  await upload("c1");
+  expect(discardConversation).not.toHaveBeenCalled();
 });

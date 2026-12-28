@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
 import { MetricsData, fetchMetricsData } from "@/lib/api";
 
 interface UseMetricsReturn {
@@ -28,7 +29,7 @@ export function useMetrics(autoRefresh: boolean = true, refreshInterval: number 
         setError(t("loadErrors.metrics"));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.unknownError"));
+      setError(describeError(err, t));
     } finally {
       setLoading(false);
     }

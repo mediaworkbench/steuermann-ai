@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from backend.uploads import read_upload_capped
 from backend.attachments import AttachmentValidationError, UserWorkspaceFileManager, WorkspaceValidationError
 from backend.db import WorkspaceDocumentStore, WorkspaceVersionConflictError
+from backend.errors import coded_error
 from backend.auth import CurrentUser, resolve_current_user
 from backend.single_user import require_api_access
 from backend.workspace_files import (
@@ -155,7 +156,9 @@ def _validate_text_file(filename: str, content_type: Optional[str] = None) -> st
     if ext not in _ALLOWED_EXTENSIONS:
         raise AttachmentValidationError(
             f"File type '{ext or '(none)'}' not supported. "
-            f"Allowed: {', '.join(sorted(_ALLOWED_EXTENSIONS))}"
+            f"Allowed: {', '.join(sorted(_ALLOWED_EXTENSIONS))}",
+            "file_type_not_allowed",
+            allowed=sorted(_ALLOWED_EXTENSIONS),
         )
 
     if ext in _IMAGE_EXTENSIONS:
@@ -165,7 +168,9 @@ def _validate_text_file(filename: str, content_type: Optional[str] = None) -> st
 
     mime_type = upload_mime_type(filename, content_type)
     if mime_type is None:
-        raise AttachmentValidationError(f"Content type '{content_type}' is not allowed for '{ext}' files.")
+        raise AttachmentValidationError(
+            f"Content type '{content_type}' is not allowed for '{ext}' files.", "file_type_mismatch"
+        )
     return mime_type
 
 
@@ -178,7 +183,7 @@ def _decode_text(content: bytes) -> str:
     try:
         return decode_text(content)
     except ValueError as exc:
-        raise AttachmentValidationError(str(exc)) from exc
+        raise AttachmentValidationError(str(exc), "file_not_text") from exc
 
 
 def _validate_image_file(filename: str, content_type: Optional[str] = None) -> str:
@@ -195,12 +200,16 @@ def _validate_image_file(filename: str, content_type: Optional[str] = None) -> s
     if ext not in _IMAGE_EXTENSIONS:
         raise AttachmentValidationError(
             f"File type '{ext or '(none)'}' is not a supported image format. "
-            f"Supported: {', '.join(sorted(_IMAGE_EXTENSIONS))}"
+            f"Supported: {', '.join(sorted(_IMAGE_EXTENSIONS))}",
+            "file_type_not_allowed",
+            allowed=sorted(_IMAGE_EXTENSIONS),
         )
 
     mime_type = upload_mime_type(filename, content_type)
     if mime_type is None:
-        raise AttachmentValidationError(f"Content type '{content_type}' is not allowed for '{ext}' files.")
+        raise AttachmentValidationError(
+            f"Content type '{content_type}' is not allowed for '{ext}' files.", "file_type_mismatch"
+        )
     return mime_type
 
 
@@ -265,7 +274,7 @@ async def upload_document(
     except HTTPException:
         raise
     except AttachmentValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=exc.detail) from exc
     except WorkspaceValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -399,7 +408,7 @@ async def update_document(
             detail=f"Document was modified elsewhere (now at version {exc.current_version}). Reload and retry.",
         ) from exc
     except AttachmentValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=exc.detail) from exc
     except WorkspaceValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -423,16 +432,17 @@ def patch_document(
 
     new_filename = normalize_filename(body.filename)
     if not is_valid_filename(new_filename):
-        raise HTTPException(
-            status_code=400,
-            detail='Invalid filename: it must not contain / \\ : * ? " < > | or `',
+        raise coded_error(
+            400, "invalid_filename", 'Invalid filename: it must not contain / \\ : * ? " < > | or `'
         )
 
     ext = Path(new_filename).suffix.lower()
     if ext not in _ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File extension '{ext or '(none)'}' not supported. Allowed: {', '.join(sorted(_ALLOWED_EXTENSIONS))}",
+        raise coded_error(
+            400,
+            "file_type_not_allowed",
+            f"File extension '{ext or '(none)'}' not supported. Allowed: {', '.join(sorted(_ALLOWED_EXTENSIONS))}",
+            allowed=sorted(_ALLOWED_EXTENSIONS),
         )
 
     existing = document_store.get_document(document_id=document_id, user_id=effective_user_id)
@@ -443,9 +453,8 @@ def patch_document(
     # stored mime_type and bytes wouldn't match the new extension.
     old_ext = Path(existing["filename"]).suffix.lower()
     if (ext in _IMAGE_EXTENSIONS) != (old_ext in _IMAGE_EXTENSIONS):
-        raise HTTPException(
-            status_code=400,
-            detail="Cannot change a document between text and image types via rename",
+        raise coded_error(
+            400, "rename_changes_type", "Cannot change a document between text and image types via rename"
         )
 
     updated = document_store.rename_document(

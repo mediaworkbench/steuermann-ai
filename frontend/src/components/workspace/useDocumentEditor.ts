@@ -1,6 +1,7 @@
 "use client";
 
 import { apiFetch } from "@/lib/apiFetch";
+import { describeError, responseError } from "@/lib/requestErrors";
 import { useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { uploadConversationAttachment } from "@/lib/api";
@@ -87,7 +88,7 @@ export function useDocumentEditor({
           headers: workspaceAuthHeaders({ "Content-Type": "application/json" }),
         });
         if (!response.ok) {
-          throw new Error(`Failed to load document: ${response.statusText}`);
+          throw await responseError(response);
         }
         const data = await response.json();
         const content = data.content_text || "";
@@ -96,8 +97,7 @@ export function useDocumentEditor({
         setSavedContent(content);
         setEditorDocVersion(typeof data.version === "number" ? data.version : null);
       } catch (err) {
-        const message = err instanceof Error ? err.message : t("workspace.loadDocumentFailed");
-        toast.error(t("workspace.loadFailed"), { description: message });
+        toast.error(t("workspace.loadFailed"), { description: describeError(err, t) });
       } finally {
         setProcessingAction(null);
       }
@@ -175,7 +175,7 @@ export function useDocumentEditor({
         return false;
       }
       if (!response.ok) {
-        throw new Error(`Failed to update document: ${response.statusText}`);
+        throw await responseError(response);
       }
       const data = await response.json().catch(() => null);
       const updated = data?.document;
@@ -184,13 +184,12 @@ export function useDocumentEditor({
       if (updated && typeof updated.version === "number") {
         setEditorDocVersion(updated.version);
       }
-      toast.success(t("workspace.saveChanges"), { description: `${docName} saved successfully` });
+      toast.success(t("chat.workspaceDocumentSaved"), { description: docName });
       onDocumentsRefresh?.();
       onAfterSave?.(editorDocId);
       return true;
     } catch (err) {
-      const message = err instanceof Error ? err.message : t("workspace.saveChangesFailed");
-      toast.error(t("workspace.saveFailed"), { description: message });
+      toast.error(t("workspace.saveFailed"), { description: describeError(err, t) });
       return false;
     } finally {
       setProcessingAction(null);
@@ -217,16 +216,10 @@ export function useDocumentEditor({
 
     try {
       const uploaded = await uploadConversationAttachment(conversationId, file);
-      if (!uploaded) {
-        toast.error(t("workspace.reattachFailed"), { description: t("workspace.attachToChat") });
-        return;
-      }
       onAttachmentUploaded?.(uploaded);
       toast.success(t("workspace.attachedToChat"), { description: uploaded.original_name });
     } catch (err) {
-      toast.error(t("workspace.reattachFailed"), {
-        description: err instanceof Error ? err.message : t("workspace.uploadFailed"),
-      });
+      toast.error(t("workspace.reattachFailed"), { description: describeError(err, t) });
     }
   }, [conversationId, editorDocId, editorContent, onAttachmentUploaded, getDocumentName, t]);
 

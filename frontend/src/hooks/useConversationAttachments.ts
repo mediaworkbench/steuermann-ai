@@ -9,6 +9,7 @@ import {
 } from "@/lib/api";
 import type { ConversationAttachment } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
 
 interface UseConversationAttachmentsResult {
   attachments: ConversationAttachment[];
@@ -19,6 +20,7 @@ interface UseConversationAttachmentsResult {
     opts: {
       loading: boolean;
       ensureConversation: (seedText?: string) => Promise<string | null>;
+      discardConversation: (id: string) => void;
       onUploaded?: (att: ConversationAttachment) => void;
       refresh?: () => void;
     },
@@ -77,11 +79,13 @@ export function useConversationAttachments(
       {
         loading,
         ensureConversation,
+        discardConversation,
         onUploaded,
         refresh,
       }: {
         loading: boolean;
         ensureConversation: (seedText?: string) => Promise<string | null>;
+        discardConversation: (id: string) => void;
         onUploaded?: (att: ConversationAttachment) => void;
         refresh?: () => void;
       },
@@ -91,25 +95,30 @@ export function useConversationAttachments(
       if (!file || uploadingAttachment || loading) return;
 
       setUploadingAttachment(true);
+      let convId: string | null = null;
       try {
-        const convId = await ensureConversation(file.name);
-        if (!convId) throw new Error(t("chat.couldNotCreateConversationForAttachment"));
+        convId = await ensureConversation(file.name);
+        if (!convId) {
+          toast.error(t("chat.attachmentUploadFailed"), {
+            description: t("chat.couldNotCreateConversationForAttachment"),
+          });
+          return;
+        }
 
         const uploaded = await uploadConversationAttachment(convId, file);
-        if (!uploaded) throw new Error(t("chat.attachmentUploadFailed"));
-
         addAttachment(uploaded);
         onUploaded?.(uploaded);
         refresh?.();
         toast.success(t("chat.attachmentUploaded"), { description: uploaded.original_name });
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : t("chat.attachmentUploadFailed");
-        toast.error(t("chat.attachmentUploadFailed"), { description: errorMessage });
+        toast.error(t("chat.attachmentUploadFailed"), { description: describeError(error, t) });
+        // Don't leave the chat behind that was only made for this file.
+        if (convId && !activeId) discardConversation(convId);
       } finally {
         setUploadingAttachment(false);
       }
     },
-    [uploadingAttachment, addAttachment, t],
+    [activeId, uploadingAttachment, addAttachment, t],
   );
 
   const handleAttachmentDelete = useCallback(

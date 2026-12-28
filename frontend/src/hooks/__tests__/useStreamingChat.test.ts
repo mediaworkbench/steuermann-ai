@@ -252,8 +252,33 @@ describe("useStreamingChat", () => {
       await result.current.sendMessage(defaultParams);
     });
 
-    expect(result.current.streamError).toBe("LangGraph crashed");
+    expect(result.current.streamError?.message).toBe("LangGraph crashed");
     expect(result.current.isStreaming).toBe(false);
+  });
+
+  it("tells a refused message from an answer that failed", async () => {
+    const send = async () => {
+      const { result } = renderHook(() => useStreamingChat());
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.sendMessage(defaultParams);
+      });
+      return outcome;
+    };
+    const error = (rejected: boolean) =>
+      `event: error\ndata: ${JSON.stringify({ message: "Nicht erreichbar", rejected })}\n\n`;
+
+    mockFetch([], 422);
+    expect(await send()).toBe("rejected");
+    mockFetch([error(true), sseDone()]);
+    expect(await send()).toBe("rejected");
+    global.fetch = jest.fn().mockRejectedValue(new TypeError("fetch failed"));
+    expect(await send()).toBe("rejected");
+
+    mockFetch([sseToken("Hal"), error(false), sseDone()]);
+    expect(await send()).toBe("done");
+    mockFetch([sseToken("Hallo"), sseMetadata(), sseDone()]);
+    expect(await send()).toBe("done");
   });
 
   it("sets streamError on non-OK HTTP response", async () => {
@@ -269,7 +294,7 @@ describe("useStreamingChat", () => {
       await result.current.sendMessage(defaultParams);
     });
 
-    expect(result.current.streamError).toMatch(/503/);
+    expect(result.current.streamError).toMatchObject({ status: 503 });
     expect(result.current.isStreaming).toBe(false);
   });
 
@@ -570,8 +595,8 @@ describe("useStreamingChat", () => {
     void first;
 
     const { result } = renderHook(() => useStreamingChat());
-    let firstRun: Promise<void> = Promise.resolve();
-    let secondRun: Promise<void> = Promise.resolve();
+    let firstRun: Promise<unknown> = Promise.resolve();
+    let secondRun: Promise<unknown> = Promise.resolve();
     await act(async () => {
       firstRun = result.current.sendMessage(defaultParams);
       await new Promise((r) => setTimeout(r, 0));

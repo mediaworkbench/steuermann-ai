@@ -30,48 +30,11 @@ _CALCULATION_WORDS = _FILLER_WORDS | frozenset(
 
 
 def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
-    """Detect routing intents and query enrichments in one place.
+    """Detect routing intents in one place.
 
     Keeping this logic centralized makes routing policy easier to evolve and test
     without changing execution semantics.
     """
-
-    def _clean_web_query(text: str) -> str:
-        """Strip conversational wrappers so search terms stay semantically focused."""
-        cleaned = text.strip()
-        cleaned = re.sub(
-            r"^\s*(?:can|could|would)\s+you\s+(?:please\s+)?",
-            "",
-            cleaned,
-            flags=re.IGNORECASE,
-        )
-        cleaned = re.sub(
-            r"^\s*please\s+",
-            "",
-            cleaned,
-            flags=re.IGNORECASE,
-        )
-        cleaned = re.sub(
-            r"^\s*(?:search|find|look\s+up)\s+(?:the\s+)?web\s+(?:for|about)\s+",
-            "",
-            cleaned,
-            flags=re.IGNORECASE,
-        )
-        cleaned = re.sub(
-            r"^\s*(?:search|find|look\s+up)\s+(?:for|about)\s+",
-            "",
-            cleaned,
-            flags=re.IGNORECASE,
-        )
-        cleaned = re.sub(r"^\s*(?:the|a|an)\s+", "", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(
-            r"^\s*\d{1,2}\s+(?=(?:(?:latest|recent|top)\s+)*(?:news\b|results\b|articles\b|headlines\b))",
-            "",
-            cleaned,
-            flags=re.IGNORECASE,
-        )
-        cleaned = cleaned.strip(" \t\n\r?.!,;:")
-        return cleaned or text.strip()
 
     def _infer_web_max_results(text: str, default: int = 8) -> int:
         """Infer requested number of web results (e.g., '3 latest news')."""
@@ -294,15 +257,7 @@ def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
         ]
     )
 
-    # Finance sentiment intent: enrich search query for better relevance
-    sentiment_keywords = ["sentiment", "bullish", "bearish", "market mood", "social sentiment", "stimmung", "marktstimmung"]
-    has_sentiment_intent = any(k in user_msg_lower for k in sentiment_keywords)
-    ticker_match = re.search(r"\b[A-Z]{2,6}\b", user_msg)
-    ticker = ticker_match.group(0) if ticker_match else None
-    enhanced_web_query = _clean_web_query(user_msg)
     requested_web_results = _infer_web_max_results(user_msg, default=8)
-    if has_sentiment_intent and ticker:
-        enhanced_web_query = f"{ticker} coin crypto sentiment market outlook social media news"
 
     # RAG short-circuit: skip Qdrant entirely for trivial queries that cannot benefit
     # from knowledge retrieval regardless of what the knowledge base contains. When in doubt
@@ -343,7 +298,6 @@ def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
         "mentions_csv_analysis": mentions_csv_analysis,
         "asks_about_tools": asks_about_tools,
         "wants_save_to_rag": wants_save_to_rag,
-        "enhanced_web_query": enhanced_web_query,
         "requested_web_results": requested_web_results,
         "skip_rag": skip_rag,
         "force_tool_use": force_tool_use,

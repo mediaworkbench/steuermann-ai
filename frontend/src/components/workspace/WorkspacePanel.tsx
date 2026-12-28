@@ -41,6 +41,7 @@ export function WorkspacePanel({
   isLoading = false,
   onDocumentsRefresh,
   onEnsureConversation,
+  onDiscardConversation,
   onAttachmentUploaded,
   documentsLoading = false,
   documentsError = null,
@@ -159,6 +160,7 @@ export function WorkspacePanel({
               isLoading={isLoading}
               onDocumentsRefresh={onDocumentsRefresh}
               onEnsureConversation={onEnsureConversation}
+              onDiscardConversation={onDiscardConversation}
               onAttachmentUploaded={onAttachmentUploaded}
               documentsLoading={documentsLoading}
               documentsError={documentsError}

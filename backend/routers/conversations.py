@@ -12,8 +12,9 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Res
 from pydantic import BaseModel, Field
 
 from backend.uploads import read_upload_capped
-from backend.attachments import AttachmentValidationError
+from backend.attachments import MAX_CHAT_ATTACHMENTS, AttachmentValidationError
 from backend.auth import CurrentUser, resolve_current_user
+from backend.errors import coded_error
 from backend.single_user import require_api_access
 from backend.workspace_files import clean_filename, unused_filename
 
@@ -144,6 +145,19 @@ def _get_attachment_store(request: Request):
 
 def _get_attachment_manager(request: Request):
     return request.app.state.chat_attachment_manager
+
+
+def _require_room_for_attachment(store: Any, conversation_id: str, document_id: Optional[str] = None) -> None:
+    """Every file of a chat goes with every message, so one file too many would make each
+    further message fail."""
+    attached = store.attached_document_ids(conversation_id)
+    if document_id not in attached and len(attached) >= MAX_CHAT_ATTACHMENTS:
+        raise coded_error(
+            409,
+            "too_many_files",
+            f"A chat can have at most {MAX_CHAT_ATTACHMENTS} files.",
+            max=MAX_CHAT_ATTACHMENTS,
+        )
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────
@@ -295,6 +309,7 @@ async def upload_attachment(
 
     if file_manager is None or document_store is None:
         raise HTTPException(status_code=500, detail="Workspace document services are unavailable")
+    _require_room_for_attachment(attachment_store, conversation_id)
 
     try:
         content = await read_upload_capped(file, attachment_manager.config.max_file_bytes)
@@ -347,7 +362,7 @@ async def upload_attachment(
     except HTTPException:
         raise
     except AttachmentValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=exc.detail) from exc
     except Exception as exc:
         logger.error(f"Failed to upload attachment: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -393,7 +408,7 @@ def delete_attachment(
         attachment_store.mark_attachment_deleted(attachment_id, conversation_id=conversation_id)
         return Response(status_code=204)
     except AttachmentValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=exc.detail) from exc
     except Exception as exc:
         logger.error(f"Failed to delete attachment: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -430,6 +445,7 @@ def attach_from_workspace(
     doc = document_store.get_document(document_id=body.document_id, user_id=effective_user_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Workspace document not found")
+    _require_room_for_attachment(attachment_store, conversation_id, document_id=doc["id"])
 
     try:
         # Pass the workspace document's own ID — create_attachment inserts this as

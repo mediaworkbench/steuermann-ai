@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from backend.errors import error_detail
 from backend.workspace_files import upload_mime_type
 from universal_agentic_framework.text_decoding import decode_text
 
@@ -17,8 +18,17 @@ _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
+# Files one chat can hold. All of them go with every message, so uploads stop at the
+# number a chat request accepts.
+MAX_CHAT_ATTACHMENTS = 20
+
+
 class AttachmentValidationError(ValueError):
-    """Raised when an attachment upload fails validation."""
+    """Raised when an attachment upload fails validation. ``detail`` goes into the response."""
+
+    def __init__(self, message: str, code: str = "invalid_file", **params: Any) -> None:
+        super().__init__(message)
+        self.detail = error_detail(code, message, **params)
 
 
 class WorkspaceValidationError(ValueError):
@@ -83,18 +93,24 @@ class ChatAttachmentManager:
 
         if suffix not in self.config.allowed_extensions:
             raise AttachmentValidationError(
-                f"Extension '{suffix or '(none)'}' not allowed. Allowed: {', '.join(self.config.allowed_extensions)}"
+                f"Extension '{suffix or '(none)'}' not allowed. Allowed: {', '.join(self.config.allowed_extensions)}",
+                "file_type_not_allowed",
+                allowed=list(self.config.allowed_extensions),
             )
 
         size_bytes = len(content)
         if size_bytes > self.config.max_file_bytes:
             raise AttachmentValidationError(
-                f"File too large ({size_bytes:,} bytes, max {self.config.max_file_bytes:,})."
+                f"File too large ({size_bytes:,} bytes, max {self.config.max_file_bytes:,}).",
+                "file_too_large",
+                max_bytes=self.config.max_file_bytes,
             )
 
         mime_type = upload_mime_type(safe_name, content_type)
         if mime_type is None:
-            raise AttachmentValidationError(f"Content type '{content_type}' is not allowed for '{suffix}' files.")
+            raise AttachmentValidationError(
+                f"Content type '{content_type}' is not allowed for '{suffix}' files.", "file_type_mismatch"
+            )
 
         return safe_name, mime_type
 
@@ -102,7 +118,7 @@ class ChatAttachmentManager:
         try:
             return decode_text(content)
         except ValueError as exc:
-            raise AttachmentValidationError(str(exc)) from exc
+            raise AttachmentValidationError(str(exc), "file_not_text") from exc
 
     def build_storage_path(self, conversation_id: str, attachment_id: str, filename: str) -> Path:
         safe_attachment_id = self._validate_identifier(attachment_id, name="attachment_id")

@@ -11,6 +11,12 @@
 - fix: messages about an unreachable or overloaded model appear in German when the chat is in German.
 - fix: the alerts for failing requests and memory errors also work with few requests, stopped answers no longer count as errors, and a new alert reports a model that doesn't answer.
 - fix: the chart of requests by status uses fixed colors and translated names, and the assistant service reports its real version.
+- fix: a failed upload says why, for example that the file is too large or its type isn't supported.
+- fix: a message that can't be sent goes back into the message box instead of being lost; messages over 32,000 characters are reported before sending.
+- fix: a chat holds at most 20 files; with more, every further message in that chat failed.
+- fix: a failed upload or first message no longer leaves an empty chat in the sidebar.
+- fix: warnings about saving documents and other error messages appear in German when the interface is in German.
+- chore: removed unused code for rewriting web search queries.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates

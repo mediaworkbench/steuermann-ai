@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { UserSettings, fetchUserSettings, updateUserSettings } from "@/lib/api";
 
+export type SettingsError = "load" | "save";
+
 interface UseSettingsReturn {
   settings: UserSettings | null;
   loading: boolean;
-  error: string | null;
+  /** What failed; the pages have the text (this hook also feeds the i18n provider). */
+  error: SettingsError | null;
   saveSettings: (updates: Partial<Omit<UserSettings, "user_id" | "updated_at">>) => Promise<boolean>;
   refetch: () => Promise<void>;
 }
@@ -14,7 +17,7 @@ interface UseSettingsReturn {
 export function useSettings(): UseSettingsReturn {
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SettingsError | null>(null);
 
   const refetch = useCallback(async () => {
     setLoading(true);
@@ -24,10 +27,10 @@ export function useSettings(): UseSettingsReturn {
       if (data) {
         setSettings(data);
       } else {
-        setError("Failed to load settings");
+        setError("load");
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+    } catch {
+      setError("load");
     } finally {
       setLoading(false);
     }
@@ -41,11 +44,10 @@ export function useSettings(): UseSettingsReturn {
           setSettings(updated);
           return true;
         }
-        setError("Failed to save settings");
+        setError("save");
         return false;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Unknown error";
-        setError(message);
+      } catch {
+        setError("save");
         return false;
       }
     },

@@ -1,6 +1,7 @@
 "use client";
 
 import { apiFetch } from "@/lib/apiFetch";
+import { describeError, responseError } from "@/lib/requestErrors";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
@@ -39,6 +40,7 @@ interface DocumentsTabProps {
   isLoading?: boolean;
   onDocumentsRefresh?: () => void;
   onEnsureConversation?: () => Promise<string | null>;
+  onDiscardConversation?: (conversationId: string) => void;
   onAttachmentUploaded?: (attachment: ConversationAttachment) => void;
   documentsLoading?: boolean;
   documentsError?: string | null;
@@ -51,6 +53,7 @@ export function DocumentsTab({
   isLoading = false,
   onDocumentsRefresh,
   onEnsureConversation,
+  onDiscardConversation,
   onAttachmentUploaded,
   documentsLoading = false,
   documentsError = null,
@@ -110,15 +113,14 @@ export function DocumentsTab({
           headers: workspaceAuthHeaders(),
         });
         if (!response.ok) {
-          throw new Error(`Failed to delete document: ${response.statusText}`);
+          throw await responseError(response);
         }
         if (editorDocId === docId) closeEditor();
         if (historyDocId === docId) closeHistory();
         toast.success(t("workspace.delete"), { description: docName });
         onDocumentsRefresh?.();
       } catch (err) {
-        const message = err instanceof Error ? err.message : t("workspace.deleteDocumentFailed");
-        toast.error(t("workspace.deleteFailed"), { description: message });
+        toast.error(t("workspace.deleteFailed"), { description: describeError(err, t) });
       } finally {
         setProcessingAction(null);
       }
@@ -138,16 +140,14 @@ export function DocumentsTab({
           body: JSON.stringify({ filename: trimmed }),
         });
         if (!response.ok) {
-          const err = await response.json().catch(() => ({}));
-          throw new Error(err.detail || `Rename failed: ${response.statusText}`);
+          throw await responseError(response);
         }
         setRenamingDocId(null);
         setRenameValue("");
         toast.success(t("workspace.renamed"), { description: trimmed });
         onDocumentsRefresh?.();
       } catch (err) {
-        const message = err instanceof Error ? err.message : t("workspace.renameFailed");
-        toast.error(t("workspace.renameFailed"), { description: message });
+        toast.error(t("workspace.renameFailed"), { description: describeError(err, t) });
       } finally {
         setProcessingAction(null);
       }
@@ -186,13 +186,12 @@ export function DocumentsTab({
           body: formData,
         });
         if (!response.ok) {
-          throw new Error(`Upload failed: ${response.statusText}`);
+          throw await responseError(response);
         }
         toast.success(t("workspace.documentUploaded"), { description: file.name });
         onDocumentsRefresh?.();
       } catch (err) {
-        const message = err instanceof Error ? err.message : t("workspace.uploadFailed");
-        toast.error(t("workspace.uploadFailed"), { description: message });
+        toast.error(t("workspace.uploadFailed"), { description: describeError(err, t) });
       } finally {
         setUploadingFile(false);
         if (fileInputRef.current) {
@@ -213,17 +212,17 @@ export function DocumentsTab({
       setProcessingAction(doc.id);
       try {
         const attachment = await attachWorkspaceDocumentToConversation(convId, doc.id);
-        if (attachment) {
-          onAttachmentUploaded?.(attachment);
-          toast.success(t("workspace.attachSuccess"), { description: doc.filename });
-        } else {
-          toast.error(t("workspace.attachFailed"));
-        }
+        onAttachmentUploaded?.(attachment);
+        toast.success(t("workspace.attachSuccess"), { description: doc.filename });
+      } catch (err) {
+        toast.error(t("workspace.attachFailed"), { description: describeError(err, t) });
+        // Don't leave the chat behind that was only made for this document.
+        if (!conversationId) onDiscardConversation?.(convId);
       } finally {
         setProcessingAction(null);
       }
     },
-    [conversationId, onEnsureConversation, onAttachmentUploaded, setProcessingAction, t],
+    [conversationId, onEnsureConversation, onDiscardConversation, onAttachmentUploaded, setProcessingAction, t],
   );
 
   const handleClearAllDocuments = useCallback(async () => {
@@ -237,8 +236,8 @@ export function DocumentsTab({
       closeHistory();
       toast.success(t("workspace.nukeSuccess", { count }));
       onDocumentsRefresh?.();
-    } catch {
-      toast.error(t("workspace.nukeFailed"));
+    } catch (err) {
+      toast.error(t("workspace.nukeFailed"), { description: describeError(err, t) });
     } finally {
       setUploadingFile(false);
     }

@@ -27,6 +27,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable } from "@/components/ui/data-table";
 import { useCurrentUser } from "@/context/SessionContext";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
 import { roleLabel } from "@/lib/userLabels";
 import { createColumns } from "@/app/admin/users/columns";
 import {
@@ -99,7 +100,7 @@ export function AdminUsersPanel() {
       setNewRole("user");
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("adminUsers.createFailed"));
+      toast.error(t("adminUsers.createFailed"), { description: describeError(err, t) });
     } finally {
       setCreating(false);
     }
@@ -116,7 +117,7 @@ export function AdminUsersPanel() {
         toast.success(successMsg);
         await load();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : t("adminUsers.updateFailed"));
+        toast.error(t("adminUsers.updateFailed"), { description: describeError(err, t) });
       } finally {
         setBusyId(null);
       }
@@ -138,7 +139,7 @@ export function AdminUsersPanel() {
       }
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("adminUsers.deleteFailed"));
+      toast.error(t("adminUsers.deleteFailed"), { description: describeError(err, t) });
     } finally {
       setBusyId(null);
     }

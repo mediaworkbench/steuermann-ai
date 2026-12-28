@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
 import {
   fetchUsageTrends,
   fetchTokenConsumption,
@@ -85,7 +86,7 @@ export function useAnalytics(options?: UseAnalyticsOptions): UseAnalyticsReturn 
         setError(t("loadErrors.analytics"));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.unknownError"));
+      setError(describeError(err, t));
     } finally {
       setLoading(false);
     }

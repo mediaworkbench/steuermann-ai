@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from backend.auth import VALID_ROLES, CurrentUser, hash_password, require_admin
 from backend.db import UserStore
+from backend.errors import coded_error
 from backend.routers.chat import _settings_cache
 from backend.single_user import require_api_access
 from backend.user_data import purge_user_data
@@ -101,10 +102,10 @@ def create_user(body: CreateUserRequest, request: Request) -> dict:
     email = body.email.strip()
     _validate_role(body.role)
     if "@" not in email:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid email address")
+        raise coded_error(status.HTTP_400_BAD_REQUEST, "invalid_email", "Invalid email address")
 
     if store.get_user_by_username_with_hash(username) is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already exists")
+        raise coded_error(status.HTTP_409_CONFLICT, "username_taken", "Username already exists")
 
     temporary_password = _generate_temp_password()
     try:
@@ -117,9 +118,8 @@ def create_user(body: CreateUserRequest, request: Request) -> dict:
             must_change_password=True,
         )
     except psycopg2.IntegrityError:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A user with this username or email already exists",
+        raise coded_error(
+            status.HTTP_409_CONFLICT, "user_exists", "A user with this username or email already exists"
         )
     return {"user": user, "temporary_password": temporary_password}
 
@@ -144,9 +144,9 @@ def update_user(
         _validate_role(body.role)
         demoting_admin = target.get("role_name") == "administrator" and body.role != "administrator"
         if demoting_admin and is_self:
-            raise HTTPException(status_code=400, detail="You cannot demote yourself")
+            raise coded_error(400, "admin_self", "You cannot demote yourself")
         if demoting_admin and _is_last_active_admin(store, target):
-            raise HTTPException(status_code=400, detail="Cannot demote the last active administrator")
+            raise coded_error(400, "last_admin", "Cannot demote the last active administrator")
 
     # ── Status change ─────────────────────────────────────────────
     if body.status is not None:
@@ -154,9 +154,9 @@ def update_user(
             raise HTTPException(status_code=400, detail=f"Invalid status: {body.status!r}")
         deactivating = body.status != "active"
         if deactivating and is_self:
-            raise HTTPException(status_code=400, detail="You cannot deactivate yourself")
+            raise coded_error(400, "admin_self", "You cannot deactivate yourself")
         if deactivating and _is_last_active_admin(store, target):
-            raise HTTPException(status_code=400, detail="Cannot deactivate the last active administrator")
+            raise coded_error(400, "last_admin", "Cannot deactivate the last active administrator")
 
     # ── Apply ─────────────────────────────────────────────────────
     if body.role is not None:
@@ -201,9 +201,9 @@ def delete_user(
     if not target:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     if user_id == current_user.user_id:
-        raise HTTPException(status_code=400, detail="You cannot delete yourself")
+        raise coded_error(400, "admin_self", "You cannot delete yourself")
     if _is_last_active_admin(store, target):
-        raise HTTPException(status_code=400, detail="Cannot delete the last active administrator")
+        raise coded_error(400, "last_admin", "Cannot delete the last active administrator")
 
     # End the user's sessions first, so nothing new is written while their data is deleted.
     store.update_user_status(user_id, "inactive")

@@ -7,7 +7,6 @@ export type Messages = {
     showMore: string;
     showLess: string;
     withWarnings: string;
-    unknownError: string;
     loading: string;
     save: string;
     saving: string;
@@ -48,7 +47,6 @@ export type Messages = {
   ragExplorer: {
     score: string;
     file: string;
-    searchFailed: string;
     title: string;
     subtitle: string;
     searchPlaceholder: string;
@@ -74,6 +72,8 @@ export type Messages = {
     conversationDeleteFailed: string;
     conversationsDeletedOne: string;
     conversationsDeletedOther: string;
+    conversationsPinned: string;
+    conversationsUnpinned: string;
     closeNavigation: string;
     startNewChat: string;
     newChat: string;
@@ -239,6 +239,7 @@ export type Messages = {
     roleProviderLocked: string;
     saveSettings: string;
     settingsSaved: string;
+    failedToLoadSettings: string;
     failedToSaveSettings: string;
     reingestSectionTitle: string;
     reingestDescription: string;
@@ -309,6 +310,29 @@ export type Messages = {
     myDataResetFailed: string;
     myDataResetNoneSelected: string;
     myDataResetConfirmMessage: string;
+  };
+  /** Why a request failed. snake_case keys are the backend's error codes (`coded_error`). */
+  requestErrors: {
+    unexpected: string;
+    noConnection: string;
+    serverProblem: string;
+    tooManyRequests: string;
+    notAllowed: string;
+    notFound: string;
+    conflict: string;
+    invalid_file: string;
+    file_too_large: string;
+    file_type_not_allowed: string;
+    file_type_mismatch: string;
+    file_not_text: string;
+    too_many_files: string;
+    invalid_filename: string;
+    rename_changes_type: string;
+    invalid_email: string;
+    username_taken: string;
+    user_exists: string;
+    admin_self: string;
+    last_admin: string;
   };
   chat: {
     you: string;
@@ -399,6 +423,8 @@ export type Messages = {
     newDocument: string;
     openDocument: string;
     messageFailed: string;
+    messageTooLong: string;
+    tooManyAttachments: string;
     failedToSendMessage: string;
     couldNotCreateConversationForAttachment: string;
     attachmentUploadFailed: string;
@@ -459,10 +485,7 @@ export type Messages = {
     noDocuments: string;
     uploadToGetStarted: string;
     noActiveConversation: string;
-    loadDocumentFailed: string;
     updateDocumentFailed: string;
-    deleteDocumentFailed: string;
-    saveChangesFailed: string;
     uploaded: string;
     commandReferenceTemplate: string;
     attach: string;
@@ -892,7 +915,6 @@ export const messages: Record<Locale, Messages> = {
       showMore: "Show more",
       showLess: "Show less",
       withWarnings: "with warnings",
-      unknownError: "Unknown error",
       loading: "Loading...",
       save: "Save",
       saving: "Saving...",
@@ -933,7 +955,6 @@ export const messages: Record<Locale, Messages> = {
     ragExplorer: {
       score: "Score",
       file: "File",
-      searchFailed: "Knowledge base search failed",
       title: "RAG Knowledge Explorer",
       subtitle:
         "Search the knowledge base by keyword and review the matching documents for evaluation.",
@@ -960,6 +981,8 @@ export const messages: Record<Locale, Messages> = {
       conversationDeleteFailed: "Failed to delete conversation",
       conversationsDeletedOne: "Deleted 1 conversation",
       conversationsDeletedOther: "Deleted {count} conversations",
+      conversationsPinned: "Chats pinned: {count}",
+      conversationsUnpinned: "Chats unpinned: {count}",
       closeNavigation: "Close navigation",
       startNewChat: "Start a new chat",
       newChat: "New Chat",
@@ -1126,6 +1149,7 @@ export const messages: Record<Locale, Messages> = {
       roleProviderLocked: "Provider locked by profile: {provider}",
       saveSettings: "Save Settings",
       settingsSaved: "Settings saved",
+      failedToLoadSettings: "Failed to load settings",
       failedToSaveSettings: "Failed to save settings",
       reingestSectionTitle: "Knowledge Re-ingestion",
       reingestDescription: "Trigger a full re-index of all currently available documents in the ingestion source.",
@@ -1196,6 +1220,28 @@ export const messages: Record<Locale, Messages> = {
       myDataResetFailed: "Failed to delete your data. Please try again.",
       myDataResetNoneSelected: "Select at least one category to delete.",
       myDataResetConfirmMessage: "This will permanently delete your selected personal data. This action cannot be undone.",
+    },
+    requestErrors: {
+      unexpected: "Something went wrong. Please try again.",
+      noConnection: "No connection to the server. Check your network and try again.",
+      serverProblem: "The server has a problem right now. Please try again shortly.",
+      tooManyRequests: "Too many requests at once. Please wait a moment.",
+      notAllowed: "You don't have permission to do this.",
+      notFound: "It no longer exists. Reload the page to see the current state.",
+      conflict: "It was changed in the meantime. Reload the page and try again.",
+      invalid_file: "This file can't be used.",
+      file_too_large: "The file is too large. The limit is {max_bytes}.",
+      file_type_not_allowed: "This file type isn't supported here. Allowed: {allowed}",
+      file_type_mismatch: "The type of the file doesn't match the ending of its name.",
+      file_not_text: "This isn't a readable text file.",
+      too_many_files: "A chat can have at most {max} files. Remove one or start a new chat.",
+      invalid_filename: "The name must not contain any of these characters: / \\ : * ? \" < > | `",
+      rename_changes_type: "A text document can't be renamed to an image, or the other way round.",
+      invalid_email: "This isn't a valid email address.",
+      username_taken: "This username is already taken.",
+      user_exists: "There is already a user with this username or email address.",
+      admin_self: "You can't do this to your own account.",
+      last_admin: "This is the last active administrator.",
     },
     chat: {
       you: "You",
@@ -1286,6 +1332,8 @@ export const messages: Record<Locale, Messages> = {
       newDocument: "new document",
       openDocument: "Open",
       messageFailed: "Message failed",
+      messageTooLong: "The message is too long: {count} of at most {max} characters",
+      tooManyAttachments: "A message can have at most {max} files. Remove some first.",
       failedToSendMessage: "Failed to send message",
       couldNotCreateConversationForAttachment: "Could not create conversation for attachment",
       attachmentUploadFailed: "Attachment upload failed",
@@ -1346,10 +1394,7 @@ export const messages: Record<Locale, Messages> = {
       noDocuments: "No documents yet",
       uploadToGetStarted: "Upload or create documents to get started",
       noActiveConversation: "No active conversation.",
-      loadDocumentFailed: "Failed to load document",
       updateDocumentFailed: "Failed to update document",
-      deleteDocumentFailed: "Failed to delete document",
-      saveChangesFailed: "Failed to save changes",
       uploaded: "Uploaded",
       commandReferenceTemplate: "\"{filename}\" (id: {id})",
       attach: "Attach",
@@ -1777,7 +1822,6 @@ export const messages: Record<Locale, Messages> = {
       showMore: "Mehr anzeigen",
       showLess: "Weniger anzeigen",
       withWarnings: "mit Warnungen",
-      unknownError: "Unbekannter Fehler",
       loading: "Wird geladen...",
       save: "Speichern",
       saving: "Wird gespeichert...",
@@ -1818,7 +1862,6 @@ export const messages: Record<Locale, Messages> = {
     ragExplorer: {
       score: "Relevanz",
       file: "Datei",
-      searchFailed: "Suche in der Wissensdatenbank fehlgeschlagen",
       title: "RAG-Wissensexplorer",
       subtitle:
         "Durchsuche die Wissensbasis nach Stichwörtern und prüfe die passenden Dokumente zur Evaluierung.",
@@ -1845,6 +1888,8 @@ export const messages: Record<Locale, Messages> = {
       conversationDeleteFailed: "Unterhaltung konnte nicht gelöscht werden",
       conversationsDeletedOne: "1 Unterhaltung gelöscht",
       conversationsDeletedOther: "{count} Unterhaltungen gelöscht",
+      conversationsPinned: "Angeheftete Chats: {count}",
+      conversationsUnpinned: "Gelöste Chats: {count}",
       closeNavigation: "Navigation schließen",
       startNewChat: "Neuen Chat starten",
       newChat: "Neuer Chat",
@@ -2011,6 +2056,7 @@ export const messages: Record<Locale, Messages> = {
       roleProviderLocked: "Provider durch Profil festgelegt: {provider}",
       saveSettings: "Einstellungen speichern",
       settingsSaved: "Einstellungen gespeichert",
+      failedToLoadSettings: "Einstellungen konnten nicht geladen werden",
       failedToSaveSettings: "Einstellungen konnten nicht gespeichert werden",
       reingestSectionTitle: "Wissens-Neuindizierung",
       reingestDescription: "Startet eine vollstandige Neuindizierung aller aktuell verfugbaren Dokumente aus der Ingestionsquelle.",
@@ -2081,6 +2127,28 @@ export const messages: Record<Locale, Messages> = {
       myDataResetFailed: "Deine Daten konnten nicht gelöscht werden. Bitte erneut versuchen.",
       myDataResetNoneSelected: "Wähle mindestens eine Kategorie aus.",
       myDataResetConfirmMessage: "Dies löscht dauerhaft deine ausgewählten persönlichen Daten. Diese Aktion kann nicht rückgängig gemacht werden.",
+    },
+    requestErrors: {
+      unexpected: "Etwas ist schiefgegangen. Bitte versuche es noch einmal.",
+      noConnection: "Keine Verbindung zum Server. Prüfe dein Netzwerk und versuche es noch einmal.",
+      serverProblem: "Der Server hat gerade ein Problem. Bitte versuche es in Kürze noch einmal.",
+      tooManyRequests: "Zu viele Anfragen auf einmal. Bitte warte einen Moment.",
+      notAllowed: "Dafür hast du keine Berechtigung.",
+      notFound: "Das gibt es nicht mehr. Lade die Seite neu, um den aktuellen Stand zu sehen.",
+      conflict: "Das wurde inzwischen geändert. Lade die Seite neu und versuche es noch einmal.",
+      invalid_file: "Diese Datei kann nicht verwendet werden.",
+      file_too_large: "Die Datei ist zu groß. Erlaubt sind höchstens {max_bytes}.",
+      file_type_not_allowed: "Dieser Dateityp wird hier nicht unterstützt. Erlaubt: {allowed}",
+      file_type_mismatch: "Der Typ der Datei passt nicht zur Endung ihres Namens.",
+      file_not_text: "Das ist keine lesbare Textdatei.",
+      too_many_files: "Ein Chat kann höchstens {max} Dateien haben. Entferne eine oder beginne einen neuen Chat.",
+      invalid_filename: "Der Name darf keines dieser Zeichen enthalten: / \\ : * ? \" < > | `",
+      rename_changes_type: "Ein Textdokument kann nicht in ein Bild umbenannt werden und umgekehrt.",
+      invalid_email: "Das ist keine gültige E-Mail-Adresse.",
+      username_taken: "Dieser Benutzername ist schon vergeben.",
+      user_exists: "Es gibt schon einen Nutzer mit diesem Benutzernamen oder dieser E-Mail-Adresse.",
+      admin_self: "Das geht nicht mit deinem eigenen Konto.",
+      last_admin: "Das ist der letzte aktive Administrator.",
     },
     chat: {
       you: "Du",
@@ -2171,6 +2239,8 @@ export const messages: Record<Locale, Messages> = {
       newDocument: "neues Dokument",
       openDocument: "Öffnen",
       messageFailed: "Nachricht fehlgeschlagen",
+      messageTooLong: "Die Nachricht ist zu lang: {count} von höchstens {max} Zeichen",
+      tooManyAttachments: "Eine Nachricht kann höchstens {max} Dateien haben. Entferne zuerst einige.",
       failedToSendMessage: "Senden der Nachricht fehlgeschlagen",
       couldNotCreateConversationForAttachment: "Unterhaltung für Anhang konnte nicht erstellt werden",
       attachmentUploadFailed: "Hochladen des Anhangs fehlgeschlagen",
@@ -2231,10 +2301,7 @@ export const messages: Record<Locale, Messages> = {
       noDocuments: "Noch keine Dokumente",
       uploadToGetStarted: "Lade Dokumente hoch oder erstelle neue, um zu starten",
       noActiveConversation: "Keine aktive Unterhaltung.",
-      loadDocumentFailed: "Dokument konnte nicht geladen werden",
       updateDocumentFailed: "Dokument konnte nicht aktualisiert werden",
-      deleteDocumentFailed: "Dokument konnte nicht gelöscht werden",
-      saveChangesFailed: "Änderungen konnten nicht gespeichert werden",
       uploaded: "Hochgeladen",
       commandReferenceTemplate: "\"{filename}\" (ID: {id})",
       attach: "Anhängen",

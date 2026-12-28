@@ -22,6 +22,7 @@ from backend.attachments import (
     ChatAttachmentManager,
     UserWorkspaceFileManager,
 )
+from backend.chat_messages import chat_message
 from backend.circuit_breaker import CircuitState
 from backend.db import WorkspaceVersionConflictError
 from backend.rate_limit import limiter
@@ -427,7 +428,10 @@ def test_chat_stream_circuit_breaker_open_returns_error_event(
     events = parse_sse_stream(response.text)
     error_events = [e for e in events if e["event"] == "error"]
     assert error_events, "Expected an error SSE event when circuit breaker is open"
-    assert "unavailable" in json.loads(error_events[0]["data"])["message"].lower()
+    assert json.loads(error_events[0]["data"]) == {
+        "message": chat_message("assistant_unavailable", "en"),
+        "rejected": True,
+    }
 
 
 def test_chat_stream_workspace_writeback_uses_streaming_path(
@@ -598,12 +602,41 @@ def test_chat_stream_multi_doc_save_intent_emits_warning_no_writeback(
     events = parse_sse_stream(response.text)
     warning_events = [e for e in events if e["event"] == "warning"]
     assert warning_events, "Expected a warning SSE event for multi-doc save intent"
-    warning_msg = json.loads(warning_events[0]["data"])["message"].lower()
-    assert "several" in warning_msg or "exactly one" in warning_msg
+    warning_msg = json.loads(warning_events[0]["data"])["message"]
+    assert warning_msg == chat_message("save_several_documents", "en")
 
     event_types = [e["event"] for e in events]
     assert "writeback_pending" not in event_types, "writeback_pending must not be emitted"
     assert "writeback" not in event_types, "writeback must not be emitted"
+
+
+def test_chat_stream_warnings_use_the_users_language(
+    stream_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    test_client, _, _, workspace_document_store = stream_client
+    workspace_document_store.add(_make_text_doc("doc-a"))
+    workspace_document_store.add(_make_text_doc("doc-b"))
+    monkeypatch.setattr(FakeSettingsStore, "get_user_settings", lambda self, user_id: {"language": None})
+    chat_module._settings_cache.clear()
+
+    async def _fake_classify(message: str, language: str = "en", document_open: bool = True) -> Dict[str, Any]:
+        return {"edit": True, "save": True, "new_file": False}
+
+    monkeypatch.setattr(chat_module, "_classify_workspace_intent_llm", _fake_classify)
+
+    response = test_client.post(
+        "/api/chat/stream",
+        json={
+            "message": "Speichere das Dokument",
+            "user_id": "u1",
+            "language": "de",
+            "document_ids": ["doc-a", "doc-b"],
+        },
+    )
+
+    warnings = [json.loads(e["data"])["message"] for e in parse_sse_stream(response.text) if e["event"] == "warning"]
+    assert warnings == [chat_message("save_several_documents", "de")]
+    assert "mehrere Textdokumente" in warnings[0]
 
 
 def test_chat_stream_image_only_save_intent_emits_warning_no_writeback(
@@ -751,7 +784,10 @@ def test_chat_stream_upstream_rejection_persists_nothing_and_counts_failure(
         json={"message": "Hello", "user_id": "u1", "conversation_id": "conv-1"},
     )
 
-    assert "LangGraph error 503" in response.text
+    # Technical details stay in the log; "rejected" makes the UI give the message back.
+    assert "overloaded" not in response.text
+    errors = [json.loads(e["data"]) for e in parse_sse_stream(response.text) if e["event"] == "error"]
+    assert errors == [{"message": chat_message("assistant_unavailable", "en"), "rejected": True}]
     # The model never saw this turn, so no orphan question is saved (retries would pile up).
     assert conversation_store.messages == []
     assert breaker._failure_count == 1
@@ -890,7 +926,8 @@ def test_chat_stream_upstream_error_event_skips_writeback_and_marks_stopped(
     )
 
     events = parse_sse_stream(response.text)
-    assert any(e["event"] == "error" for e in events)
+    errors = [json.loads(e["data"]) for e in events if e["event"] == "error"]
+    assert errors == [{"message": chat_message("answer_failed", "en"), "rejected": False}]
     assert not any(e["event"] == "writeback" for e in events)
     assert writebacks == []
     assert response.text.count("data: [DONE]") == 1
@@ -1027,4 +1064,4 @@ def test_chat_stream_create_failure_warns(stream_client, monkeypatch: pytest.Mon
     events = parse_sse_stream(response.text)
     assert not [e for e in events if e["event"] == "writeback"]
     warnings = [json.loads(e["data"])["message"] for e in events if e["event"] == "warning"]
-    assert chat_module._CREATE_FAILED_WARNING in warnings
+    assert chat_message("create_failed", "en") in warnings

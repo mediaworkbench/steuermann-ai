@@ -1,6 +1,7 @@
 "use client";
 
 import { apiFetch } from "@/lib/apiFetch";
+import { describeError, responseError } from "@/lib/requestErrors";
 import { useState, useCallback } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/hooks/useI18n";
@@ -48,11 +49,11 @@ export function useVersionHistory({
       const res = await apiFetch(`/api/proxy/api/workspace/documents/${docId}/versions`, {
         headers: workspaceAuthHeaders(),
       });
-      if (!res.ok) throw new Error(res.statusText);
+      if (!res.ok) throw await responseError(res);
       const data: VersionEntry[] = await res.json();
       setHistoryVersions(data);
-    } catch {
-      toast.error(t("workspace.loadVersionHistoryFailed"));
+    } catch (err) {
+      toast.error(t("workspace.loadVersionHistoryFailed"), { description: describeError(err, t) });
     } finally {
       setHistoryLoading(false);
     }
@@ -69,12 +70,12 @@ export function useVersionHistory({
         const res = await apiFetch(`/api/proxy/api/workspace/documents/${docId}/versions/${version}`, {
           headers: workspaceAuthHeaders(),
         });
-        if (!res.ok) throw new Error(res.statusText);
+        if (!res.ok) throw await responseError(res);
         const data = await res.json();
         setPreviewVersionId(versionId);
         setPreviewContent(data.content_text || "");
-      } catch {
-        toast.error(t("workspace.loadVersionPreviewFailed"));
+      } catch (err) {
+        toast.error(t("workspace.loadVersionPreviewFailed"), { description: describeError(err, t) });
       }
     },
     [previewVersionId, t],
@@ -88,18 +89,14 @@ export function useVersionHistory({
           `/api/proxy/api/workspace/documents/${docId}/versions/${version}/restore`,
           { method: "POST", headers: workspaceAuthHeaders() },
         );
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || res.statusText);
-        }
+        if (!res.ok) throw await responseError(res);
         toast.success(t("workspace.restoredToVersion", { version }));
         onDocumentsRefresh?.();
         onAfterRestore?.(docId);
         // Keep the panel open and refresh it so the new "Restored" version appears.
         await loadHistory(docId);
       } catch (err) {
-        const message = err instanceof Error ? err.message : t("workspace.restoreFailed");
-        toast.error(t("workspace.restoreFailed"), { description: message });
+        toast.error(t("workspace.restoreFailed"), { description: describeError(err, t) });
       } finally {
         setProcessingAction(null);
       }

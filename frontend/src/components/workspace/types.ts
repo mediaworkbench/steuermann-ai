@@ -37,6 +37,8 @@ export interface WorkspacePanelProps {
   isLoading?: boolean;
   onDocumentsRefresh?: () => void;
   onEnsureConversation?: () => Promise<string | null>;
+  /** Removes a chat made by `onEnsureConversation` when nothing could be put into it. */
+  onDiscardConversation?: (conversationId: string) => void;
   onAttachmentUploaded?: (attachment: ConversationAttachment) => void;
   /** True while the document list is being (re)fetched by the parent. */
   documentsLoading?: boolean;

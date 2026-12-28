@@ -360,21 +360,8 @@ export async function triggerReingestAllDocuments(): Promise<ReingestAllResult> 
     method: "POST",
   });
 
-  const contentType = response.headers.get("content-type") || "";
-  const payload = contentType.includes("application/json") ? await response.json() : null;
-
-  if (!response.ok) {
-    const detail = payload?.detail;
-    if (typeof detail === "string") {
-      throw new Error(detail);
-    }
-    if (detail?.message) {
-      throw new Error(detail.message);
-    }
-    throw new Error(`Failed to trigger re-ingestion: ${response.status}`);
-  }
-
-  return payload as ReingestAllResult;
+  if (!response.ok) throw await responseError(response);
+  return (await response.json()) as ReingestAllResult;
 }
 
 export interface ResetOptions {
@@ -399,13 +386,8 @@ export async function resetMyData(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(options),
   });
-  const payload = response.headers.get("content-type")?.includes("application/json")
-    ? await response.json()
-    : null;
-  if (!response.ok) {
-    throw new Error(payload?.detail || `Reset failed: ${response.status}`);
-  }
-  return payload;
+  if (!response.ok) throw await responseError(response);
+  return await response.json();
 }
 
 export async function resetAllDatabases(options: ResetOptions): Promise<{ status: string; errors: string[] }> {
@@ -414,13 +396,8 @@ export async function resetAllDatabases(options: ResetOptions): Promise<{ status
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(options),
   });
-  const payload = response.headers.get("content-type")?.includes("application/json")
-    ? await response.json()
-    : null;
-  if (!response.ok) {
-    throw new Error(payload?.detail || `Reset failed: ${response.status}`);
-  }
-  return payload;
+  if (!response.ok) throw await responseError(response);
+  return await response.json();
 }
 
 export async function fetchLLMCapabilities(): Promise<LLMCapabilitiesResponse | null> {
@@ -690,6 +667,7 @@ export async function fetchMessageQuality(days: number = 30): Promise<MessageQua
 // ── Conversations API ─────────────────────────────────────────────────
 
 import { apiFetch } from "@/lib/apiFetch";
+import { responseError } from "@/lib/requestErrors";
 import type {
   Conversation,
   ConversationAttachment,
@@ -902,29 +880,20 @@ export async function fetchConversationAttachments(
   }
 }
 
+/** Upload a file to a chat. Throws RequestError on failure. */
 export async function uploadConversationAttachment(
   conversationId: string,
   file: File,
-): Promise<ConversationAttachment | null> {
-  try {
-    const formData = new FormData();
-    formData.append("file", file);
+): Promise<ConversationAttachment> {
+  const formData = new FormData();
+  formData.append("file", file);
 
-    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}/attachments`, {
-      method: "POST",
-      body: formData,
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      console.error("Failed to upload attachment:", error?.detail || response.status);
-      return null;
-    }
-    const data = await response.json();
-    return (data.attachment || null) as ConversationAttachment | null;
-  } catch (error) {
-    console.error("Error uploading attachment:", error);
-    return null;
-  }
+  const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}/attachments`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) throw await responseError(response);
+  return ((await response.json()) as { attachment: ConversationAttachment }).attachment;
 }
 
 export async function deleteConversationAttachment(
@@ -943,44 +912,31 @@ export async function deleteConversationAttachment(
   }
 }
 
+/** Attach a workspace document to a chat. Throws RequestError on failure. */
 export async function attachWorkspaceDocumentToConversation(
   conversationId: string,
   documentId: string,
-): Promise<ConversationAttachment | null> {
-  try {
-    const response = await apiFetch(
-      `${API_BASE}/api/conversations/${conversationId}/attachments/from-workspace`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ document_id: documentId }),
-      },
-    );
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      console.error("Failed to attach workspace document:", error?.detail || response.status);
-      return null;
-    }
-    const data = await response.json();
-    return (data.attachment || null) as ConversationAttachment | null;
-  } catch (error) {
-    console.error("Error attaching workspace document:", error);
-    return null;
-  }
+): Promise<ConversationAttachment> {
+  const response = await apiFetch(
+    `${API_BASE}/api/conversations/${conversationId}/attachments/from-workspace`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ document_id: documentId }),
+    },
+  );
+  if (!response.ok) throw await responseError(response);
+  return ((await response.json()) as { attachment: ConversationAttachment }).attachment;
 }
 
+/** Delete all workspace documents. Throws RequestError on failure. */
 export async function clearAllWorkspaceDocuments(): Promise<number> {
-  try {
-    const response = await apiFetch(`${API_BASE}/api/workspace/documents`, {
-      method: "DELETE",
-    });
-    if (!response.ok) return 0;
-    const data = await response.json();
-    return typeof data.deleted === "number" ? data.deleted : 0;
-  } catch (error) {
-    console.error("Error clearing workspace documents:", error);
-    return 0;
-  }
+  const response = await apiFetch(`${API_BASE}/api/workspace/documents`, {
+    method: "DELETE",
+  });
+  if (!response.ok) throw await responseError(response);
+  const data = await response.json();
+  return typeof data.deleted === "number" ? data.deleted : 0;
 }
 
 // ── RAG knowledge explorer (admin) ─────────────────────────────────────────
@@ -1024,7 +980,7 @@ export interface RagSearchParams {
   collection?: string;
 }
 
-/** Search the RAG knowledge base. Throws with the backend detail on failure. */
+/** Search the RAG knowledge base. Throws RequestError on failure. */
 export async function searchRag(params: RagSearchParams): Promise<RagSearchResponse> {
   const search = new URLSearchParams({ q: params.q });
   if (params.topK != null) search.set("top_k", String(params.topK));
@@ -1032,8 +988,7 @@ export async function searchRag(params: RagSearchParams): Promise<RagSearchRespo
 
   const response = await apiFetch(`${API_BASE}/api/rag/search?${search}`);
   if (!response.ok) {
-    const payload = await response.json().catch(() => null);
-    throw new Error(payload?.detail || `Knowledge base search failed: ${response.status}`);
+    throw await responseError(response);
   }
   return (await response.json()) as RagSearchResponse;
 }
@@ -1104,12 +1059,7 @@ export async function fetchRoles(): Promise<AdminRole[]> {
   }
 }
 
-async function _detail(response: Response, fallback: string): Promise<string> {
-  const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
-  return payload?.detail || fallback;
-}
-
-/** Create a user. Throws Error(detail) on failure (e.g. 409 duplicate, 400 bad role). */
+/** Create a user. Throws RequestError on failure (e.g. 409 duplicate, 400 bad role). */
 export async function createUser(body: {
   username: string;
   email: string;
@@ -1120,11 +1070,11 @@ export async function createUser(body: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(await _detail(response, "Failed to create user"));
+  if (!response.ok) throw await responseError(response);
   return (await response.json()) as { user: AdminUser; temporary_password: string };
 }
 
-/** Update a user's role/status and/or reset their password. Throws Error(detail) on failure. */
+/** Update a user's role/status and/or reset their password. Throws RequestError on failure. */
 export async function updateUser(
   userId: string,
   body: { role?: string; status?: string; reset_password?: boolean },
@@ -1134,11 +1084,11 @@ export async function updateUser(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(await _detail(response, "Failed to update user"));
+  if (!response.ok) throw await responseError(response);
   return (await response.json()) as { user: AdminUser; temporary_password?: string };
 }
 
-/** Delete a user. Throws Error(detail) on failure (e.g. last-admin / self guardrails). */
+/** Delete a user. Throws RequestError on failure (e.g. last-admin / self guardrails). */
 /**
  * Delete a user with all their data. "incomplete" means a service was unreachable: the
  * account is deactivated but still there, so deleting it can be repeated.
@@ -1149,7 +1099,7 @@ export async function deleteUser(userId: string): Promise<"deleted" | "incomplet
   });
   if (response.status === 503) return "incomplete";
   if (!response.ok) {
-    throw new Error(await _detail(response, "Failed to delete user"));
+    throw await responseError(response);
   }
   return "deleted";
 }
@@ -1206,7 +1156,7 @@ export interface DreamingMetrics {
 
 export async function fetchDreamConflicts(): Promise<DreamConflict[]> {
   const response = await apiFetch(`${API_BASE}/api/memory/dreaming/conflicts`);
-  if (!response.ok) throw new Error(await _detail(response, "Failed to load conflicts"));
+  if (!response.ok) throw await responseError(response);
   return ((await response.json()) as { conflicts: DreamConflict[] }).conflicts ?? [];
 }
 
@@ -1222,14 +1172,14 @@ export async function resolveDreamConflict(
       body: JSON.stringify({ choice }),
     },
   );
-  if (!response.ok) throw new Error(await _detail(response, "Failed to resolve conflict"));
+  if (!response.ok) throw await responseError(response);
   // Other questions about the same memory, settled along with this one.
   return ((await response.json()) as { also_closed?: string[] }).also_closed ?? [];
 }
 
 export async function fetchDreamProcedural(): Promise<DreamProceduralRule[]> {
   const response = await apiFetch(`${API_BASE}/api/memory/dreaming/procedural`);
-  if (!response.ok) throw new Error(await _detail(response, "Failed to load rules"));
+  if (!response.ok) throw await responseError(response);
   return ((await response.json()) as { rules: DreamProceduralRule[] }).rules ?? [];
 }
 
@@ -1241,12 +1191,12 @@ export async function decideDreamRule(
     `${API_BASE}/api/memory/dreaming/procedural/${encodeURIComponent(ruleKey)}/${decision}`,
     { method: "POST" },
   );
-  if (!response.ok) throw new Error(await _detail(response, "Failed to update rule"));
+  if (!response.ok) throw await responseError(response);
 }
 
 export async function fetchDreamAudit(): Promise<DreamAuditItem[]> {
   const response = await apiFetch(`${API_BASE}/api/memory/dreaming/audit`);
-  if (!response.ok) throw new Error(await _detail(response, "Failed to load undo feed"));
+  if (!response.ok) throw await responseError(response);
   return ((await response.json()) as { reversible: DreamAuditItem[] }).reversible ?? [];
 }
 
@@ -1255,7 +1205,7 @@ export async function undoDreamAction(auditId: string): Promise<void> {
     `${API_BASE}/api/memory/dreaming/audit/${encodeURIComponent(auditId)}/undo`,
     { method: "POST" },
   );
-  if (!response.ok) throw new Error(await _detail(response, "Failed to undo"));
+  if (!response.ok) throw await responseError(response);
 }
 
 export async function fetchDreamingMetrics(): Promise<DreamingMetrics | null> {

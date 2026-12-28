@@ -9,13 +9,14 @@ import {
   useLayoutEffect,
   useCallback,
 } from "react";
+import { toast } from "sonner";
 import { useConversationContext } from "@/components/LayoutShell";
 import { useI18n } from "@/hooks/useI18n";
 import { useStreamingChat } from "@/hooks/useStreamingChat";
 import { fetchConversation } from "@/lib/api";
 import { toUiMessage } from "@/lib/messageMapping";
 import { isPostResponseNode } from "@/lib/nodeTrace";
-import type { WritebackPending } from "@/hooks/useStreamingChat";
+import type { StreamOutcome, WritebackPending } from "@/hooks/useStreamingChat";
 import type { ChatResponse, Message, NodeTraceEntry } from "@/lib/types";
 
 // ── Helpers (moved from ChatInterface) ──────────────────────────────────
@@ -51,6 +52,13 @@ export interface QueuedMessage {
   convId: string | null;
 }
 
+/** A message the server refused before storing anything; goes back into the message box. */
+interface UnsentMessage {
+  text: string;
+  /** Chat it belongs to; null = a new chat. */
+  convId: string | null;
+}
+
 interface ChatSessionValue {
   messages: Message[];
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
@@ -61,7 +69,7 @@ interface ChatSessionValue {
   nodeStatus: string | null;
   nodeTrace: NodeTraceEntry[];
   toolCallStatus: { name: string; status: "start" | "end"; label: string } | null;
-  streamError: string | null;
+  streamError: Error | null;
   streamWarning: string | null;
   finalMetadata: ChatResponse["metadata"] | null;
   writebackPending: WritebackPending | null;
@@ -77,7 +85,12 @@ interface ChatSessionValue {
   sendMessage: (userMessage: string, opts?: SendMessageOptions) => Promise<void>;
   enqueueMessage: (text: string, opts?: SendMessageOptions) => void;
   clearQueue: () => void;
+  unsentMessage: UnsentMessage | null;
+  /** The unsent text, once: a second call returns null. */
+  takeUnsentMessage: () => string | null;
   ensureConversation: (seedText?: string) => Promise<string | null>;
+  /** Removes a chat made by `ensureConversation` when nothing could be put into it. */
+  discardConversation: (id: string) => Promise<boolean>;
   cancelStream: () => void;
   resetStream: () => void;
 }
@@ -98,7 +111,7 @@ export function useChatSession(): ChatSessionValue {
  */
 export function ChatSessionProvider({ children }: { children: React.ReactNode }) {
   const { t, formatTime } = useI18n();
-  const { activeId, create, refresh, rename, activeConversation, setWorkspaceSidebarOpen } =
+  const { activeId, create, remove, refresh, rename, activeConversation, setWorkspaceSidebarOpen } =
     useConversationContext();
 
   const [messages, setMessages] = useState<Message[]>([]);
@@ -174,6 +187,19 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
 
   // Synchronous "a send is in flight" flag (state updates land a render later).
   const sendBusyRef = useRef(false);
+
+  const unsentRef = useRef<UnsentMessage | null>(null);
+  const [unsentMessage, setUnsentMessage] = useState<UnsentMessage | null>(null);
+  const keepUnsent = useCallback((message: UnsentMessage) => {
+    unsentRef.current = message;
+    setUnsentMessage(message);
+  }, []);
+  const takeUnsentMessage = useCallback(() => {
+    const text = unsentRef.current?.text ?? null;
+    unsentRef.current = null;
+    setUnsentMessage(null);
+    return text;
+  }, []);
 
   const enqueueMessage = useCallback((text: string, opts: SendMessageOptions = {}) => {
     const q: QueuedMessage = { text, opts, convId: activeIdRef.current };
@@ -449,6 +475,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     [activeId, create, t],
   );
 
+  const discardConversation = useCallback((id: string) => remove(id, { silent: true }), [remove]);
+
   const sendMessage = useCallback(
     async (userMessage: string, opts: SendMessageOptions = {}) => {
       const { attachmentIds = [], documentIds = [], ragEnabled = true, memoryEnabled = true, disabledTools = [], replaceFromIndex } = opts;
@@ -470,6 +498,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         convId = await ensureConversation(userMessage);
         if (!convId) {
           sendBusyRef.current = false;
+          toast.error(t("chat.messageFailed"), { description: t("requestErrors.serverProblem") });
+          keepUnsent({ text: userMessage, convId: null });
           return;
         }
       }
@@ -499,13 +529,17 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       // snapshots the optimistic messages so they can be restored if the user
       // navigates away and back mid-stream. The snapshot is content-identical to
       // the committed state, so React's StrictMode double-invoke is harmless.
+      let before: Message[] = [];
+      let sent: Message[] | null = null;
       setMessages((prev) => {
-        const next =
+        if (sent && prev === before) return sent;
+        before = prev;
+        sent =
           replaceFromIndex != null
             ? [...prev.slice(0, replaceFromIndex), optimisticUser]
             : [...prev, optimisticUser];
-        streamMsgsRef.current = next;
-        return next;
+        streamMsgsRef.current = sent;
+        return sent;
       });
       setLoading(true);
       startTimeRef.current = Date.now();
@@ -521,8 +555,9 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       );
       setContextTokens((prev) => Math.max(prev, _estTokens));
 
+      let outcome: StreamOutcome;
       try {
-        await startStream({
+        outcome = await startStream({
           message: userMessage,
           conversationId: convId,
           attachmentIds,
@@ -537,6 +572,23 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       }
 
       setLoading(false);
+      if (outcome === "rejected") {
+        // Nothing was stored: show the chat as it was and give the text back, so it can
+        // be shortened or sent again. A regenerated question is still in the chat.
+        // (Another chat may be on screen by now: its messages stay.)
+        setMessages((prev) => (prev === sent ? before : prev));
+        const regenerated = replaceFromIndex != null && messages[replaceFromIndex]?.content === userMessage;
+        const texts = regenerated ? [] : [userMessage];
+        let owner: string | null = convId;
+        if (!activeId) {
+          if (queuedMessageRef.current?.convId === convId) {
+            texts.push(queuedMessageRef.current.text);
+            clearQueue();
+          }
+          if (await discardConversation(convId)) owner = null;
+        }
+        if (texts.length > 0) keepUnsent({ text: texts.join("\n\n"), convId: owner });
+      }
       refresh();
     },
     [
@@ -550,6 +602,9 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       t,
       formatTime,
       enqueueMessage,
+      clearQueue,
+      discardConversation,
+      keepUnsent,
     ],
   );
 
@@ -590,7 +645,10 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     sendMessage,
     enqueueMessage,
     clearQueue,
+    unsentMessage,
+    takeUnsentMessage,
     ensureConversation,
+    discardConversation,
     cancelStream,
     resetStream,
   };

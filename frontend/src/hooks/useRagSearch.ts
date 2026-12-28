@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
 import {
   fetchRagCollections,
   searchRag,
@@ -72,7 +73,7 @@ export function useRagSearch(defaultCollectionName?: string) {
       setResult(data);
     } catch (err) {
       if (seq !== seqRef.current) return;
-      setError(err instanceof Error ? err.message : t("ragExplorer.searchFailed"));
+      setError(describeError(err, t, { withDetail: true }));
       setResult(null);
     } finally {
       if (seq === seqRef.current) setLoading(false);

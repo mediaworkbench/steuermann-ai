@@ -279,7 +279,7 @@ def test_workspace_upload_rejects_binary_content(client) -> None:
     )
 
     assert response.status_code == 400
-    assert "Binary content" in response.json()["detail"]
+    assert "Binary content" in response.json()["detail"]["message"]
 
 
 def test_workspace_upload_rejects_unsupported_extension(client) -> None:
@@ -291,7 +291,7 @@ def test_workspace_upload_rejects_unsupported_extension(client) -> None:
     )
 
     assert response.status_code == 400
-    assert "not supported" in response.json()["detail"]
+    assert "not supported" in response.json()["detail"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -356,7 +356,7 @@ def test_workspace_upload_rejects_disallowed_mime_type(client) -> None:
     )
 
     assert response.status_code == 400
-    assert "not allowed" in response.json()["detail"]
+    assert "not allowed" in response.json()["detail"]["message"]
 
 
 def test_workspace_operations_return_404_for_missing_document(client) -> None:
@@ -562,7 +562,7 @@ def test_rename_cannot_change_type_category(client) -> None:
         json={"filename": "notes.png"},
     )
     assert response.status_code == 400
-    assert "text and image" in response.json()["detail"]
+    assert "text and image" in response.json()["detail"]["message"]
 
 
 def test_versions_list_includes_source(client) -> None:

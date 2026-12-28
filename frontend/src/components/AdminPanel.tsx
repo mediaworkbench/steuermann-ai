@@ -25,6 +25,7 @@ import {
   type SystemConfig,
 } from "@/lib/api";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -192,8 +193,7 @@ export function AdminPanel({ settings, loading, onSave }: AdminPanelProps) {
         })
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : t("settingsPanel.reingestFailed");
-      toast.error(`${t("settingsPanel.reingestFailed")}: ${message}`);
+      toast.error(t("settingsPanel.reingestFailed"), { description: describeError(error, t, { withDetail: true }) });
     } finally {
       setReingesting(false);
     }
@@ -215,8 +215,7 @@ export function AdminPanel({ settings, loading, onSave }: AdminPanelProps) {
         toast.success(t("settingsPanel.resetSuccess"));
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : t("settingsPanel.resetFailed");
-      toast.error(`${t("settingsPanel.resetFailed")}: ${message}`);
+      toast.error(t("settingsPanel.resetFailed"), { description: describeError(error, t, { withDetail: true }) });
     } finally {
       setResetting(false);
     }

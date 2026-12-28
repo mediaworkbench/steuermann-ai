@@ -2847,6 +2847,14 @@ class ConversationAttachmentStore:
                 rows = cur.fetchall()
         return [_normalize_attachment_row(row) for row in rows]
 
+    def attached_document_ids(self, conversation_id: str) -> set[str]:
+        """Ids of the documents attached to a conversation (without loading their text)."""
+        statement = "SELECT DISTINCT document_id FROM chat_document_refs WHERE conversation_id = %s;"
+        with self._db_pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(statement, (conversation_id,))
+                return {str(row[0]) for row in cur.fetchall()}
+
     def get_attachments_by_ids(
         self,
         conversation_id: str,

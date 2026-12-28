@@ -391,19 +391,12 @@ async def update_user_settings(
         preferred_models["chat"] = preferred_model
 
     if preferred_model:
-        validated_model, validation_warning = await _validate_chat_preference(preferred_model)
-        if (
-            validation_warning
-            and validated_model is None
-            and "not found at configured llm endpoint" in validation_warning.lower()
-        ):
+        # None = the endpoint answered and doesn't offer it; an unreachable endpoint keeps it.
+        validated_model, _ = await _validate_chat_preference(preferred_model)
+        if validated_model is None:
             logger.warning(
                 "Dropping invalid preferred model during settings update",
-                extra={
-                    "user_id": effective_user_id,
-                    "preferred_model": preferred_model,
-                    "warning": validation_warning,
-                },
+                extra={"user_id": effective_user_id, "preferred_model": preferred_model},
             )
             preferred_model = None
             preferred_models.pop("chat", None)

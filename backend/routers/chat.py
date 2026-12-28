@@ -22,7 +22,8 @@ from backend.circuit_breaker import (
     CircuitBreakerOpenError,
     config_from_env,
 )
-from backend.attachments import UserWorkspaceFileManager, WorkspaceValidationError
+from backend.attachments import MAX_CHAT_ATTACHMENTS, UserWorkspaceFileManager, WorkspaceValidationError
+from backend.chat_messages import chat_message
 from backend.db import SettingsStore, WorkspaceVersionConflictError
 from backend.rate_limit import limiter
 from backend.auth import ADMIN_ROLE, CurrentUser, resolve_current_user
@@ -246,12 +247,16 @@ def _resolve_chat_endpoint() -> str:
     return str(provider.api_base).rstrip("/")
 
 
+# The UI checks both limits before sending (frontend/src/lib/chatLimits.ts).
+MAX_MESSAGE_CHARS = 32000
+
+
 class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=32000)
+    message: str = Field(..., min_length=1, max_length=MAX_MESSAGE_CHARS)
     user_id: str = Field(default="anonymous", max_length=128)
     language: str = Field(default="en", min_length=2, max_length=10)
     conversation_id: Optional[str] = Field(default=None, max_length=36)
-    attachment_ids: List[str] = Field(default_factory=list, max_length=20)
+    attachment_ids: List[str] = Field(default_factory=list, max_length=MAX_CHAT_ATTACHMENTS)
     document_ids: List[str] = Field(default_factory=list, max_length=20)
     preferred_model: Optional[str] = Field(default=None, max_length=256)
     rag_enabled: Optional[bool] = None  # Per-message override; None = use stored user setting
@@ -289,6 +294,11 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
     metadata: Dict[str, Any]
+
+
+def _request_language(user_settings: Dict[str, Any], request_body: ChatRequest) -> str:
+    """Language source of truth: user settings → UI language sent by the client → "en"."""
+    return user_settings.get("language") or request_body.language or "en"
 
 
 def _resolve_request_attachments(
@@ -640,22 +650,15 @@ def _writeback_eligible_documents(documents: List[Dict[str, Any]]) -> List[Dict[
     return [d for d in documents if not str(d.get("mime_type") or "").startswith("image/")]
 
 
-def _writeback_ineligible_warning(eligible_count: int) -> Optional[str]:
+def _writeback_ineligible_warning(eligible_count: int, language: str) -> Optional[str]:
     """User-facing warning when a save was requested but no single text doc applies.
 
     Returns None when exactly one eligible document is present (writeback proceeds).
     """
     if eligible_count == 1:
         return None
-    if eligible_count == 0:
-        return (
-            "You asked to save a document, but no editable text document is attached "
-            "(images can't be edited). Responding without saving."
-        )
-    return (
-        "You asked to save a document, but several text documents are attached — "
-        "attach exactly one to save. Responding without saving."
-    )
+    key = "save_no_text_document" if eligible_count == 0 else "save_several_documents"
+    return chat_message(key, language)
 
 
 async def _classify_workspace_intent_llm(
@@ -818,7 +821,7 @@ async def _plan_workspace_writeback(
     # A writeback can only target exactly one text document.
     if len(eligible) == 1:
         return {**plan, "mode": "update", "target_doc": eligible[0]}
-    return {**plan, "warning": _writeback_ineligible_warning(len(eligible))}
+    return {**plan, "warning": _writeback_ineligible_warning(len(eligible), language)}
 
 
 def _replaced_document_still_matches(doc: Dict[str, Any], new_file: Optional[Dict[str, Any]]) -> bool:
@@ -1089,16 +1092,6 @@ def _documents_used_after_writeback(
     ]
 
 
-_WRITEBACK_TRUNCATED_WARNING = (
-    "The answer hit the model's output limit before it was complete — "
-    "nothing was saved to the workspace."
-)
-_CREATE_FAILED_WARNING = "Couldn't create the file — the answer is shown in the chat instead."
-_WRITEBACK_FAILED_WARNING = "Couldn't save the document — the answer is shown in the chat instead."
-_WRITEBACK_CONFLICT_WARNING = (
-    "The document changed while the assistant was working — "
-    "nothing was saved. Retry to apply changes to the latest version."
-)
 _WRITEBACK_SECTION_RE = re.compile(r"^\s*(?:SUMMARY|DOCUMENT):", re.MULTILINE)
 
 
@@ -1347,6 +1340,7 @@ def _apply_workspace_writeback(
     plan: Dict[str, Any],
     content_text: str,
     finish_reason: Optional[str],
+    language: str,
 ) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Run the planned save/create for a finished answer. Returns ``(result, warning)``.
 
@@ -1359,7 +1353,7 @@ def _apply_workspace_writeback(
     if mode is None:
         return None, None
     if finish_reason == "length":
-        return None, _WRITEBACK_TRUNCATED_WARNING
+        return None, chat_message("save_truncated", language)
     if mode == "create":
         try:
             return (
@@ -1375,7 +1369,7 @@ def _apply_workspace_writeback(
             logger.warning("workspace create failed: %s", exc.detail)
         except Exception as exc:
             logger.warning("workspace create unexpected error: %s", exc)
-        return None, _CREATE_FAILED_WARNING
+        return None, chat_message("create_failed", language)
 
     target_doc = plan["target_doc"]
     try:
@@ -1398,11 +1392,11 @@ def _apply_workspace_writeback(
                     "document_id": target_doc["id"],
                     "filename": target_doc["filename"],
                 },
-                _WRITEBACK_CONFLICT_WARNING,
+                chat_message("save_conflict", language),
             )
     except Exception as exc:
         logger.warning("workspace writeback unexpected error: %s", exc)
-    return None, _WRITEBACK_FAILED_WARNING
+    return None, chat_message("save_failed", language)
 
 
 def _get_cached_settings(user_id: str, settings_store: SettingsStore) -> Dict[str, Any]:
@@ -1519,7 +1513,9 @@ def _get_latest_llm_capability_probes(request: Request) -> list[dict[str, Any]]:
     return list(latest_by_model.values())
 
 
-async def _validate_preferred_model(model_name: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+async def _validate_preferred_model(
+    model_name: Optional[str], language: str = "en"
+) -> tuple[Optional[str], Optional[str]]:
     """Check a preferred chat model against the chat endpoint's ``/models`` list.
 
     IDs are compared verbatim — they are the endpoint's own IDs. Returns
@@ -1548,13 +1544,12 @@ async def _validate_preferred_model(model_name: Optional[str]) -> tuple[Optional
         if requested in available_models:
             return requested, None
 
-        warning = f"Preferred model '{requested}' not found at configured LLM endpoint. Using default."
-        logger.warning(warning)
-        return None, warning
+        logger.warning("Preferred model '%s' not found at configured LLM endpoint. Using default.", requested)
+        return None, chat_message("model_not_found", language, model=requested)
     except CircuitBreakerOpenError as exc:
         logger.warning("Model validation circuit breaker open: %s", exc)
         # Fail open: do not block request flow when model endpoint is flaky.
-        return requested, "Model validation temporarily bypassed due to circuit breaker."
+        return requested, None
     except Exception as e:
         logger.error(f"Failed to validate model against OpenAI-compatible endpoint: {e}")
         # Fail open - assume model is valid if we can't reach endpoint
@@ -1663,7 +1658,9 @@ async def chat(
         
         # Validate preferred model if set
         if user_settings.get("preferred_model"):
-            validated_model, warning = await _validate_preferred_model(user_settings["preferred_model"])
+            validated_model, warning = await _validate_preferred_model(
+                user_settings["preferred_model"], _request_language(user_settings, request_body)
+            )
             if warning:
                 model_warning = warning
             if warning and validated_model is None:
@@ -1691,8 +1688,7 @@ async def chat(
             toggles[tool_id] = False
         user_settings["tool_toggles"] = toggles
 
-    # Language source of truth: user settings → UI language sent by the client → "en"
-    effective_language = user_settings.get("language") or request_body.language or "en"
+    effective_language = _request_language(user_settings, request_body)
     attachments = _resolve_request_attachments(request, request_body, effective_user_id)
     documents = _resolve_workspace_documents(request, request_body, effective_user_id, attachments=attachments)
     writeback_plan = await _plan_workspace_writeback(
@@ -1856,6 +1852,7 @@ async def chat(
         plan=writeback_plan,
         content_text=assistant_msg,
         finish_reason=result.get("finish_reason"),
+        language=effective_language,
     )
     if workspace_document_writeback and workspace_document_writeback.get("status") in ("saved", "created"):
         assistant_msg = _build_writeback_chat_message(
@@ -1997,7 +1994,9 @@ async def chat_stream(
     if settings_store:
         user_settings = _get_cached_settings(effective_user_id, settings_store)
         if user_settings.get("preferred_model"):
-            validated_model, warning = await _validate_preferred_model(user_settings["preferred_model"])
+            validated_model, warning = await _validate_preferred_model(
+                user_settings["preferred_model"], _request_language(user_settings, request_body)
+            )
             if warning:
                 model_warning = warning
             if warning and validated_model is None:
@@ -2023,7 +2022,7 @@ async def chat_stream(
             toggles[tool_id] = False
         user_settings["tool_toggles"] = toggles
 
-    effective_language = user_settings.get("language") or request_body.language or "en"
+    effective_language = _request_language(user_settings, request_body)
     attachments = _resolve_request_attachments(request, request_body, effective_user_id)
     documents = _resolve_workspace_documents(request, request_body, effective_user_id, attachments=attachments)
 
@@ -2135,6 +2134,15 @@ async def chat_stream(
                 return final
             return "".join(_accumulated_tokens)
 
+        def _error_event(key: str) -> str:
+            """``rejected``: the turn never reached the model and nothing was stored, so the
+            UI gives the user their message back."""
+            payload = {
+                "message": chat_message(key, effective_language),
+                "rejected": not _upstream_started,
+            }
+            return f"event: error\ndata: {json.dumps(payload)}\n\n"
+
         def _do_writeback() -> tuple[dict | None, str | None]:
             """Save/create the planned workspace document after the stream completes.
 
@@ -2148,6 +2156,7 @@ async def chat_stream(
                 plan=writeback_plan,
                 content_text=_answer_text(),
                 finish_reason=_metadata.get("finish_reason"),
+                language=effective_language,
             )
 
         def _run_persistence(
@@ -2271,7 +2280,7 @@ async def chat_stream(
 
         try:
             if not LANGGRAPH_CIRCUIT_BREAKER.allow_request():
-                yield f"event: error\ndata: {json.dumps({'message': 'Service temporarily unavailable (circuit breaker open)'})}\n\n"
+                yield _error_event("assistant_unavailable")
                 return
             _breaker_admitted = True
 
@@ -2302,7 +2311,8 @@ async def chat_stream(
                             _breaker_verdict = True
                         err_body = await upstream.aread()
                         msg = err_body.decode("utf-8", errors="replace")[:500]
-                        yield f"event: error\ndata: {json.dumps({'message': f'LangGraph error {upstream.status_code}: {msg}'})}\n\n"
+                        logger.error("LangGraph error %s: %s", upstream.status_code, msg)
+                        yield _error_event("assistant_unavailable")
                         return
                     LANGGRAPH_CIRCUIT_BREAKER.record_success()
                     _breaker_verdict = True
@@ -2395,6 +2405,9 @@ async def chat_stream(
 
                             if block_event == "error":
                                 _upstream_error = True
+                                logger.error("LangGraph failed during the turn: %s", block_data[:500])
+                                yield _error_event("answer_failed")
+                                continue
                             elif block_event == "metadata" and block_data:
                                 try:
                                     _metadata = json.loads(block_data)
@@ -2419,10 +2432,10 @@ async def chat_stream(
                 LANGGRAPH_CIRCUIT_BREAKER.record_failure()
                 _breaker_verdict = True
             logger.error("LangGraph stream HTTP error: %s", exc)
-            yield f"event: error\ndata: {json.dumps({'message': str(exc)})}\n\n"
+            yield _error_event("answer_failed" if _upstream_started else "assistant_unavailable")
         except Exception as exc:
             logger.error("Unexpected stream error: %s", exc, exc_info=True)
-            yield f"event: error\ndata: {json.dumps({'message': 'Internal server error during streaming'})}\n\n"
+            yield _error_event("answer_failed")
         finally:
             if _breaker_admitted and not _breaker_verdict:
                 LANGGRAPH_CIRCUIT_BREAKER.release()

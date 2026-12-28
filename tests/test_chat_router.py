@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
 from backend.attachments import AttachmentManagerConfig, ChatAttachmentManager, UserWorkspaceFileManager, WorkspaceManagerConfig
+from backend.chat_messages import chat_message
 from backend.db import WorkspaceVersionConflictError
 from backend.rate_limit import limiter
 from backend.routers import chat as chat_module
@@ -692,7 +693,7 @@ async def test_validate_preferred_model_does_not_alias_ids(monkeypatch: pytest.M
 
     validated, warning = await chat_module._validate_preferred_model("openai/liquid/lfm2-24b-a2b")
     assert validated is None
-    assert "not found" in warning
+    assert warning == chat_message("model_not_found", "en", model="openai/liquid/lfm2-24b-a2b")
 
 
 @pytest.mark.asyncio
@@ -1325,7 +1326,7 @@ def test_empty_create_body_warns_and_keeps_answer(client) -> None:
 
     body = response.json()
     assert body["metadata"]["workspace_document_writeback"] is None
-    assert body["metadata"]["workspace_warning"] == chat_module._CREATE_FAILED_WARNING
+    assert body["metadata"]["workspace_warning"] == chat_message("create_failed", "en")
     assert _created_docs(test_client) == []
 
 
@@ -1530,7 +1531,7 @@ def test_failed_update_warns(client) -> None:
 
     body = response.json()["metadata"]
     assert body["workspace_document_writeback"] is None
-    assert body["workspace_warning"] == chat_module._WRITEBACK_FAILED_WARNING
+    assert body["workspace_warning"] == chat_message("save_failed", "en")
 
 
 @pytest.mark.parametrize(

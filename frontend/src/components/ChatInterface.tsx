@@ -19,10 +19,12 @@ import { useScrollToBottom } from "@/hooks/useScrollToBottom";
 import { useI18n } from "@/hooks/useI18n";
 import { useProviderHealth } from "@/context/ProviderHealthContext";
 import { setMessageFeedback } from "@/lib/api";
+import { MAX_CHAT_ATTACHMENTS, MAX_MESSAGE_CHARS, messageLength } from "@/lib/chatLimits";
+import { describeError } from "@/lib/requestErrors";
 import { splitWritebackStream, resolveCompactWriteback } from "@/lib/writeback";
 
 export function ChatInterface() {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const { status: providerStatus } = useProviderHealth();
   const [input, setInput] = useState("");
   const [activeWorkspaceDocId, setActiveWorkspaceDocId] = useState<string | null>(null);
@@ -61,7 +63,10 @@ export function ChatInterface() {
     sendMessage,
     enqueueMessage,
     clearQueue,
+    unsentMessage,
+    takeUnsentMessage,
     ensureConversation,
+    discardConversation,
     cancelStream,
   } = useChatSession();
 
@@ -248,7 +253,7 @@ export function ChatInterface() {
 
   useEffect(() => {
     if (streamError) {
-      toast.error(t("chat.messageFailed"), { description: streamError });
+      toast.error(t("chat.messageFailed"), { description: describeError(streamError, t) });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [streamError]);
@@ -326,8 +331,34 @@ export function ChatInterface() {
     return true;
   }, []);
 
+  // A message that wasn't sent comes back into the box, before anything typed since.
+  useEffect(() => {
+    if (!unsentMessage || unsentMessage.convId !== activeId) return;
+    const text = takeUnsentMessage();
+    if (!text) return;
+    setInput((prev) => (prev.trim() ? `${text}\n\n${prev}` : text));
+    setTimeout(() => composerApiRef.current?.resize(), 0);
+  }, [unsentMessage, activeId, takeUnsentMessage]);
+
+  /** The server refuses what is over a limit; say so while the text can still be changed. */
+  function fitsLimits(text: string): boolean {
+    const length = messageLength(text);
+    if (length > MAX_MESSAGE_CHARS) {
+      toast.error(
+        t("chat.messageTooLong", { count: formatNumber(length), max: formatNumber(MAX_MESSAGE_CHARS) }),
+      );
+      return false;
+    }
+    if (attachments.length > MAX_CHAT_ATTACHMENTS) {
+      toast.error(t("chat.tooManyAttachments", { max: MAX_CHAT_ATTACHMENTS }));
+      return false;
+    }
+    return true;
+  }
+
   async function handleSend() {
     if (!input.trim()) return;
+    if (!fitsLimits(input)) return;
     // The file must be stored first, or the question would go out without it.
     if (uploadingAttachment) return;
     // Block new sends while the chat provider is unreachable (covers Enter-to-send;
@@ -360,15 +391,16 @@ export function ChatInterface() {
     }
   }, [messages, sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy, followOwnSend]);
 
-  const handleEditAndResend = useCallback(
-    async (index: number, newContent: string) => {
-      if (streamBusy) return;
-      if (!(await flushActiveDocBeforeSend())) return;
+  /** False = not sent, so the edit field stays open with the text. */
+  function handleEditAndResend(index: number, newContent: string): boolean {
+    if (streamBusy || !fitsLimits(newContent)) return false;
+    void flushActiveDocBeforeSend().then((saved) => {
+      if (!saved) return;
       followOwnSend();
       sendMessage(newContent, { ...buildSendOptions(), replaceFromIndex: index });
-    },
-    [sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy, followOwnSend],
-  );
+    });
+    return true;
+  }
 
   const handleFeedback = useCallback(
     async (index: number, value: "up" | "down") => {
@@ -433,11 +465,12 @@ export function ChatInterface() {
       void _handleAttachmentUpload(event, {
         loading,
         ensureConversation,
+        discardConversation,
         onUploaded: () => setWorkspaceSidebarOpen(true),
         refresh: () => { refreshDocs(); refreshConversations(); },
       });
     },
-    [_handleAttachmentUpload, loading, ensureConversation, setWorkspaceSidebarOpen, refreshDocs, refreshConversations],
+    [_handleAttachmentUpload, loading, ensureConversation, discardConversation, setWorkspaceSidebarOpen, refreshDocs, refreshConversations],
   );
 
   const handleAttachmentPillClick = useCallback((attachment: { id: string; original_name: string }) => {
@@ -589,6 +622,7 @@ export function ChatInterface() {
           documentsLoading={documentsLoading}
           documentsError={documentsError}
           onEnsureConversation={() => ensureConversation()}
+          onDiscardConversation={(id) => void discardConversation(id)}
           answerMetrics={panelMetrics}
           nodeTrace={panelNodeTrace}
           isStreaming={panelIsStreaming}

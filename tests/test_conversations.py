@@ -212,6 +212,9 @@ class FakeConversationStore:
         self._attachments.append(attachment)
         return attachment
 
+    def attached_document_ids(self, conversation_id: str) -> set[str]:
+        return {a["id"] for a in self.list_attachments(conversation_id)}
+
     def list_attachments(
         self,
         conversation_id: str,
@@ -854,5 +857,37 @@ def test_read_upload_capped_rejects_oversized_upload():
         asyncio.run(read_upload_capped(big, 1024 * 1024))
     except HTTPException as exc:
         assert exc.status_code == 413
+        assert exc.detail["code"] == "file_too_large"
+        assert exc.detail["max_bytes"] == 1024 * 1024
     else:  # pragma: no cover
         raise AssertionError("expected 413")
+
+
+def test_upload_stops_at_the_number_of_files_a_message_accepts(client, fake_store):
+    """A file too many would make every further message of the chat fail."""
+    from backend.attachments import MAX_CHAT_ATTACHMENTS
+    from backend.routers.chat import ChatRequest
+
+    fake_store.create_conversation("c1", "u1", "Chat")
+
+    def upload(name: str):
+        return client.post("/api/conversations/c1/attachments", files={"file": (name, b"text", "text/plain")})
+
+    for i in range(MAX_CHAT_ATTACHMENTS):
+        assert upload(f"n{i}.txt").status_code == 201
+    refused = upload("one-more.txt")
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "too_many_files"
+    ids = list(fake_store.attached_document_ids("c1"))
+    assert len(ChatRequest(message="hi", attachment_ids=ids).attachment_ids) == MAX_CHAT_ATTACHMENTS
+
+
+def test_refused_upload_names_the_allowed_types(client, fake_store):
+    fake_store.create_conversation("c1", "u1", "Chat")
+    resp = client.post(
+        "/api/conversations/c1/attachments", files={"file": ("a.zip", b"PK", "application/zip")}
+    )
+    assert resp.status_code == 400
+    assert resp.json()["detail"]["code"] == "file_type_not_allowed"
+    assert ".md" in resp.json()["detail"]["allowed"]

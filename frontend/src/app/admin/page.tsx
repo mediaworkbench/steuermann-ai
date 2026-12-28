@@ -30,7 +30,7 @@ export default function AdminPage() {
       {error && (
         <div role="alert" className="rounded-lg border border-destructive/35 bg-destructive/10 px-4 py-3 text-destructive">
           <p className="mb-1 font-semibold">{t("common.error")}</p>
-          <p>{error}</p>
+          <p>{t(error === "load" ? "settingsPanel.failedToLoadSettings" : "settingsPanel.failedToSaveSettings")}</p>
         </div>
       )}
 
