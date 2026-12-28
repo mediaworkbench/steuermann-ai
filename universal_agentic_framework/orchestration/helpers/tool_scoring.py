@@ -60,6 +60,9 @@ _INTENT_OVERRIDE_FLOOR: Dict[str, str] = {
     "web_search_mcp": "mentions_web_search",
     "map_tool": "mentions_map",
     "weather_tool": "mentions_weather",
+    # Set by node_prefilter_tools: mentions_csv_analysis AND a data file in this turn. Without
+    # the tool the model estimates totals and averages from the file's text and gets them wrong.
+    "csv_analyze_tool": "csv_analysis_requested",
 }
 
 

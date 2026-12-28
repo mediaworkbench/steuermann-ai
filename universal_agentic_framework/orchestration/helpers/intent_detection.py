@@ -200,7 +200,13 @@ def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
     # CSV / spreadsheet analysis: user wants to compute over tabular data
     mentions_csv_analysis = bool(
         re.search(
-            r"\b(sum|total|average|mean|count|min|max|group\s*by|filter|value.?count|head|tail|unique)\b",
+            r"\b(sums?|totals?|averages?|mean|count|min|max|minimum|maximum|group\s*by|filter|value.?count|head|tail|unique"
+            r"|highest|lowest|largest|smallest|biggest|greatest|how\s+many)\b",
+            user_msg_lower,
+        )
+        # German superlatives and totals, any inflection
+        or re.search(
+            r"\b(höchst|niedrigst|größt|grösst|kleinst|maximal|minimal|gesamt|insgesamt|wie\s+viele\b)",
             user_msg_lower,
         )
         or any(k in user_msg_lower for k in [

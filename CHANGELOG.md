@@ -7,6 +7,7 @@
 - fix: knowledge-base query rewriting now works with reasoning models; it used to spend its whole token budget on thinking and silently search with the original question.
 - fix: file tools (spreadsheet, image, OCR, …) now receive the paths of the user's files in every tool-calling mode; in native and ReAct mode they could not open them.
 - fix: in ReAct mode the model now sees each tool's arguments; it used to guess their names, and a wrong guess was silently ignored.
+- fix: questions that need a calculation over a spreadsheet or JSON file ("what is the average …", "highest …", "höchster …") now always get the spreadsheet tool; the model used to estimate some of them and gave wrong numbers.
 - fix: the vision tools can load images from sites that reject default HTTP clients, such as Wikimedia.
 - chore: removed the unused cache scheduler and its never-filled `cache_size_bytes` metric.
 - docs: the README now describes Steuermann as a runtime for agentic applications instead of multi-agent ones.

@@ -1235,3 +1235,60 @@ def test_prompt_based_modes_list_tool_arguments(mock_config, mock_model_factory,
     })
 
     assert '"aggregation"' in prompts[0]
+
+
+def _prefilter_with_scores(mock_config, mock_embedding_provider, mock_score_similarity, scores, question, docs):
+    set_mock_config(mock_config, similarity_threshold=0.55, top_k=5)
+    fake_provider = Mock()
+    fake_provider.encode.return_value = np.array([0.1, 0.2, 0.3])
+    mock_embedding_provider.return_value = (fake_provider, "fake-embedding")
+    mock_score_similarity.side_effect = lambda **kw: scores[kw["tool_name"]]
+    result = node_prefilter_tools({
+        "messages": [{"role": "user", "content": question}],
+        "loaded_tools": [FakeTool(name, f"description for {name}") for name in scores],
+        "workspace_documents": docs,
+        "language": "en",
+    })
+    return [c["name"] for c in result.get("candidate_tools", [])]
+
+
+_SALES_CSV = [{"filename": "sales.csv", "mime_type": "text/csv", "stored_path": "/ws/u1/sales.csv"}]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is the average of amount in sales.csv?",  # near-tie with calculator_tool
+        "What is the highest amount in sales.csv?",
+        "How many orders are in sales.csv?",
+        "Was ist der höchste Betrag in sales.csv?",
+        "Welche Region hat den niedrigsten Betrag?",
+        "Wie hoch ist der Gesamtumsatz?",
+    ],
+)
+@patch("universal_agentic_framework.orchestration.graph_builder.score_tool_similarity")
+@patch("universal_agentic_framework.orchestration.graph_builder.get_routing_embedding_provider")
+@patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
+def test_prefilter_offers_csv_tool_for_calculations_over_a_data_file(
+    mock_config, mock_embedding_provider, mock_score_similarity, question
+):
+    """Without the tool the model estimates from the document text and answers wrong."""
+    # calculator 0.585 + boost vs csv 0.639 + boost: 0.054 apart, below min_spread.
+    scores = {"calculator_tool": 0.585, "csv_analyze_tool": 0.639, "weather_tool": 0.5, "map_tool": 0.5}
+
+    assert "csv_analyze_tool" in _prefilter_with_scores(
+        mock_config, mock_embedding_provider, mock_score_similarity, scores, question, _SALES_CSV
+    )
+
+
+@patch("universal_agentic_framework.orchestration.graph_builder.score_tool_similarity")
+@patch("universal_agentic_framework.orchestration.graph_builder.get_routing_embedding_provider")
+@patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
+def test_prefilter_does_not_protect_csv_tool_without_a_data_file(
+    mock_config, mock_embedding_provider, mock_score_similarity
+):
+    scores = {"calculator_tool": 0.56, "csv_analyze_tool": 0.639, "weather_tool": 0.5, "map_tool": 0.5}
+
+    assert _prefilter_with_scores(
+        mock_config, mock_embedding_provider, mock_score_similarity, scores, "What is the highest mountain?", []
+    ) == []

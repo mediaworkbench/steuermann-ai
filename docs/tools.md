@@ -155,7 +155,7 @@ Computes exact aggregates over workspace CSV/spreadsheet files and **JSON lists 
 
 **File access:** The tool receives the file's absolute `stored_path` via the tool-calling node's system prompt (native, structured and react mode). It validates the path is inside the workspace root (`CHAT_WORKSPACE_ROOT`) before reading — paths outside are rejected.
 
-**Intent boost triggers (gated on a CSV or JSON workspace doc being present):** "sum", "total", "average", "mean", "count", "group by", "filter", "how many rows", "how many entries", "value counts", "head", "tail", "unique", "Summe", "Durchschnitt", "Mittelwert", "wie viele Zeilen", "Spalte auswerten", "CSV auswerten", "Tabelle auswerten", "gruppieren", "filtern".
+**Intent boost triggers (gated on a CSV or JSON workspace doc being present):** "sum", "total", "average", "mean", "count", "group by", "filter", "how many rows", "how many entries", "value counts", "head", "tail", "unique", "Summe", "Durchschnitt", "Mittelwert", "wie viele Zeilen", "Spalte auswerten", "CSV auswerten", "Tabelle auswerten", "gruppieren", "filtern", "highest", "lowest", "largest", "smallest", "how many", "höchste", "niedrigste", "größte", "kleinste", "gesamt", "wie viele". When one matches and a data file is present, the tool also passes both routing gates (like web search, map and weather), so a near-tie with `calculator_tool` can't drop it.
 
 **Returns:** Compact human-readable text (not JSON). Errors start with `"Error: …"`.
 

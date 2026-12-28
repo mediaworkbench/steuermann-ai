@@ -586,6 +586,9 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
             csv_workspace_doc_present = any(
                 is_data_file_doc(d) for d in (state.get("workspace_documents") or [])
             )
+            intents["csv_analysis_requested"] = bool(
+                intents.get("mentions_csv_analysis") and csv_workspace_doc_present
+            )
 
             if intents["asks_about_tools"]:
                 logger.info("Meta-question detected: skipping tool pre-filter")
@@ -646,7 +649,7 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
             # Apply top-K
             scored_tools = apply_top_k_scored_tools(scored_tools, top_k)
 
-            # Override-protected tools: those whose explicit intent fired (weather/map/web).
+            # Override-protected tools: those whose explicit intent fired (weather/map/web/csv).
             # The intent-override floor only lifts *low* scores; it does not stop a
             # high-scoring tool from being swept away when another boosted tool (e.g.
             # datetime on "how warm is it *today*") lands in a near-tie. Protecting them
