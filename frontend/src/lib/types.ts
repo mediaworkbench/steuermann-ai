@@ -163,43 +163,18 @@ export interface ChatResponse {
     }>;
     memories_used?: MemoryReference[];
     workspace_document_writeback?: {
-      status: "saved" | "conflict";
+      /** saved = existing document updated; created = new document written by the agent. */
+      status: "saved" | "created" | "conflict";
       document_id: string;
       filename: string;
       version?: number;
       size_bytes?: number;
+      mime_type?: string;
       /** SUMMARY section of the writeback response (compact view). */
       summary?: string | null;
       /** Exact assistant-message text the backend persisted (commit-consistency). */
       persisted_content?: string | null;
     } | null;
-    workspace_action?: {
-      operation: "copy_to_workspace" | "read_workspace_file" | "write_workspace_file" | "write_revised_copy";
-      workspace?: {
-        conversation_id: string;
-        user_id: string;
-        root_path: string;
-        status: "active" | "expired" | "deleted";
-        created_at?: string | null;
-        updated_at?: string | null;
-        last_activity_at?: string | null;
-        expires_at?: string | null;
-        files?: Array<{
-          name: string;
-          relative_path: string;
-          size_bytes: number;
-          modified_at?: string | null;
-        }>;
-      };
-      file?: {
-        name: string;
-        relative_path: string;
-        size_bytes: number;
-        modified_at?: string | null;
-      };
-      path?: string;
-      revised_path?: string | null;
-    };
     model_warning?: string;
     rag_attempted?: boolean;
     rag_doc_count?: number;
@@ -216,14 +191,6 @@ export interface ContextBreakdown {
   history?: number;
   user?: number;
   attachments?: number;
-}
-
-export interface WorkspaceActionRequest {
-  operation: "copy_to_workspace" | "read_workspace_file" | "write_workspace_file" | "write_revised_copy";
-  attachment_id?: string;
-  path?: string;
-  target_name?: string;
-  content?: string;
 }
 
 export interface ConversationAttachment {

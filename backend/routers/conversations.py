@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from pydantic import BaseModel, Field
 
 from backend.uploads import read_upload_capped
-from backend.attachments import AttachmentValidationError, WorkspaceValidationError
+from backend.attachments import AttachmentValidationError
 from backend.auth import CurrentUser, resolve_current_user
 from backend.single_user import require_api_access
 
@@ -126,37 +126,8 @@ class AttachmentListResponse(BaseModel):
     attachments: List[AttachmentResponse]
 
 
-class WorkspaceFileResponse(BaseModel):
-    name: str
-    relative_path: str
-    size_bytes: int
-    modified_at: Optional[str] = None
-
-
 class AttachFromWorkspaceRequest(BaseModel):
     document_id: str
-
-
-class WorkspaceResponse(BaseModel):
-    conversation_id: str
-    user_id: str
-    root_path: str
-    status: str
-    created_at: Optional[str] = None
-    updated_at: Optional[str] = None
-    last_activity_at: Optional[str] = None
-    expires_at: Optional[str] = None
-    files: List[WorkspaceFileResponse] = []
-
-
-class WorkspaceMaterializeRequest(BaseModel):
-    attachment_id: str
-    target_name: Optional[str] = None
-
-
-class WorkspaceMaterializeResponse(BaseModel):
-    workspace: WorkspaceResponse
-    file: WorkspaceFileResponse
 
 
 # ── Helper ────────────────────────────────────────────────────────────
@@ -172,18 +143,6 @@ def _get_attachment_store(request: Request):
 
 def _get_attachment_manager(request: Request):
     return request.app.state.chat_attachment_manager
-
-
-def _get_workspace_store(request: Request):
-    return request.app.state.conversation_workspace_store
-
-
-def _get_workspace_manager(request: Request):
-    return request.app.state.chat_workspace_manager
-
-
-def _workspace_enabled() -> bool:
-    return os.getenv("CHAT_WORKSPACE_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────
@@ -300,13 +259,6 @@ def delete_conversation(
     deleted = store.delete_conversation(conversation_id, current_user.user_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    # The DB cascade drops the rows; the conversation's workspace copies live on disk.
-    workspace_manager = getattr(request.app.state, "chat_workspace_manager", None)
-    if workspace_manager is not None:
-        try:
-            workspace_manager.remove_conversation_dir(conversation_id)
-        except Exception as exc:  # noqa: BLE001 — the conversation itself is gone
-            logger.warning("Failed to remove workspace dir for %s: %s", conversation_id, exc)
     return Response(status_code=204)
 
 
@@ -490,97 +442,6 @@ def attach_from_workspace(
     except Exception as exc:
         logger.error(f"Failed to attach workspace document: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
-@router.post(
-    "/{conversation_id}/workspace/materialize",
-    response_model=WorkspaceMaterializeResponse,
-)
-def materialize_workspace_file(
-    conversation_id: str,
-    body: WorkspaceMaterializeRequest,
-    request: Request,
-    current_user: CurrentUser = Depends(resolve_current_user),
-):
-    """Copy a linked document into the conversation workspace for safe editing."""
-    if not _workspace_enabled():
-        raise HTTPException(status_code=403, detail="Chat workspace editing is disabled")
-
-    store = _get_store(request)
-    attachment_store = _get_attachment_store(request)
-    workspace_store = _get_workspace_store(request)
-    workspace_manager = _get_workspace_manager(request)
-
-    conv = store.get_conversation(conversation_id, current_user.user_id)
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-
-    attachment = attachment_store.get_attachment(body.attachment_id, conversation_id=conversation_id)
-    if not attachment:
-        raise HTTPException(status_code=404, detail="Attachment not found")
-
-    try:
-        copied = workspace_manager.materialize_attachment_copy(
-            conversation_id=conversation_id,
-            stored_attachment_path=attachment["stored_path"],
-            target_name=body.target_name or attachment["original_name"],
-        )
-
-        workspace = workspace_store.upsert_workspace(
-            conversation_id=conversation_id,
-            user_id=conv["user_id"],
-            root_path=str(copied["workspace_root"]),
-            expires_at=copied["expires_at"],
-        )
-
-        files = workspace_manager.list_workspace_files(conversation_id)
-        workspace["files"] = files
-
-        return {
-            "workspace": workspace,
-            "file": {
-                "name": copied["name"],
-                "relative_path": copied["relative_path"],
-                "size_bytes": copied["size_bytes"],
-                "modified_at": copied["created_at"].isoformat() if hasattr(copied["created_at"], "isoformat") else None,
-            },
-        }
-    except WorkspaceValidationError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.error(f"Failed to materialize workspace file: {exc}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
-@router.get("/{conversation_id}/workspace", response_model=WorkspaceResponse)
-def get_workspace(
-    conversation_id: str,
-    request: Request,
-    current_user: CurrentUser = Depends(resolve_current_user),
-):
-    """Get workspace metadata and files for a conversation."""
-    if not _workspace_enabled():
-        raise HTTPException(status_code=403, detail="Chat workspace editing is disabled")
-
-    store = _get_store(request)
-    workspace_store = _get_workspace_store(request)
-    workspace_manager = _get_workspace_manager(request)
-
-    conv = store.get_conversation(conversation_id, current_user.user_id)
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-
-    workspace = workspace_store.get_workspace(conversation_id)
-    if not workspace:
-        workspace_root = str(workspace_manager.get_workspace_dir(conversation_id))
-        workspace = workspace_store.upsert_workspace(
-            conversation_id=conversation_id,
-            user_id=conv["user_id"],
-            root_path=workspace_root,
-        )
-
-    workspace["files"] = workspace_manager.list_workspace_files(conversation_id)
-    return workspace
 
 
 # ── Messages ──────────────────────────────────────────────────────────

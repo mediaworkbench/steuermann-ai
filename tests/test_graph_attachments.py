@@ -465,6 +465,60 @@ def test_respond_writeback_doc_injected_once_in_full(monkeypatch) -> None:
     assert model.messages[-1].content == "Add today's entry and save it"
 
 
+def test_respond_create_mode_prompt_has_no_revise_turn(monkeypatch) -> None:
+    model = _CapturingModel()
+    _patch_respond(monkeypatch, model)
+    content = _export(20)
+    state = _ws_state(content, window=16384, question="Write your last answer into a markdown file")
+    state["workspace_writeback_requested"] = True
+    state["workspace_writeback_document"] = {
+        "mode": "create",
+        "id": None,
+        "filename": None,
+        "extension": ".md",
+        "mime_type": "text/markdown",
+    }
+
+    graph_builder.node_generate_response(state)
+
+    system = str(model.messages[0].content)
+    assert "=== WORKSPACE CREATE MODE ===" in system
+    assert "FILENAME:" in system and "SUMMARY:" in system and "DOCUMENT:" in system
+    assert "WORKSPACE WRITEBACK MODE" not in system
+    joined = "\n".join(str(m.content) for m in model.messages)
+    assert "[Document to revise" not in joined
+    # The open document still reaches the model as ordinary context.
+    assert '"date":"day-0019"' in joined
+
+
+def test_workspace_writeback_instructions_create_variants() -> None:
+    build = graph_builder._workspace_writeback_instructions
+    named = build({"mode": "create", "filename": "report.csv", "extension": ".csv"})
+    assert "named 'report.csv'" in named
+    assert "FILENAME:" not in named
+    assert "Output raw CSV only" in named
+    unnamed = build({"mode": "create", "filename": None, "extension": ".json"})
+    assert "FILENAME:" in unnamed and "ending in .json" in unnamed
+    update = build({"mode": "update", "filename": "a.md", "mime_type": "text/markdown"})
+    assert "update and save the workspace document 'a.md'" in update
+
+
+def test_respond_records_finish_reason(monkeypatch) -> None:
+    class _TruncatedModel:
+        def invoke(self, messages):
+            class _Out:
+                content = "cut off mid-sent"
+                response_metadata = {"finish_reason": "length"}
+
+            return _Out()
+
+    _patch_respond(monkeypatch, _TruncatedModel())
+
+    result = graph_builder.node_generate_response(_ws_state("{}", window=16384))
+
+    assert result["last_finish_reason"] == "length"
+
+
 def test_context_document_budget_ratio_cap_headroom_and_floor() -> None:
     def cfg(**tokens):
         return SimpleNamespace(

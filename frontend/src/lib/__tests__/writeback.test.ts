@@ -1,4 +1,9 @@
-import { looksLikeWriteback, splitWritebackStream } from "@/lib/writeback";
+import {
+  looksLikeWriteback,
+  resolveCompactWriteback,
+  splitWritebackStream,
+  streamedFilename,
+} from "@/lib/writeback";
 
 describe("looksLikeWriteback", () => {
   it("returns true for SUMMARY: prefix", () => {
@@ -11,6 +16,10 @@ describe("looksLikeWriteback", () => {
 
   it("returns false for plain text", () => {
     expect(looksLikeWriteback("Hello world")).toBe(false);
+  });
+
+  it("returns true for a create-mode FILENAME: prefix", () => {
+    expect(looksLikeWriteback("FILENAME: notes.md\nSUMMARY:\nX.")).toBe(true);
   });
 
   it("returns false for empty string", () => {
@@ -74,5 +83,75 @@ describe("splitWritebackStream", () => {
   it("trims whitespace from the extracted summary", () => {
     const result = splitWritebackStream("SUMMARY:\n  Trimmed summary.  \n\nDOCUMENT:\nContent");
     expect(result.summary).toBe("Trimmed summary.");
+  });
+});
+
+describe("splitWritebackStream with a FILENAME: header", () => {
+  it("skips the FILENAME line and returns the summary", () => {
+    const result = splitWritebackStream("FILENAME: notes.md\nSUMMARY:\nYour notes.\n\nDOCUMENT:\n# N");
+    expect(result.summary).toBe("Your notes.");
+    expect(result.inDocument).toBe(true);
+  });
+});
+
+describe("streamedFilename", () => {
+  it("returns the name once the FILENAME line is complete", () => {
+    expect(streamedFilename("FILENAME: notes.md\nSUMMARY:")).toBe("notes.md");
+    expect(streamedFilename("FILENAME: `notes.md`\n")).toBe("notes.md");
+  });
+
+  it("returns null while the line is still streaming or absent", () => {
+    expect(streamedFilename("FILENAME: not")).toBeNull();
+    expect(streamedFilename("SUMMARY:\nX")).toBeNull();
+    expect(streamedFilename("")).toBeNull();
+  });
+});
+
+describe("resolveCompactWriteback", () => {
+  const base = { isStreaming: true, streamingContent: "", activeDocFilename: null };
+
+  it("uses the pending event for an update", () => {
+    expect(
+      resolveCompactWriteback({ ...base, pending: { mode: "update", filename: "a.md" } }),
+    ).toEqual({ mode: "update", filename: "a.md" });
+  });
+
+  it("names a new document from the streamed FILENAME line", () => {
+    expect(
+      resolveCompactWriteback({
+        ...base,
+        pending: { mode: "create", filename: null },
+        streamingContent: "FILENAME: notes.md\nSUMMARY:\n",
+        activeDocFilename: "other.md",
+      }),
+    ).toEqual({ mode: "create", filename: "notes.md" });
+  });
+
+  it("never labels a create with the open document's name", () => {
+    expect(
+      resolveCompactWriteback({
+        ...base,
+        pending: { mode: "create", filename: null },
+        streamingContent: "SUMMARY:\n",
+        activeDocFilename: "other.md",
+      }),
+    ).toEqual({ mode: "create", filename: null });
+  });
+
+  it("falls back to the open document when no pending event arrived", () => {
+    expect(
+      resolveCompactWriteback({
+        ...base,
+        pending: null,
+        streamingContent: "SUMMARY:\nX",
+        activeDocFilename: "open.md",
+      }),
+    ).toEqual({ mode: "update", filename: "open.md" });
+  });
+
+  it("returns null for an ordinary answer", () => {
+    expect(
+      resolveCompactWriteback({ ...base, pending: null, streamingContent: "Hello", activeDocFilename: "open.md" }),
+    ).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import { useI18n } from "@/hooks/useI18n";
 import type { Message, NodeTraceEntry } from "@/lib/types";
 import type { WorkspaceTabId } from "@/components/workspace/types";
 import type { QueuedMessage } from "@/context/ChatSessionContext";
+import type { CompactWriteback } from "@/lib/writeback";
 
 interface MessageListProps {
   messages: Message[];
@@ -21,7 +22,7 @@ interface MessageListProps {
   nodeStatus: string | null;
   toolCallStatus: { name: string; status: "start" | "end"; label: string } | null;
   nodeTrace: NodeTraceEntry[];
-  compactWritebackDoc: string | null;
+  compactWriteback: CompactWriteback | null;
   writebackSummary: string;
   queuedMessage: QueuedMessage | null;
   /** Any stream running (also one backgrounded in another chat) — "Send now" waits for it. */
@@ -54,7 +55,7 @@ export function MessageList({
   isThinking,
   nodeStatus,
   toolCallStatus,
-  compactWritebackDoc,
+  compactWriteback,
   writebackSummary,
   queuedMessage,
   streamBusy = false,
@@ -133,7 +134,7 @@ export function MessageList({
         isThinking={isThinking}
         nodeStatus={nodeStatus}
         toolCallStatus={toolCallStatus}
-        compactWritebackDoc={compactWritebackDoc}
+        compactWriteback={compactWriteback}
         writebackSummary={writebackSummary}
       />
 

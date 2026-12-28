@@ -335,6 +335,10 @@ export type Messages = {
     feedbackRemoved: string;
     workspaceDocumentSaved: string;
     updatingDocument: string;
+    workspaceDocumentCreated: string;
+    creatingDocument: string;
+    newDocument: string;
+    openDocument: string;
     messageFailed: string;
     failedToSendMessage: string;
     couldNotCreateConversationForAttachment: string;
@@ -1085,6 +1089,10 @@ export const messages: Record<Locale, Messages> = {
       feedbackRemoved: "Feedback removed",
       workspaceDocumentSaved: "Workspace document saved",
       updatingDocument: "Updating {name}…",
+      workspaceDocumentCreated: "Workspace document created",
+      creatingDocument: "Creating {name}…",
+      newDocument: "new document",
+      openDocument: "Open",
       messageFailed: "Message failed",
       failedToSendMessage: "Failed to send message",
       couldNotCreateConversationForAttachment: "Could not create conversation for attachment",
@@ -1833,6 +1841,10 @@ export const messages: Record<Locale, Messages> = {
       feedbackRemoved: "Feedback entfernt",
       workspaceDocumentSaved: "Workspace-Dokument gespeichert",
       updatingDocument: "Aktualisiere {name}…",
+      workspaceDocumentCreated: "Workspace-Dokument erstellt",
+      creatingDocument: "Erstelle {name}…",
+      newDocument: "neues Dokument",
+      openDocument: "Öffnen",
       messageFailed: "Nachricht fehlgeschlagen",
       failedToSendMessage: "Senden der Nachricht fehlgeschlagen",
       couldNotCreateConversationForAttachment: "Unterhaltung für Anhang konnte nicht erstellt werden",

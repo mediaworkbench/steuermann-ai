@@ -163,44 +163,6 @@ ATTACHMENT_REFUSAL_RETRIES_SUCCESS_TOTAL = Counter(
     ["profile_name"],
 )
 
-# ── Workspace operation metrics ────────────────────────────────────────
-
-WORKSPACE_CREATED_TOTAL = Counter(
-    "langgraph_workspace_created_total",
-    "Total conversation workspace creations",
-    ["profile_name"],
-)
-
-WORKSPACE_WRITE_ALLOWED_TOTAL = Counter(
-    "langgraph_workspace_write_allowed_total",
-    "Total allowed workspace write operations",
-    ["profile_name"],
-)
-
-WORKSPACE_WRITE_DENIED_TOTAL = Counter(
-    "langgraph_workspace_write_denied_total",
-    "Total denied workspace write operations",
-    ["profile_name"],
-)
-
-WORKSPACE_INTENT_DENIED_TOTAL = Counter(
-    "langgraph_workspace_intent_denied_total",
-    "Total workspace intent denials grouped by operation and reason",
-    ["profile_name", "operation", "reason"],
-)
-
-WORKSPACE_REVISED_COPY_CREATED_TOTAL = Counter(
-    "langgraph_workspace_revised_copy_created_total",
-    "Total revised workspace copies created",
-    ["profile_name"],
-)
-
-WORKSPACE_CLEANUP_DELETED_TOTAL = Counter(
-    "langgraph_workspace_cleanup_deleted_total",
-    "Total workspace files/directories deleted by cleanup",
-    ["profile_name"],
-)
-
 PROFILE_ID_MISMATCH_TOTAL = Counter(
     "langgraph_profile_id_mismatch_total",
     "Total chat responses where reported profile_id mismatched active deployment profile",
@@ -311,36 +273,6 @@ def track_memory_operation(
         operation=operation,
         status=status
     ).inc()
-
-
-def track_workspace_created(profile_name: str) -> None:
-    WORKSPACE_CREATED_TOTAL.labels(profile_name=profile_name).inc()
-
-
-def track_workspace_write_allowed(profile_name: str) -> None:
-    WORKSPACE_WRITE_ALLOWED_TOTAL.labels(profile_name=profile_name).inc()
-
-
-def track_workspace_write_denied(profile_name: str) -> None:
-    WORKSPACE_WRITE_DENIED_TOTAL.labels(profile_name=profile_name).inc()
-
-
-def track_workspace_intent_denied(profile_name: str, operation: str, reason: str) -> None:
-    WORKSPACE_INTENT_DENIED_TOTAL.labels(
-        profile_name=profile_name,
-        operation=operation,
-        reason=reason,
-    ).inc()
-
-
-def track_workspace_revised_copy_created(profile_name: str) -> None:
-    WORKSPACE_REVISED_COPY_CREATED_TOTAL.labels(profile_name=profile_name).inc()
-
-
-def track_workspace_cleanup_deleted(profile_name: str, deleted_count: int) -> None:
-    if deleted_count <= 0:
-        return
-    WORKSPACE_CLEANUP_DELETED_TOTAL.labels(profile_name=profile_name).inc(deleted_count)
 
 
 def track_profile_id_mismatch(

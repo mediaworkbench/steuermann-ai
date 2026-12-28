@@ -674,7 +674,6 @@ FASTAPI_PORT=8001
 
 # Next.js Frontend
 NEXT_PUBLIC_API_BASE=/api/proxy
-NEXT_PUBLIC_CHAT_WORKSPACE_ENABLED=false
 
 # Monitoring
 PROMETHEUS_PORT=9090
@@ -687,10 +686,8 @@ CHAT_ATTACHMENTS_MAX_FILE_BYTES=10485760   # 10 MB
 WORKSPACE_MAX_FILE_BYTES=10485760          # 10 MB
 CHAT_ATTACHMENTS_RETENTION_HOURS=168
 
-# Legacy conversation-scoped workspace actions (opt-in)
-CHAT_WORKSPACE_ENABLED=false
+# Optional root for persistent workspace documents (defaults to CHAT_ATTACHMENTS_ROOT)
 CHAT_WORKSPACE_ROOT=
-CHAT_WORKSPACE_RETENTION_HOURS=24
 
 # Debug
 DEBUG=false
@@ -746,9 +743,9 @@ LLM capability probing defaults to enabled. Use `LLM_CAPABILITY_PROBE_ENABLED=fa
 **Chat/Workspace notes:**
 
 - `CHAT_ATTACHMENTS_MAX_FILE_BYTES` is enforced by upload validators.
-- `CHAT_ATTACHMENTS_ROOT` is the base path for conversation attachment storage and the default base for workspace roots.
+- `CHAT_ATTACHMENTS_ROOT` is the base path for attachment storage and the default root for workspace documents.
+- `CHAT_WORKSPACE_ROOT` (optional) moves the persistent workspace documents (`<root>/user-workspaces/<user_id>/`) to a dedicated path.
 - `WORKSPACES_PATH` controls the host mount path used by Docker for persistent workspace files.
-- `CHAT_WORKSPACE_ENABLED` gates the legacy conversation-scoped workspace action endpoints; persistent `/api/workspace/documents` APIs are available independently.
 
 ### Variable Precedence
 

@@ -163,10 +163,12 @@ def invoke_with_model_fallback(
     preferred_model: Optional[str] = None,
     logger: Optional[Any] = None,
     error_cls: Optional[type] = None,
-) -> Tuple[str, str, str, object, Optional[dict]]:
+) -> Tuple[str, str, str, object, Optional[dict], Optional[str]]:
     """Invoke a chat model and normalize the response.
 
-    Returns (text, provider, model_name, model, usage_metadata).
+    Returns (text, provider, model_name, model, usage_metadata, finish_reason).
+    ``finish_reason`` is the provider's (e.g. ``"length"`` when the output cap cut the
+    answer off), or None when it did not report one.
 
     The model's client retries transient failures itself (``llm.max_retries``). This
     function's responsibility is response normalization and error classification/wrapping.
@@ -178,13 +180,15 @@ def invoke_with_model_fallback(
         )
         _meta = getattr(out, "usage_metadata", None)
         usage_metadata = _meta if isinstance(_meta, dict) and _meta else None
+        _resp_meta = getattr(out, "response_metadata", None)
+        finish_reason = _resp_meta.get("finish_reason") if isinstance(_resp_meta, dict) else None
         raw_text = out.content if hasattr(out, "content") else out
         text = _normalize_response_text(raw_text)
         if not text.strip():
             raise ValueError("LLM returned empty response content")
         if logger is not None:
             logger.info("LLM invoke succeeded", provider=initial_provider, model=initial_model_name)
-        return text, initial_provider, initial_model_name, initial_model, usage_metadata
+        return text, initial_provider, initial_model_name, initial_model, usage_metadata, finish_reason
     except Exception as exc:
         error_type = _classify_error(exc)
         if logger is not None:

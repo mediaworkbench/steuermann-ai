@@ -6,8 +6,9 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncGenerator, Dict, List, Literal, Optional
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -25,16 +26,11 @@ from backend.db import SettingsStore, WorkspaceVersionConflictError
 from backend.rate_limit import limiter
 from backend.auth import ADMIN_ROLE, CurrentUser, resolve_current_user
 from backend.single_user import require_api_access
-from backend.workspace_file_ops import WorkspaceFileOps
+from backend.workspace_files import EXT_TO_MIME, TEXT_EXTENSIONS, WORKSPACE_MAX_FILE_BYTES
 from universal_agentic_framework.config import load_core_config
 from universal_agentic_framework.llm.provider_registry import normalize_model_id
 from universal_agentic_framework.monitoring.metrics import (
-    track_workspace_intent_denied,
     track_profile_id_mismatch,
-    track_workspace_created,
-    track_workspace_revised_copy_created,
-    track_workspace_write_allowed,
-    track_workspace_write_denied,
     track_memory_retrieval_signal,
 )
 from universal_agentic_framework.orchestration.helpers.text_processing import extract_json_object
@@ -127,23 +123,91 @@ _WORKSPACE_MIME_TYPES: frozenset[str] = frozenset({
 })
 
 _INTENT_CLASSIFICATION_PROMPT = (
-    "You classify workspace document intent. A workspace document is already open.\n"
+    "You classify workspace document intent. {context}\n"
     "Rules:\n"
     '- "edit": true when the user asks to improve, rewrite, revise, translate, fix, polish, expand, shorten, or otherwise transform the document content.\n'
     '- "save": true when the result should be written back to the document — this includes ANY request to edit/improve/rewrite/translate the document, because the user expects the improved version to replace or version the original. Exception: pure review or feedback requests ("what do you think?", "review this", "give me suggestions") where no new version is expected.\n'
-    '- "new_version": true only when the user explicitly mentions creating a new version or saving as a new file.\n'
+    '- "new_file": true when the user wants content written into a NEW workspace file — e.g. saving an answer, summary, list or table as a file, or saving the result "as a new file" / "into a markdown file". False when only the open document should be updated, and false when the user just wants content (even a table or code) shown in the chat.\n'
     "Respond with JSON only, no other text.\n\n"
     "Examples:\n"
-    'Message: "improve this document" -> {{"edit": true, "save": true, "new_version": false}}\n'
-    'Message: "rewrite this in a more professional tone" -> {{"edit": true, "save": true, "new_version": false}}\n'
-    'Message: "translate this to German" -> {{"edit": true, "save": true, "new_version": false}}\n'
-    'Message: "fix the grammar and save it" -> {{"edit": true, "save": true, "new_version": false}}\n'
-    'Message: "improve and save as a new version" -> {{"edit": true, "save": true, "new_version": true}}\n'
-    'Message: "what do you think of this document?" -> {{"edit": false, "save": false, "new_version": false}}\n'
-    'Message: "review this and give me feedback" -> {{"edit": false, "save": false, "new_version": false}}\n'
-    'Message: "summarize the key points for me" -> {{"edit": false, "save": false, "new_version": false}}\n\n'
+    'Message: "improve this document" -> {{"edit": true, "save": true, "new_file": false}}\n'
+    'Message: "rewrite this in a more professional tone" -> {{"edit": true, "save": true, "new_file": false}}\n'
+    'Message: "translate this to German" -> {{"edit": true, "save": true, "new_file": false}}\n'
+    'Message: "fix the grammar and save it" -> {{"edit": true, "save": true, "new_file": false}}\n'
+    'Message: "improve and save as a new version" -> {{"edit": true, "save": true, "new_file": false}}\n'
+    'Message: "improve it and save the result as a new file" -> {{"edit": true, "save": true, "new_file": true}}\n'
+    'Message: "save it" -> {{"edit": false, "save": true, "new_file": false}}\n'
+    'Message: "write your last answer into a markdown file" -> {{"edit": false, "save": true, "new_file": true}}\n'
+    'Message: "save this summary as notes.md" -> {{"edit": false, "save": true, "new_file": true}}\n'
+    'Message: "Schreib deine letzte Antwort in eine Markdown-Datei" -> {{"edit": false, "save": true, "new_file": true}}\n'
+    'Message: "Speichere die Tabelle als CSV-Datei" -> {{"edit": false, "save": true, "new_file": true}}\n'
+    'Message: "create a markdown table of the results" -> {{"edit": false, "save": false, "new_file": false}}\n'
+    'Message: "write a short poem about autumn" -> {{"edit": false, "save": false, "new_file": false}}\n'
+    'Message: "what do you think of this document?" -> {{"edit": false, "save": false, "new_file": false}}\n'
+    'Message: "review this and give me feedback" -> {{"edit": false, "save": false, "new_file": false}}\n'
+    'Message: "summarize the key points for me" -> {{"edit": false, "save": false, "new_file": false}}\n\n'
     'User message: "{message}"'
 )
+_INTENT_CONTEXT_DOCUMENT_OPEN = "A workspace document is open."
+_INTENT_CONTEXT_NO_DOCUMENT = (
+    "No workspace document is open, so only \"new_file\" can apply."
+)
+
+# New-file requests ("write your last answer into a markdown file", "save it as notes.md",
+# "Schreib das in eine Datei"). The hint is a cheap pre-gate: without a document in
+# context the intent classifier only runs when the message plausibly asks for a file.
+_NEW_FILE_EXTENSIONS_RE = r"(?:md|markdown|txt|csv|json|ya?ml|html|xml)"
+_NEW_FILE_HINT_RE = re.compile(
+    r"\b(?:write|save|put|export|store|dump|create|make|generate|turn|convert|copy|"
+    r"schreib\w*|speicher\w*|leg(?:e|t)?|erstell\w*|exportier\w*|pack(?:e|t)?|konvertier\w*|kopier\w*)\b"
+    r".*(?:\bfiles?\b|\bdocuments?\b|\bmarkdown\b|\bdatei\w*|\bdokument\w*|"
+    rf"\b[\w\-]+\.{_NEW_FILE_EXTENSIONS_RE}\b)",
+    re.IGNORECASE | re.DOTALL,
+)
+# Regex fallback when the classifier is unavailable — stricter than the hint.
+_NEW_FILE_INTENT_PATTERNS = [
+    # English: "into a (new) markdown file", "as a new document"
+    re.compile(
+        r"\b(?:in|into|to|as)\s+(?:an?\s+)?(?:new\s+)?"
+        r"(?:(?:markdown|md|text|txt|csv|json|yaml|html|xml)[\s-]?)?(?:file|document)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bnew\s+(?:(?:markdown|text|csv|json)[\s-]?)?(?:file|document)\b", re.IGNORECASE),
+    # Explicit target name: "save it as notes.md", "write this to report.csv"
+    re.compile(rf"\b(?:as|to|into|named|called)\s+[`\"']?[\w\-.]*\w\.{_NEW_FILE_EXTENSIONS_RE}\b", re.IGNORECASE),
+    # German: "in eine (neue) (Markdown-)Datei", "als (neue) CSV-Datei", "als notes.md"
+    re.compile(
+        r"\b(?:in\s+(?:eine|einer|ein)|als)\s+(?:neue[nrs]?\s+)?(?:\w+-)?(?:datei|textdatei|dokument)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(rf"\bals\s+[`\"']?[\w\-.]*\w\.{_NEW_FILE_EXTENSIONS_RE}\b", re.IGNORECASE),
+]
+# Requested file format → extension. The format word mentioned last wins
+# ("convert this JSON into a markdown file" → .md).
+_NEW_FILE_FORMAT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(?:markdown|md)\b", re.IGNORECASE), ".md"),
+    (re.compile(r"\bcsv\b", re.IGNORECASE), ".csv"),
+    (re.compile(r"\bjson\b", re.IGNORECASE), ".json"),
+    (re.compile(r"\bya?ml\b", re.IGNORECASE), ".yaml"),
+    (re.compile(r"\bhtml\b", re.IGNORECASE), ".html"),
+    (re.compile(r"\bxml\b", re.IGNORECASE), ".xml"),
+    (re.compile(r"\b(?:txt|text\s*file|plain\s*text|textdatei)\b", re.IGNORECASE), ".txt"),
+]
+# A file *named as the target* — after "as/to/into/named/called/als/unter/nach"; the
+# last one wins. A name mentioned as the source ("summarize report.csv into a markdown
+# file", "what's in notes.md … new file") is deliberately not a target: taking it would
+# overwrite the source document. Bare "in" is excluded for the same reason.
+_NEW_FILE_TARGET_PREFIX = r"\b(?:as|to|into|named|called|als|unter|nach)\s+(?:(?:a\s+)?(?:file|datei)\s+)?"
+_NEW_FILE_QUOTED_NAME_RE = re.compile(
+    rf"{_NEW_FILE_TARGET_PREFIX}[`\"']([^`\"'\n/\\]{{1,120}}\.{_NEW_FILE_EXTENSIONS_RE})[`\"']", re.IGNORECASE
+)
+_NEW_FILE_BARE_NAME_RE = re.compile(
+    rf"{_NEW_FILE_TARGET_PREFIX}([A-Za-z0-9][\w\-.]{{0,100}}\.{_NEW_FILE_EXTENSIONS_RE})\b", re.IGNORECASE
+)
+# Any file name — removed before the format-word scan so a source file's extension
+# ("turn data.json into a file") doesn't pick the new file's format.
+_ANY_FILE_NAME_RE = re.compile(rf"[`\"']?[\w\-. ]*\w\.{_NEW_FILE_EXTENSIONS_RE}\b[`\"']?", re.IGNORECASE)
+_NEW_FILE_DEFAULT_EXTENSION = ".md"
 
 
 def _resolve_chat_endpoint() -> str:
@@ -171,7 +235,6 @@ class ChatRequest(BaseModel):
     # Tools the user quick-disabled for *this* chat in the composer. Applied to this
     # inference only (never persisted to the user's saved settings).
     disabled_tools: List[str] = Field(default_factory=list, max_length=100)
-    workspace_action: Optional["WorkspaceActionRequest"] = None
     # Regenerate / Edit-and-resend: the persisted user message this turn replaces. It
     # and every later message are deleted, and the model's history is rewound to match.
     replace_from_message_id: Optional[int] = Field(default=None, ge=1)
@@ -201,14 +264,6 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
     metadata: Dict[str, Any]
-
-
-class WorkspaceActionRequest(BaseModel):
-    operation: Literal["copy_to_workspace", "read_workspace_file", "write_workspace_file", "write_revised_copy"]
-    attachment_id: Optional[str] = None
-    path: Optional[str] = None
-    target_name: Optional[str] = None
-    content: Optional[str] = None
 
 
 def _resolve_request_attachments(
@@ -439,22 +494,6 @@ def _infer_workspace_document_ids_from_message(
     return inferred_ids
 
 
-def _workspace_enabled() -> bool:
-    return os.getenv("CHAT_WORKSPACE_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
-
-
-def _workspace_retention_hours() -> int:
-    raw = os.getenv("CHAT_WORKSPACE_RETENTION_HOURS", "24")
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return 24
-
-
-def _workspace_expiration() -> datetime:
-    return datetime.now(timezone.utc) + timedelta(hours=_workspace_retention_hours())
-
-
 def _serialize_loaded_memories(loaded_memory: Any) -> list[dict[str, Any]]:
     """Convert graph loaded_memory entries into frontend-safe metadata."""
     if not isinstance(loaded_memory, list):
@@ -482,14 +521,6 @@ def _serialize_loaded_memories(loaded_memory: Any) -> list[dict[str, Any]]:
     return out
 
 
-def _workspace_error_to_http(detail: str) -> HTTPException:
-    if "does not exist" in detail or "not found" in detail:
-        return HTTPException(status_code=404, detail=detail)
-    if "does not belong" in detail:
-        return HTTPException(status_code=403, detail=detail)
-    return HTTPException(status_code=400, detail=detail)
-
-
 def _has_explicit_workspace_edit_intent(message: str) -> bool:
     text = (message or "").strip()
     if not text:
@@ -502,6 +533,54 @@ def _has_workspace_save_intent(message: str) -> bool:
     if not text:
         return False
     return any(pattern.search(text) for pattern in _WORKSPACE_SAVE_INTENT_PATTERNS)
+
+
+def _has_new_file_hint(message: str) -> bool:
+    """Cheap pre-gate: does the message plausibly ask to write something into a file?"""
+    return bool(_NEW_FILE_HINT_RE.search((message or "").strip()))
+
+
+def _has_new_file_intent(message: str) -> bool:
+    """Regex fallback for the classifier's ``new_file`` label (stricter than the hint)."""
+    text = (message or "").strip()
+    if not text:
+        return False
+    return any(pattern.search(text) for pattern in _NEW_FILE_INTENT_PATTERNS)
+
+
+def _requested_new_file_spec(message: str) -> Dict[str, Any]:
+    """Target name/format of a new-file request: ``{filename, extension, mime_type}``.
+
+    An explicit ``name.ext`` in the message wins; otherwise the last format word
+    mentioned picks the extension (default ``.md``). ``filename`` is None when the
+    user named no file — the model then proposes one via its ``FILENAME:`` line.
+    """
+    text = message or ""
+    filename: Optional[str] = None
+    targets = list(_NEW_FILE_QUOTED_NAME_RE.finditer(text)) + list(_NEW_FILE_BARE_NAME_RE.finditer(text))
+    explicit = max(targets, key=lambda m: m.start()) if targets else None
+    if explicit:
+        filename = explicit.group(1).strip()
+        extension = Path(filename).suffix.lower()
+        if extension == ".yml":
+            extension = ".yaml"
+    else:
+        extension = _NEW_FILE_DEFAULT_EXTENSION
+        last_pos = -1
+        format_text = _ANY_FILE_NAME_RE.sub(" ", text)
+        for pattern, ext in _NEW_FILE_FORMAT_PATTERNS:
+            for match in pattern.finditer(format_text):
+                if match.start() > last_pos:
+                    last_pos, extension = match.start(), ext
+    if extension == ".markdown":
+        extension = ".md"
+    if extension not in TEXT_EXTENSIONS:
+        extension = _NEW_FILE_DEFAULT_EXTENSION
+    return {
+        "filename": filename,
+        "extension": extension,
+        "mime_type": EXT_TO_MIME.get(extension, "text/plain"),
+    }
 
 
 def _should_check_workspace_intent(
@@ -542,7 +621,11 @@ def _writeback_ineligible_warning(eligible_count: int) -> Optional[str]:
     )
 
 
-async def _classify_workspace_intent_llm(message: str, language: str = "en") -> Dict[str, bool]:
+async def _classify_workspace_intent_llm(
+    message: str,
+    language: str = "en",
+    document_open: bool = True,
+) -> Dict[str, bool]:
     """Classify workspace intent via a direct HTTP call to the auxiliary LLM provider.
 
     Uses httpx directly rather than the LangChain chat model: more predictable for
@@ -557,7 +640,10 @@ async def _classify_workspace_intent_llm(message: str, language: str = "en") -> 
         if not api_base:
             raise ValueError("Auxiliary LLM api_base not configured")
         safe_message = message.replace('"', '\\"')
-        prompt = _INTENT_CLASSIFICATION_PROMPT.format(message=safe_message)
+        prompt = _INTENT_CLASSIFICATION_PROMPT.format(
+            message=safe_message,
+            context=_INTENT_CONTEXT_DOCUMENT_OPEN if document_open else _INTENT_CONTEXT_NO_DOCUMENT,
+        )
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(
                 f"{api_base}/chat/completions",
@@ -582,15 +668,175 @@ async def _classify_workspace_intent_llm(message: str, language: str = "en") -> 
                 return {
                     "edit": _to_bool(parsed.get("edit", False)),
                     "save": _to_bool(parsed.get("save", False)),
-                    "new_version": _to_bool(parsed.get("new_version", False)),
+                    "new_file": _to_bool(parsed.get("new_file", False)),
                 }
     except Exception as exc:
         logger.warning("Workspace intent LLM classification failed, falling back to regex: %s", exc)
     return {
         "edit": _has_explicit_workspace_edit_intent(message),
         "save": _has_workspace_save_intent(message),
-        "new_version": False,
+        "new_file": _has_new_file_intent(message),
     }
+
+
+def _created_document_in_replaced_turns(
+    request: Request,
+    request_body: "ChatRequest",
+    effective_user_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Regenerate / edit-and-resend of a turn that created a document: that document.
+
+    Without this, every regenerate of "save this as a file" would create another copy
+    (``notes-2.md``, ``notes-3.md`` …) — the replaced turn's file is updated instead.
+    Read-only: runs before ``_apply_rewind`` deletes the replaced messages.
+    """
+    target = _rewind_target(request, request_body)
+    document_store = getattr(request.app.state, "workspace_document_store", None)
+    if target is None or document_store is None:
+        return None
+    store, conversation_id, message_id = target
+    try:
+        rows = store.get_messages(conversation_id, limit=500, latest=True)
+    except Exception:
+        return None
+    for row in rows or []:
+        if row.get("role") != "assistant" or int(row.get("id") or 0) < message_id:
+            continue
+        writeback = (row.get("metadata") or {}).get("workspace_document_writeback") or {}
+        if not isinstance(writeback, dict) or writeback.get("status") != "created":
+            continue
+        document_id = writeback.get("document_id")
+        if isinstance(document_id, str) and document_id:
+            doc = document_store.get_document(document_id=document_id, user_id=effective_user_id)
+            if doc:
+                return doc
+    return None
+
+
+async def _plan_workspace_writeback(
+    request: Request,
+    request_body: "ChatRequest",
+    *,
+    effective_user_id: str,
+    documents: List[Dict[str, Any]],
+    attachments: List[Dict[str, Any]],
+    language: str,
+) -> Dict[str, Any]:
+    """Decide whether this turn writes a workspace document, and which.
+
+    Shared by ``/chat`` and ``/chat/stream``. Returns
+    ``{requested, mode, target_doc, new_file, warning}`` where ``mode`` is
+    ``"update"`` (overwrite ``target_doc`` as a new version), ``"create"`` (a new
+    document described by ``new_file``) or None (no writeback this turn).
+    """
+    plan: Dict[str, Any] = {
+        "requested": False,
+        "mode": None,
+        "target_doc": None,
+        "new_file": None,
+        "warning": None,
+    }
+    message = request_body.message
+    document_open = _should_check_workspace_intent(documents, attachments)
+    if not (document_open or _has_new_file_hint(message)):
+        return plan
+
+    intent = await _classify_workspace_intent_llm(message, language, document_open)
+    wants_new_file = bool(intent.get("new_file", False))
+    wants_save = bool(intent.get("save", False))
+    if not (wants_new_file or wants_save):
+        return plan
+    plan["requested"] = True
+    eligible = _writeback_eligible_documents(documents)
+    # "Save this as a file" with no document anywhere in context can only mean a new
+    # file — the classifier may still label it save-only.
+    if wants_save and not documents:
+        wants_new_file = True
+    new_file = _requested_new_file_spec(message) if wants_new_file else None
+
+    replaced_doc = await asyncio.to_thread(
+        _created_document_in_replaced_turns, request, request_body, effective_user_id
+    )
+    if replaced_doc is not None and _replaced_document_still_matches(replaced_doc, new_file):
+        return {**plan, "mode": "update", "target_doc": replaced_doc}
+
+    if new_file is not None:
+        # "Save it as notes.md" when notes.md already exists: a new version of that
+        # document (restorable), not a confusing notes-2.md.
+        if new_file["filename"]:
+            wanted = new_file["filename"].casefold()
+            existing = next(
+                (d for d in eligible if str(d.get("filename") or "").casefold() == wanted),
+                None,
+            )
+            if existing is not None:
+                return {**plan, "mode": "update", "target_doc": existing}
+        return {**plan, "mode": "create", "new_file": new_file}
+
+    # A writeback can only target exactly one text document.
+    if len(eligible) == 1:
+        return {**plan, "mode": "update", "target_doc": eligible[0]}
+    return {**plan, "warning": _writeback_ineligible_warning(len(eligible))}
+
+
+def _replaced_document_still_matches(doc: Dict[str, Any], new_file: Optional[Dict[str, Any]]) -> bool:
+    """Whether a regenerated/edited turn should rewrite the document its original created.
+
+    Not when the new request asks for another format or names a different file
+    ("…as a markdown file" edited to "…as notes.csv") — that is a different file.
+    """
+    if new_file is None:
+        return True
+    filename = str(doc.get("filename") or "")
+    if new_file["filename"]:
+        return Path(new_file["filename"]).stem.casefold() == Path(filename).stem.casefold() and (
+            Path(filename).suffix.lower() == new_file["extension"]
+        )
+    return Path(filename).suffix.lower() == new_file["extension"]
+
+
+def _writeback_state_document(plan: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The ``workspace_writeback_document`` GraphState payload for a writeback plan."""
+    if plan["mode"] == "update":
+        doc = plan["target_doc"]
+        return {
+            "mode": "update",
+            "id": doc["id"],
+            "filename": doc["filename"],
+            "mime_type": doc.get("mime_type", ""),
+            "content_text": doc["content_text"],
+            "version": doc["version"],
+        }
+    if plan["mode"] == "create":
+        new_file = plan["new_file"]
+        return {
+            "mode": "create",
+            "id": None,
+            "filename": new_file["filename"],
+            "extension": new_file["extension"],
+            "mime_type": new_file["mime_type"],
+        }
+    return None
+
+
+def _writeback_pending_event(plan: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """``writeback_pending`` SSE payload — sent before any token so the UI goes compact."""
+    if plan["mode"] == "update":
+        doc = plan["target_doc"]
+        return {
+            "mode": "update",
+            "document_id": doc["id"],
+            "filename": doc["filename"],
+            "version": doc["version"],
+        }
+    if plan["mode"] == "create":
+        return {
+            "mode": "create",
+            "document_id": None,
+            "filename": plan["new_file"]["filename"],
+            "version": None,
+        }
+    return None
 
 
 # Turn count at which the auto-generated title is upgraded once using the fuller
@@ -737,31 +983,126 @@ async def maybe_generate_conversation_title(
 def _extract_writeback_summary(content: str) -> Optional[str]:
     """Extract the SUMMARY: section from a structured writeback response."""
     m = re.search(
-        r"SUMMARY:\s*\n(.*?)(?:\n+DOCUMENT:|\Z)",
+        r"^\s*SUMMARY:[ \t]*\n?(.*?)(?:\n\s*DOCUMENT:|\Z)",
         (content or "").strip(),
-        flags=re.DOTALL,
+        flags=re.DOTALL | re.MULTILINE,
     )
     if m:
         return m.group(1).strip() or None
     return None
 
 
-def _build_writeback_chat_message(writeback: Dict[str, Any], assistant_content: str) -> str:
+def _build_writeback_chat_message(
+    writeback: Dict[str, Any],
+    assistant_content: str,
+    language: str = "en",
+) -> str:
     """Compose the clean chat message shown/persisted after a successful writeback.
 
-    Replaces the raw SUMMARY:/DOCUMENT: blob with a concise confirmation plus the
-    model's SUMMARY text (when present). Both the sync path and the streamed
+    Replaces the raw FILENAME:/SUMMARY:/DOCUMENT: blob with a concise confirmation plus
+    the model's SUMMARY text (when present). Both the sync path and the streamed
     `writeback` SSE payload use this so the visible bubble matches what is stored.
     """
+    german = str(language or "en").lower().startswith("de")
     wb_filename = writeback.get("filename", "document")
-    wb_version = writeback.get("version")
-    wb_prev = (int(wb_version) - 1) if isinstance(wb_version, int) else "?"
     summary = _extract_writeback_summary(assistant_content)
     summary_line = f"\n\n{summary}" if summary else ""
+    if writeback.get("status") == "created":
+        if german:
+            return f"`{wb_filename}` im Workspace erstellt.{summary_line}"
+        return f"Created `{wb_filename}` in your workspace.{summary_line}"
+    wb_version = writeback.get("version")
+    wb_prev = (int(wb_version) - 1) if isinstance(wb_version, int) else "?"
+    if german:
+        return (
+            f"`{wb_filename}` als Version {wb_version} gespeichert (vorher v{wb_prev}).{summary_line}\n\n"
+            "Frühere Versionen kannst du im Verlauf-Tab der Seitenleiste ansehen und wiederherstellen."
+        )
     return (
         f"Saved `{wb_filename}` as version {wb_version} (previously v{wb_prev}).{summary_line}\n\n"
         "You can view and restore previous versions in the sidebar History tab."
     )
+
+
+def _documents_used_after_writeback(
+    documents_used: List[Dict[str, Any]],
+    writeback: Optional[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """After a save/create, the turn's document is the one written (at its new version)."""
+    if not writeback or writeback.get("status") not in ("saved", "created"):
+        return documents_used
+    return [
+        {
+            "id": writeback["document_id"],
+            "filename": writeback["filename"],
+            "version": writeback["version"],
+        }
+    ]
+
+
+_WRITEBACK_TRUNCATED_WARNING = (
+    "The answer hit the model's output limit before it was complete — "
+    "nothing was saved to the workspace."
+)
+_CREATE_FAILED_WARNING = "Couldn't create the file — the answer is shown in the chat instead."
+_WRITEBACK_FAILED_WARNING = "Couldn't save the document — the answer is shown in the chat instead."
+_WRITEBACK_CONFLICT_WARNING = (
+    "The document changed while the assistant was working — "
+    "nothing was saved. Retry to apply changes to the latest version."
+)
+_WRITEBACK_SECTION_RE = re.compile(r"^\s*(?:SUMMARY|DOCUMENT):", re.MULTILINE)
+
+
+def _extract_writeback_filename(content: str) -> Optional[str]:
+    """The ``FILENAME:`` value of a create-mode response (same line or the next one).
+
+    Only the header before ``SUMMARY:``/``DOCUMENT:`` is searched, so a "FILENAME:"
+    inside the document body is never mistaken for it.
+    """
+    text = (content or "").strip()
+    section = _WRITEBACK_SECTION_RE.search(text)
+    head = text[: section.start()] if section else text[:500]
+    match = re.search(r"^\s*FILENAME:[ \t]*(.*)$", head, flags=re.MULTILINE)
+    if not match:
+        return None
+    value = match.group(1).strip()
+    if not value:
+        rest = head[match.end():].strip().splitlines()
+        value = rest[0].strip() if rest else ""
+    value = value.strip("`'\"* ")
+    return value or None
+
+
+def _extract_document_section(text: str) -> Optional[str]:
+    """Everything after the ``DOCUMENT:`` marker (content may start on the same line),
+    with a single fence wrapping the whole body unwrapped. None when there is no marker."""
+    doc_match = re.search(r"^\s*DOCUMENT:[ \t]*\n?(.*)", text, flags=re.DOTALL | re.MULTILINE)
+    if not doc_match:
+        return None
+    body = doc_match.group(1).strip()
+    fenced = re.fullmatch(r"```[\w+-]*[ \t]*\n(.*?)\n?```", body, flags=re.DOTALL)
+    if fenced and "```" not in fenced.group(1):
+        body = fenced.group(1).strip()
+    return body
+
+
+def _extract_create_document_body(content: str) -> str:
+    """The file content of a create-mode response.
+
+    Primary path: everything after ``DOCUMENT:``. When the model ignored the format,
+    keep the whole answer minus any ``FILENAME:``/``SUMMARY:`` header — unlike the
+    update path, never cut it down to the first code fence, which would drop most of
+    a mixed prose + code answer.
+    """
+    text = (content or "").strip()
+    if not text:
+        return ""
+    body = _extract_document_section(text)
+    if body is not None:
+        return body
+    text = re.sub(r"\A\s*FILENAME:[^\n]*\n+", "", text)
+    text = re.sub(r"\A\s*SUMMARY:[ \t]*\n?", "", text)
+    return text.strip()
 
 
 def _normalize_workspace_writeback_content(content: str) -> str:
@@ -770,9 +1111,9 @@ def _normalize_workspace_writeback_content(content: str) -> str:
         return ""
 
     # Structured SUMMARY:/DOCUMENT: format (primary path for new writeback mode)
-    doc_match = re.search(r"^DOCUMENT:\s*\n(.*)", text, flags=re.DOTALL | re.MULTILINE)
-    if doc_match:
-        return doc_match.group(1).strip()
+    body = _extract_document_section(text)
+    if body is not None:
+        return body
 
     # re.search instead of re.fullmatch so preamble prose before the fence is handled
     fenced_match = re.search(r"```(?:[a-zA-Z0-9_-]*)?\n?(.*?)\n?```", text, flags=re.DOTALL)
@@ -862,345 +1203,166 @@ def _write_response_back_to_workspace_document(
     }
 
 
-def _execute_workspace_action(
+def _resolve_new_document_filename(
+    document_store: Any,
+    file_manager: UserWorkspaceFileManager,
+    *,
+    user_id: str,
+    requested_name: Optional[str],
+    extension: str,
+) -> str:
+    """A safe, unused filename with the planned extension.
+
+    Sanitized exactly like the stored file (so the DB name matches the on-disk name),
+    the extension forced to the requested format, and de-duplicated against the
+    user's documents (``notes.md`` → ``notes-2.md``).
+    """
+    raw = Path(requested_name or "").name.strip()
+    suffix = Path(raw).suffix.lower()
+    stem = raw[: -len(suffix)] if suffix in TEXT_EXTENSIONS else raw
+    if not stem:
+        stem = f"note-{datetime.now(timezone.utc):%Y-%m-%d}"
+    safe = file_manager.sanitize_filename(f"{stem}{extension}")
+    safe_stem = (safe[: -len(extension)] if safe.lower().endswith(extension) else safe)[:80] or "note"
+    candidate = f"{safe_stem}{extension}"
+    for counter in range(2, 100):
+        if not document_store.filename_exists(user_id=user_id, filename=candidate):
+            return candidate
+        candidate = f"{safe_stem}-{counter}{extension}"
+    return f"{safe_stem}-{uuid.uuid4().hex[:8]}{extension}"
+
+
+def _create_workspace_document_from_response(
     request: Request,
-    request_body: ChatRequest,
+    *,
     effective_user_id: str,
+    new_file: Dict[str, Any],
+    content_text: str,
 ) -> dict[str, Any]:
-    action = request_body.workspace_action
-    if action is None:
-        raise HTTPException(status_code=400, detail="workspace_action is required")
+    """Store a create-mode response as a new workspace document (version 1, 'assistant')."""
+    document_store = getattr(request.app.state, "workspace_document_store", None)
+    if document_store is None:
+        raise HTTPException(status_code=500, detail="Workspace document store unavailable")
+    file_manager = _get_user_workspace_file_manager(request)
 
-    if not _workspace_enabled():
-        raise HTTPException(status_code=403, detail="Chat workspace editing is disabled")
+    body = _extract_create_document_body(content_text)
+    if not body:
+        raise HTTPException(status_code=400, detail="Refusing to create an empty workspace document")
+    data = body.encode("utf-8")
+    if len(data) > WORKSPACE_MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="Generated document exceeds the workspace file size limit")
 
-    if not request_body.conversation_id:
-        raise HTTPException(status_code=400, detail="workspace_action requires conversation_id")
-
-    conversation_id = request_body.conversation_id
-    conversation_store = getattr(request.app.state, "conversation_store", None)
-    attachment_store = getattr(request.app.state, "conversation_attachment_store", None)
-    workspace_store = getattr(request.app.state, "conversation_workspace_store", None)
-    workspace_manager = getattr(request.app.state, "chat_workspace_manager", None)
-
-    if not conversation_store or not attachment_store or not workspace_store or not workspace_manager:
-        raise HTTPException(status_code=500, detail="Workspace services unavailable")
-
-    def _log_workspace_operation(
-        operation: str,
-        result: Literal["allowed", "denied", "failed"],
-        *,
-        attachment_id: Optional[str] = None,
-        reason: Optional[str] = None,
-        source_path: Optional[str] = None,
-        target_path: Optional[str] = None,
-    ) -> None:
+    extension = str(new_file.get("extension") or ".md")
+    filename = _resolve_new_document_filename(
+        document_store,
+        file_manager,
+        user_id=effective_user_id,
+        requested_name=new_file.get("filename") or _extract_writeback_filename(content_text),
+        extension=extension,
+    )
+    document_id = str(uuid.uuid4())
+    try:
+        stored = file_manager.store_document_file(
+            user_id=effective_user_id,
+            document_id=document_id,
+            filename=filename,
+            content=data,
+        )
+    except WorkspaceValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        created = document_store.create_document(
+            document_id=document_id,
+            user_id=effective_user_id,
+            filename=filename,
+            stored_path=str(stored["stored_path"]),
+            mime_type=str(new_file.get("mime_type") or EXT_TO_MIME.get(extension, "text/plain")),
+            size_bytes=int(stored["size_bytes"]),
+            sha256=str(stored["sha256"]),
+            content_text=body,
+            source="assistant",
+        )
+    except Exception:
+        # No orphaned file on disk when the record could not be written.
         try:
-            workspace_store.log_workspace_operation(
-                conversation_id=conversation_id,
-                user_id=effective_user_id,
-                attachment_id=attachment_id,
-                operation=operation,
-                result=result,
-                reason=reason,
-                source_path=source_path,
-                target_path=target_path,
-            )
-        except Exception as exc:
-            logger.warning("Failed to log workspace operation: %s", exc)
+            Path(str(stored["stored_path"])).unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
-    conv = conversation_store.get_conversation(conversation_id, effective_user_id)
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {
+        "status": "created",
+        "document_id": created["id"],
+        "filename": created["filename"],
+        "version": created["version"],
+        "size_bytes": created["size_bytes"],
+        "mime_type": created["mime_type"],
+    }
 
-    if action.operation == "copy_to_workspace":
-        if not action.attachment_id:
-            raise HTTPException(status_code=400, detail="copy_to_workspace requires attachment_id")
 
-        attachment = attachment_store.get_attachment(action.attachment_id, conversation_id=conversation_id)
-        if not attachment:
-            raise HTTPException(status_code=404, detail="Attachment not found")
-        if attachment.get("user_id") != effective_user_id:
-            raise HTTPException(status_code=403, detail="Attachment does not belong to user")
+def _apply_workspace_writeback(
+    request: Request,
+    *,
+    effective_user_id: str,
+    plan: Dict[str, Any],
+    content_text: str,
+    finish_reason: Optional[str],
+) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Run the planned save/create for a finished answer. Returns ``(result, warning)``.
 
+    ``result`` is the ``workspace_document_writeback`` metadata (``saved``/``created``,
+    or ``conflict`` when the document changed during generation) or None; ``warning``
+    is a user-facing message when nothing was written. A truncated answer
+    (``finish_reason == "length"``) is never written — it would save a cut-off file.
+    """
+    mode = plan.get("mode")
+    if mode is None:
+        return None, None
+    if finish_reason == "length":
+        return None, _WRITEBACK_TRUNCATED_WARNING
+    if mode == "create":
         try:
-            existing_workspace = workspace_store.get_workspace(conversation_id, include_inactive=True)
-            copied = workspace_manager.materialize_attachment_copy(
-                conversation_id=conversation_id,
-                stored_attachment_path=attachment["stored_path"],
-                target_name=action.target_name or attachment["original_name"],
-            )
-            workspace = workspace_store.upsert_workspace(
-                conversation_id=conversation_id,
-                user_id=effective_user_id,
-                root_path=str(copied["workspace_root"]),
-                expires_at=_workspace_expiration(),
-            )
-            workspace["files"] = workspace_manager.list_workspace_files(conversation_id)
-
-            if existing_workspace is None:
-                track_workspace_created(PROFILE_ID)
-
-            _log_workspace_operation(
-                "copy_to_workspace",
-                "allowed",
-                attachment_id=attachment.get("id"),
-                source_path=attachment.get("stored_path"),
-                target_path=str(copied["path"]),
-            )
-        except Exception as exc:
-            _log_workspace_operation(
-                "copy_to_workspace",
-                "failed",
-                attachment_id=attachment.get("id"),
-                reason=str(exc),
-                source_path=attachment.get("stored_path"),
-            )
-            raise _workspace_error_to_http(str(exc)) from exc
-
-        return {
-            "operation": action.operation,
-            "workspace": workspace,
-            "file": {
-                "name": copied["name"],
-                "relative_path": copied["relative_path"],
-                "size_bytes": copied["size_bytes"],
-                "modified_at": copied["created_at"].isoformat(),
-            },
-            "response": f"Copied attachment to workspace: {copied['relative_path']}",
-        }
-
-    if action.operation == "read_workspace_file":
-        if not action.path:
-            raise HTTPException(status_code=400, detail="read_workspace_file requires path")
-
-        workspace_dir = workspace_manager.get_workspace_dir(conversation_id)
-        file_ops = WorkspaceFileOps(str(workspace_dir))
-        try:
-            output = file_ops.run(operation="read", path=action.path)
-            if output.startswith("Error:"):
-                raise _workspace_error_to_http(output.replace("Error:", "").strip())
-
-            workspace = workspace_store.touch_workspace(
-                conversation_id=conversation_id,
-                expires_at=_workspace_expiration(),
-            )
-            if workspace is None:
-                workspace = workspace_store.upsert_workspace(
-                    conversation_id=conversation_id,
-                    user_id=effective_user_id,
-                    root_path=str(workspace_dir),
-                    expires_at=_workspace_expiration(),
-                )
-                track_workspace_created(PROFILE_ID)
-
-            workspace["files"] = workspace_manager.list_workspace_files(conversation_id)
-
-            _log_workspace_operation(
-                "read_workspace_file",
-                "allowed",
-                target_path=action.path,
-            )
-        except HTTPException as exc:
-            _log_workspace_operation(
-                "read_workspace_file",
-                "failed",
-                reason=str(exc.detail),
-                target_path=action.path,
-            )
-            raise
-        except Exception as exc:
-            _log_workspace_operation(
-                "read_workspace_file",
-                "failed",
-                reason=str(exc),
-                target_path=action.path,
-            )
-            raise
-
-        return {
-            "operation": action.operation,
-            "workspace": workspace,
-            "path": action.path,
-            "response": output,
-        }
-
-    if action.operation == "write_workspace_file":
-        if not _has_explicit_workspace_edit_intent(request_body.message):
-            track_workspace_write_denied(PROFILE_ID)
-            track_workspace_intent_denied(
-                PROFILE_ID,
-                operation="write_workspace_file",
-                reason="explicit_edit_intent_required",
-            )
-            _log_workspace_operation(
-                "write_workspace_file",
-                "denied",
-                reason="explicit_edit_intent_required",
-                target_path=action.path,
-            )
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "write_workspace_file requires explicit edit intent in the message "
-                    "(for example: 'rewrite this file' or 'edit this document')."
+            return (
+                _create_workspace_document_from_response(
+                    request,
+                    effective_user_id=effective_user_id,
+                    new_file=plan["new_file"],
+                    content_text=content_text,
                 ),
-            )
-        if not action.path:
-            raise HTTPException(status_code=400, detail="write_workspace_file requires path")
-        if action.content is None:
-            raise HTTPException(status_code=400, detail="write_workspace_file requires content")
-
-        workspace_dir = workspace_manager.get_workspace_dir(conversation_id)
-        file_ops = WorkspaceFileOps(str(workspace_dir))
-        try:
-            existing_workspace = workspace_store.get_workspace(conversation_id, include_inactive=True)
-
-            output = file_ops.run(operation="write", path=action.path, content=action.content)
-            if output.startswith("Error:"):
-                raise _workspace_error_to_http(output.replace("Error:", "").strip())
-
-            workspace = workspace_store.touch_workspace(
-                conversation_id=conversation_id,
-                expires_at=_workspace_expiration(),
-            )
-            if workspace is None:
-                workspace = workspace_store.upsert_workspace(
-                    conversation_id=conversation_id,
-                    user_id=effective_user_id,
-                    root_path=str(workspace_dir),
-                    expires_at=_workspace_expiration(),
-                )
-            workspace["files"] = workspace_manager.list_workspace_files(conversation_id)
-
-            if existing_workspace is None:
-                track_workspace_created(PROFILE_ID)
-            track_workspace_write_allowed(PROFILE_ID)
-
-            _log_workspace_operation(
-                "write_workspace_file",
-                "allowed",
-                source_path=action.path,
-                target_path=action.path,
+                None,
             )
         except HTTPException as exc:
-            track_workspace_write_denied(PROFILE_ID)
-            _log_workspace_operation(
-                "write_workspace_file",
-                "failed",
-                reason=str(exc.detail),
-                source_path=action.path,
-            )
-            raise
+            logger.warning("workspace create failed: %s", exc.detail)
         except Exception as exc:
-            track_workspace_write_denied(PROFILE_ID)
-            _log_workspace_operation(
-                "write_workspace_file",
-                "failed",
-                reason=str(exc),
-                source_path=action.path,
+            logger.warning("workspace create unexpected error: %s", exc)
+        return None, _CREATE_FAILED_WARNING
+
+    target_doc = plan["target_doc"]
+    try:
+        return (
+            _write_response_back_to_workspace_document(
+                request,
+                effective_user_id=effective_user_id,
+                document=target_doc,
+                content_text=content_text,
+                expected_version=target_doc.get("version"),
+            ),
+            None,
+        )
+    except HTTPException as exc:
+        logger.warning("workspace writeback failed: %s", exc.detail)
+        if exc.status_code == 409:
+            return (
+                {
+                    "status": "conflict",
+                    "document_id": target_doc["id"],
+                    "filename": target_doc["filename"],
+                },
+                _WRITEBACK_CONFLICT_WARNING,
             )
-            raise
-
-        return {
-            "operation": action.operation,
-            "workspace": workspace,
-            "path": action.path,
-            "response": output,
-        }
-
-    if action.operation == "write_revised_copy":
-        if not _has_explicit_workspace_edit_intent(request_body.message):
-            track_workspace_write_denied(PROFILE_ID)
-            track_workspace_intent_denied(
-                PROFILE_ID,
-                operation="write_revised_copy",
-                reason="explicit_edit_intent_required",
-            )
-            _log_workspace_operation(
-                "write_revised_copy",
-                "denied",
-                reason="explicit_edit_intent_required",
-                target_path=action.path,
-            )
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "write_revised_copy requires explicit edit intent in the message "
-                    "(for example: 'rewrite the uploaded markdown file' or 'create a revised copy')."
-                ),
-            )
-        if not action.path:
-            raise HTTPException(status_code=400, detail="write_revised_copy requires path")
-        if action.content is None:
-            raise HTTPException(status_code=400, detail="write_revised_copy requires content")
-
-        workspace_dir = workspace_manager.get_workspace_dir(conversation_id)
-        file_ops = WorkspaceFileOps(str(workspace_dir))
-        try:
-            existing_workspace = workspace_store.get_workspace(conversation_id, include_inactive=True)
-
-            output = file_ops.run(operation="write_revised", path=action.path, content=action.content)
-            if output.startswith("Error:"):
-                raise _workspace_error_to_http(output.replace("Error:", "").strip())
-
-            revised_relative_path = None
-            match = re.search(r"Written revised copy:\s+(.+)\s+\(\d[\d,]*\s+bytes\)$", output)
-            if match:
-                revised_relative_path = match.group(1).strip()
-
-            workspace = workspace_store.touch_workspace(
-                conversation_id=conversation_id,
-                expires_at=_workspace_expiration(),
-            )
-            if workspace is None:
-                workspace = workspace_store.upsert_workspace(
-                    conversation_id=conversation_id,
-                    user_id=effective_user_id,
-                    root_path=str(workspace_dir),
-                    expires_at=_workspace_expiration(),
-                )
-            workspace["files"] = workspace_manager.list_workspace_files(conversation_id)
-
-            if existing_workspace is None:
-                track_workspace_created(PROFILE_ID)
-            track_workspace_write_allowed(PROFILE_ID)
-            track_workspace_revised_copy_created(PROFILE_ID)
-
-            _log_workspace_operation(
-                "write_revised_copy",
-                "allowed",
-                source_path=action.path,
-                target_path=revised_relative_path,
-            )
-        except HTTPException as exc:
-            track_workspace_write_denied(PROFILE_ID)
-            _log_workspace_operation(
-                "write_revised_copy",
-                "failed",
-                reason=str(exc.detail),
-                source_path=action.path,
-            )
-            raise
-        except Exception as exc:
-            track_workspace_write_denied(PROFILE_ID)
-            _log_workspace_operation(
-                "write_revised_copy",
-                "failed",
-                reason=str(exc),
-                source_path=action.path,
-            )
-            raise
-
-        return {
-            "operation": action.operation,
-            "workspace": workspace,
-            "path": action.path,
-            "revised_path": revised_relative_path,
-            "response": output,
-        }
-
-    raise HTTPException(status_code=400, detail=f"Unsupported workspace operation: {action.operation}")
+    except Exception as exc:
+        logger.warning("workspace writeback unexpected error: %s", exc)
+    return None, _WRITEBACK_FAILED_WARNING
 
 
 def _get_cached_settings(user_id: str, settings_store: SettingsStore) -> Dict[str, Any]:
@@ -1428,17 +1590,6 @@ async def chat(
     effective_user_id = current_user.user_id
     _require_conversation_ownership(request, request_body.conversation_id, effective_user_id)
 
-    if request_body.workspace_action is not None:
-        workspace_result = _execute_workspace_action(request, request_body, effective_user_id)
-
-        return ChatResponse(
-            response=workspace_result.pop("response"),
-            metadata={
-                "workspace_action": workspace_result,
-                "tools_executed": ["workspace_file_ops_tool"],
-            },
-        )
-
     # Load user settings (with cache)
     settings_store = getattr(request.app.state, "settings_store", None)
     user_settings = {}
@@ -1481,13 +1632,14 @@ async def chat(
     effective_language = user_settings.get("language") or request_body.language or "en"
     attachments = _resolve_request_attachments(request, request_body, effective_user_id)
     documents = _resolve_workspace_documents(request, request_body, effective_user_id, attachments=attachments)
-    eligible_writeback_docs = _writeback_eligible_documents(documents)
-    workspace_writeback_requested = False
-    if _should_check_workspace_intent(documents, attachments):
-        _intent = await _classify_workspace_intent_llm(request_body.message, effective_language)
-        workspace_writeback_requested = bool(_intent.get("save", False))
-    # A writeback can only target exactly one text document.
-    workspace_writeback_eligible = workspace_writeback_requested and len(eligible_writeback_docs) == 1
+    writeback_plan = await _plan_workspace_writeback(
+        request,
+        request_body,
+        effective_user_id=effective_user_id,
+        documents=documents,
+        attachments=attachments,
+        language=effective_language,
+    )
     llm_capability_probes = _get_latest_llm_capability_probes(request)
     rewind_user_turns = _plan_rewind(request, request_body)
     state = {
@@ -1522,18 +1674,8 @@ async def chat(
             }
             for doc in documents
         ],
-        "workspace_writeback_requested": workspace_writeback_requested,
-        "workspace_writeback_document": (
-            {
-                "id": eligible_writeback_docs[0]["id"],
-                "filename": eligible_writeback_docs[0]["filename"],
-                "mime_type": eligible_writeback_docs[0].get("mime_type", ""),
-                "content_text": eligible_writeback_docs[0]["content_text"],
-                "version": eligible_writeback_docs[0]["version"],
-            }
-            if workspace_writeback_eligible
-            else None
-        ),
+        "workspace_writeback_requested": writeback_plan["requested"],
+        "workspace_writeback_document": _writeback_state_document(writeback_plan),
         "memory_enabled": request_body.memory_enabled if request_body.memory_enabled is not None else True,
         # None = let node_load_memory fall back to the cognitive_memory_enabled feature flag.
         "cognitive_memory_enabled": request_body.cognitive_memory_enabled,
@@ -1639,38 +1781,22 @@ async def chat(
         except Exception:
             pass
 
-    workspace_document_writeback = None
-
-    if workspace_writeback_eligible:
-        target_doc = eligible_writeback_docs[0]
-        original_assistant_msg = assistant_msg
-        try:
-            workspace_document_writeback = _write_response_back_to_workspace_document(
-                request,
-                effective_user_id=effective_user_id,
-                document=target_doc,
-                content_text=assistant_msg,
-                expected_version=target_doc.get("version"),
-            )
-        except HTTPException as exc:
-            # Conflict (409) or other writeback failure: keep the model's answer,
-            # surface the failure in metadata, and don't fabricate a save message.
-            if exc.status_code == 409:
-                workspace_document_writeback = {
-                    "status": "conflict",
-                    "document_id": target_doc["id"],
-                    "filename": target_doc["filename"],
-                }
-            logger.warning("chat: workspace writeback failed: %s", exc.detail)
-        if workspace_document_writeback and workspace_document_writeback.get("status") == "saved":
-            assistant_msg = _build_writeback_chat_message(workspace_document_writeback, original_assistant_msg)
-            documents_used = [
-                {
-                    "id": workspace_document_writeback["document_id"],
-                    "filename": workspace_document_writeback["filename"],
-                    "version": workspace_document_writeback["version"],
-                }
-            ]
+    # Save/create the planned workspace document. On a failure (conflict, truncated
+    # answer, create error) the model's answer is kept and the failure surfaces as a
+    # warning — never a fabricated save message.
+    workspace_document_writeback, writeback_failure_warning = await asyncio.to_thread(
+        _apply_workspace_writeback,
+        request,
+        effective_user_id=effective_user_id,
+        plan=writeback_plan,
+        content_text=assistant_msg,
+        finish_reason=result.get("finish_reason"),
+    )
+    if workspace_document_writeback and workspace_document_writeback.get("status") in ("saved", "created"):
+        assistant_msg = _build_writeback_chat_message(
+            workspace_document_writeback, assistant_msg, effective_language
+        )
+    documents_used = _documents_used_after_writeback(documents_used, workspace_document_writeback)
 
     logger.info("Chat request completed successfully", extra={
         "tokens_used": tokens_used,
@@ -1769,11 +1895,7 @@ async def chat(
             "memories_used": memories_used,
             "workspace_document_writeback": workspace_document_writeback,
             "model_warning": model_warning,
-            "workspace_warning": (
-                _writeback_ineligible_warning(len(eligible_writeback_docs))
-                if workspace_writeback_requested
-                else None
-            ),
+            "workspace_warning": writeback_plan["warning"] or writeback_failure_warning,
             "circuit_breakers": {
                 "langgraph_invoke": LANGGRAPH_CIRCUIT_BREAKER.status(),
                 "llm_model_validation": MODEL_VALIDATION_CIRCUIT_BREAKER.status(),
@@ -1801,17 +1923,6 @@ async def chat_stream(
     start_time = time.time()
     effective_user_id = current_user.user_id
     _require_conversation_ownership(request, request_body.conversation_id, effective_user_id)
-
-    # workspace_action fast-path — never stream these
-    if request_body.workspace_action is not None:
-        workspace_result = _execute_workspace_action(request, request_body, effective_user_id)
-        return ChatResponse(
-            response=workspace_result.pop("response"),
-            metadata={
-                "workspace_action": workspace_result,
-                "tools_executed": ["workspace_file_ops_tool"],
-            },
-        )
 
     # ── Pre-processing (identical to chat()) ────────────────────────────
     settings_store = getattr(request.app.state, "settings_store", None)
@@ -1851,17 +1962,13 @@ async def chat_stream(
     attachments = _resolve_request_attachments(request, request_body, effective_user_id)
     documents = _resolve_workspace_documents(request, request_body, effective_user_id, attachments=attachments)
 
-    eligible_writeback_docs = _writeback_eligible_documents(documents)
-    workspace_writeback_requested = False
-    if _should_check_workspace_intent(documents, attachments):
-        _intent = await _classify_workspace_intent_llm(request_body.message, effective_language)
-        workspace_writeback_requested = bool(_intent.get("save", False))
-    # A writeback can only target exactly one text document.
-    workspace_writeback_eligible = workspace_writeback_requested and len(eligible_writeback_docs) == 1
-    workspace_writeback_warning = (
-        _writeback_ineligible_warning(len(eligible_writeback_docs))
-        if workspace_writeback_requested
-        else None
+    writeback_plan = await _plan_workspace_writeback(
+        request,
+        request_body,
+        effective_user_id=effective_user_id,
+        documents=documents,
+        attachments=attachments,
+        language=effective_language,
     )
 
     llm_capability_probes = _get_latest_llm_capability_probes(request)
@@ -1907,18 +2014,8 @@ async def chat_stream(
             }
             for doc in documents
         ],
-        "workspace_writeback_requested": workspace_writeback_requested,
-        "workspace_writeback_document": (
-            {
-                "id": eligible_writeback_docs[0]["id"],
-                "filename": eligible_writeback_docs[0]["filename"],
-                "mime_type": eligible_writeback_docs[0].get("mime_type", ""),
-                "content_text": eligible_writeback_docs[0]["content_text"],
-                "version": eligible_writeback_docs[0]["version"],
-            }
-            if workspace_writeback_eligible
-            else None
-        ),
+        "workspace_writeback_requested": writeback_plan["requested"],
+        "workspace_writeback_document": _writeback_state_document(writeback_plan),
         "memory_enabled": request_body.memory_enabled if request_body.memory_enabled is not None else True,
         # None = let node_load_memory fall back to the cognitive_memory_enabled feature flag.
         "cognitive_memory_enabled": request_body.cognitive_memory_enabled,
@@ -1971,35 +2068,20 @@ async def chat_stream(
                 return final
             return "".join(_accumulated_tokens)
 
-        def _do_writeback() -> dict | None:
-            """Perform workspace writeback after stream completes. Returns result dict or None.
+        def _do_writeback() -> tuple[dict | None, str | None]:
+            """Save/create the planned workspace document after the stream completes.
 
-            On a version conflict (the document changed during generation) returns a
-            ``{"status": "conflict", …}`` marker so the caller can warn the user; the
-            model's answer is still streamed and persisted unchanged.
+            Returns ``(result, warning)``. On a failure (version conflict, truncated
+            answer, create error) the model's answer is still streamed and persisted
+            unchanged and ``warning`` tells the user nothing was written.
             """
-            if not workspace_writeback_eligible:
-                return None
-            target_doc = eligible_writeback_docs[0]
-            try:
-                return _write_response_back_to_workspace_document(
-                    request,
-                    effective_user_id=effective_user_id,
-                    document=target_doc,
-                    content_text=_answer_text(),
-                    expected_version=target_doc.get("version"),
-                )
-            except HTTPException as exc:
-                logger.warning("chat_stream: workspace writeback failed: %s", exc.detail)
-                if exc.status_code == 409:
-                    return {
-                        "status": "conflict",
-                        "document_id": target_doc["id"],
-                        "filename": target_doc["filename"],
-                    }
-            except Exception as exc:
-                logger.warning("chat_stream: workspace writeback unexpected error: %s", exc)
-            return None
+            return _apply_workspace_writeback(
+                request,
+                effective_user_id=effective_user_id,
+                plan=writeback_plan,
+                content_text=_answer_text(),
+                finish_reason=_metadata.get("finish_reason"),
+            )
 
         def _run_persistence(
             writeback: dict | None = None,
@@ -2053,7 +2135,7 @@ async def chat_stream(
                     tools_used=[{"name": t, "status": "success"} for t in tools_executed] if tools_executed else None,
                     metadata={
                         "attachments_used": attachments_used,
-                        "documents_used": documents_used,
+                        "documents_used": _documents_used_after_writeback(documents_used, writeback),
                         "memories_used": memories_used,
                         "workspace_document_writeback": writeback,
                         "profile_id": _metadata.get("profile_id", ACTIVE_PROFILE_ID),
@@ -2131,17 +2213,14 @@ async def chat_stream(
 
             # Save was requested but isn't applicable (no/multiple eligible docs) —
             # tell the user up front; the model still answers without saving.
-            if workspace_writeback_warning:
-                yield f"event: warning\ndata: {json.dumps({'message': workspace_writeback_warning})}\n\n"
+            if writeback_plan["warning"]:
+                yield f"event: warning\ndata: {json.dumps({'message': writeback_plan['warning']})}\n\n"
 
-            # Deterministic compact-mode switch for the UI: a save is coming, so the
-            # client can show the summary + 'Updating document…' instead of the raw blob.
-            if workspace_writeback_eligible:
-                _wb_pending = {
-                    "document_id": eligible_writeback_docs[0]["id"],
-                    "filename": eligible_writeback_docs[0]["filename"],
-                    "version": eligible_writeback_docs[0]["version"],
-                }
+            # Deterministic compact-mode switch for the UI: a save/create is coming, so
+            # the client can show the summary + 'Updating/Creating document…' instead of
+            # the raw blob.
+            _wb_pending = _writeback_pending_event(writeback_plan)
+            if _wb_pending:
                 yield f"event: writeback_pending\ndata: {json.dumps(_wb_pending)}\n\n"
 
             async with httpx.AsyncClient(timeout=900.0) as client:
@@ -2193,13 +2272,18 @@ async def chat_stream(
                             if stripped == "data: [DONE]":
                                 # Sync DB/file work runs off the event loop so one slow
                                 # write can't stall every other open stream.
-                                _writeback_result = await asyncio.to_thread(_do_writeback)
-                                # The visible/persisted bubble is the clean confirmation
-                                # when a save succeeded — never the raw SUMMARY:/DOCUMENT: blob.
+                                _writeback_result, _writeback_warning = await asyncio.to_thread(_do_writeback)
+                                _writeback_written = bool(
+                                    _writeback_result
+                                    and _writeback_result.get("status") in ("saved", "created")
+                                )
+                                # The visible/persisted bubble is the clean confirmation when
+                                # a save/create succeeded — never the raw FILENAME:/SUMMARY:/
+                                # DOCUMENT: blob.
                                 _persisted_content = None
-                                if _writeback_result and _writeback_result.get("status") == "saved":
+                                if _writeback_written:
                                     _persisted_content = _build_writeback_chat_message(
-                                        _writeback_result, _answer_text()
+                                        _writeback_result, _answer_text(), effective_language
                                     )
                                 _done_persist_dispatched = True
                                 await asyncio.to_thread(
@@ -2220,21 +2304,15 @@ async def chat_stream(
                                         )
                                     except Exception:
                                         pass
-                                if _writeback_result and _writeback_result.get("status") == "saved":
+                                if _writeback_written:
                                     _wb_event = {
                                         **_writeback_result,
                                         "summary": _extract_writeback_summary(_answer_text()),
                                         "persisted_content": _persisted_content,
                                     }
                                     yield f"event: writeback\ndata: {json.dumps(_wb_event)}\n\n"
-                                elif _writeback_result and _writeback_result.get("status") == "conflict":
-                                    yield (
-                                        "event: warning\n"
-                                        "data: " + json.dumps({
-                                            "message": "The document changed while the assistant was working — "
-                                            "nothing was saved. Retry to apply changes to the latest version.",
-                                        }) + "\n\n"
-                                    )
+                                elif _writeback_warning:
+                                    yield f"event: warning\ndata: {json.dumps({'message': _writeback_warning})}\n\n"
                                 yield "data: [DONE]\n\n"
                                 _done_emitted = True
                                 return

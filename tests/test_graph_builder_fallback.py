@@ -120,7 +120,7 @@ def test_invoke_with_model_fallback_classifies_openai_errors(exc, expected):
 
 
 def test_invoke_with_model_fallback_normalizes_list_content_blocks():
-    text, provider, model_name, _, _usage = invoke_with_model_fallback(
+    text, provider, model_name, _, _usage, _finish = invoke_with_model_fallback(
         config=None,
         language="en",
         payload="hello",

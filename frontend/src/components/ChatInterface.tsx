@@ -18,7 +18,7 @@ import { useScrollToBottom } from "@/hooks/useScrollToBottom";
 import { useI18n } from "@/hooks/useI18n";
 import { useProviderHealth } from "@/context/ProviderHealthContext";
 import { setMessageFeedback } from "@/lib/api";
-import { splitWritebackStream, looksLikeWriteback } from "@/lib/writeback";
+import { splitWritebackStream, resolveCompactWriteback } from "@/lib/writeback";
 
 export function ChatInterface() {
   const { t } = useI18n();
@@ -109,12 +109,15 @@ export function ChatInterface() {
     useScrollToBottom(messages.length);
 
   // ── Compact writeback view ────────────────────────────────────────────
-  const compactWritebackDoc = writebackPending
-    ? writebackPending.filename
-    : isStreaming && looksLikeWriteback(streamingContent) && activeWorkspaceDocId
+  const compactWriteback = resolveCompactWriteback({
+    pending: writebackPending,
+    isStreaming,
+    streamingContent,
+    activeDocFilename: activeWorkspaceDocId
       ? documents.find((d) => d.id === activeWorkspaceDocId)?.filename ?? null
-      : null;
-  const writebackSummary = compactWritebackDoc
+      : null,
+  });
+  const writebackSummary = compactWriteback
     ? splitWritebackStream(streamingContent).summary
     : "";
 
@@ -201,6 +204,19 @@ export function ChatInterface() {
         toast.success(t("chat.workspaceDocumentSaved"), {
           description: `${wb.filename} updated to v${wb.version}`,
         });
+      }
+      if (finalMetadata?.workspace_document_writeback?.status === "created") {
+        // The assistant wrote a new document: list it and open it in the editor so
+        // follow-ups ("add a conclusion") edit it directly. If the open document's
+        // unsaved edits can't be saved first, the toast's Open action is the way in.
+        const wb = finalMetadata.workspace_document_writeback;
+        const openCreated = () => void activeDocEditorRef.current?.openDocument(wb.document_id);
+        refreshDocs();
+        toast.success(t("chat.workspaceDocumentCreated"), {
+          description: wb.filename,
+          action: { label: t("chat.openDocument"), onClick: openCreated },
+        });
+        openCreated();
       }
       if (soundEnabled) {
         plopAudioRef.current?.play().catch(() => {});
@@ -448,7 +464,7 @@ export function ChatInterface() {
             nodeStatus={nodeStatus}
             toolCallStatus={toolCallStatus}
             nodeTrace={nodeTrace}
-            compactWritebackDoc={compactWritebackDoc}
+            compactWriteback={compactWriteback}
             writebackSummary={writebackSummary}
             queuedMessage={queuedMessage}
             streamBusy={streamBusy}

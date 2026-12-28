@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
-import re
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -19,6 +17,14 @@ from backend.attachments import AttachmentValidationError, UserWorkspaceFileMana
 from backend.db import WorkspaceDocumentStore, WorkspaceVersionConflictError
 from backend.auth import CurrentUser, resolve_current_user
 from backend.single_user import require_api_access
+from backend.workspace_files import (
+    ALLOWED_EXTENSIONS as _ALLOWED_EXTENSIONS,
+    EXT_ALLOWED_MIMES as _EXT_ALLOWED_MIMES,
+    EXT_TO_MIME as _EXT_TO_MIME,
+    IMAGE_EXTENSIONS as _IMAGE_EXTENSIONS,
+    SAFE_FILENAME_RE as _SAFE_FILENAME_RE,
+    WORKSPACE_MAX_FILE_BYTES as _WORKSPACE_MAX_FILE_BYTES,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,52 +136,6 @@ def _get_document_store(request: Request) -> WorkspaceDocumentStore:
     if store is None:
         raise HTTPException(status_code=500, detail="Workspace document store not initialized")
     return store
-
-
-_ALLOWED_EXTENSIONS: frozenset[str] = frozenset({
-    ".txt", ".md", ".markdown",
-    ".json", ".yaml", ".yml",
-    ".csv", ".html", ".xml",
-    ".jpg", ".jpeg", ".png", ".gif", ".webp",
-})
-
-_IMAGE_EXTENSIONS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png", ".gif", ".webp"})
-
-_EXT_TO_MIME: dict[str, str] = {
-    ".md": "text/markdown",
-    ".markdown": "text/markdown",
-    ".json": "application/json",
-    ".yaml": "application/yaml",
-    ".yml": "application/yaml",
-    ".csv": "text/csv",
-    ".html": "text/html",
-    ".xml": "text/xml",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-}
-
-# Per-extension allowed MIME types — text/plain is accepted universally as a browser fallback
-_EXT_ALLOWED_MIMES: dict[str, frozenset[str]] = {
-    ".txt": frozenset({"text/plain"}),
-    ".md": frozenset({"text/markdown", "text/x-markdown", "text/plain"}),
-    ".markdown": frozenset({"text/markdown", "text/x-markdown", "text/plain"}),
-    ".json": frozenset({"application/json", "text/plain"}),
-    ".yaml": frozenset({"application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml", "text/plain"}),
-    ".yml": frozenset({"application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml", "text/plain"}),
-    ".csv": frozenset({"text/csv", "text/plain"}),
-    ".html": frozenset({"text/html", "text/plain"}),
-    ".xml": frozenset({"text/xml", "application/xml", "text/plain"}),
-    ".jpg": frozenset({"image/jpeg"}),
-    ".jpeg": frozenset({"image/jpeg"}),
-    ".png": frozenset({"image/png"}),
-    ".gif": frozenset({"image/gif"}),
-    ".webp": frozenset({"image/webp"}),
-}
-
-_WORKSPACE_MAX_FILE_BYTES: int = int(os.getenv("WORKSPACE_MAX_FILE_BYTES", "10485760"))
 
 
 def _validate_text_file(filename: str, content_type: Optional[str] = None) -> str:
@@ -456,9 +416,6 @@ async def update_document(
     except Exception as exc:
         logger.error(f"Failed to update document: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
-_SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9_\-. ]{1,255}$")
 
 
 @router.patch("/documents/{document_id}", response_model=WorkspaceDocumentResponse)

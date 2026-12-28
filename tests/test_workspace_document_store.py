@@ -128,6 +128,37 @@ def test_create_document_returns_normalized_row_and_commits() -> None:
     assert "INSERT INTO workspace_documents" in cursor.executed[0][0]
 
 
+def test_create_document_defaults_source_to_user_and_accepts_assistant() -> None:
+    row = {"id": "doc-1", "user_id": "u1", "filename": "a.md", "version": 1}
+    for source, expected in ((None, "user"), ("assistant", "assistant")):
+        cursor = FakeCursor(fetchone_result=dict(row))
+        store = WorkspaceDocumentStore(cast(Any, FakeDbPool(FakeConnection(cursor))))
+        kwargs: dict[str, Any] = {} if source is None else {"source": source}
+        store.create_document(
+            document_id="doc-1",
+            user_id="u1",
+            filename="a.md",
+            stored_path="/tmp/u1/a.md",
+            mime_type="text/markdown",
+            size_bytes=1,
+            sha256="x",
+            content_text="a",
+            **kwargs,
+        )
+        assert cursor.executed[0][1][-1] == expected
+
+
+def test_filename_exists_queries_user_scoped_filename() -> None:
+    cursor = FakeCursor(fetchone_result=(1,))
+    store = WorkspaceDocumentStore(cast(Any, FakeDbPool(FakeConnection(cursor))))
+    assert store.filename_exists(user_id="u1", filename="notes.md") is True
+    assert cursor.executed[0][1] == ("u1", "notes.md")
+
+    empty = FakeCursor(fetchone_result=None)
+    store = WorkspaceDocumentStore(cast(Any, FakeDbPool(FakeConnection(empty))))
+    assert store.filename_exists(user_id="u1", filename="notes.md") is False
+
+
 def test_get_documents_by_ids_preserves_requested_order() -> None:
     cursor = FakeCursor(
         fetchall_result=[

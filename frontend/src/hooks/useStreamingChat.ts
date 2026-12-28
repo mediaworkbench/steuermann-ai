@@ -19,8 +19,12 @@ export interface StreamingChatParams {
 
 /** Signalled mid-stream when the model is about to write back to a document. */
 export interface WritebackPending {
-  documentId: string;
-  filename: string;
+  /** update = revise an existing document; create = write a new one. */
+  mode: "update" | "create";
+  /** Null for a new document until it is saved. */
+  documentId: string | null;
+  /** Null when the model will choose the new document's name. */
+  filename: string | null;
 }
 
 export interface UseStreamingChatReturn {
@@ -277,8 +281,9 @@ export function useStreamingChat(): UseStreamingChatReturn {
 
               case "writeback_pending":
                 setWritebackPending({
-                  documentId: parsed.document_id as string,
-                  filename: parsed.filename as string,
+                  mode: parsed.mode === "create" ? "create" : "update",
+                  documentId: (parsed.document_id as string | null) ?? null,
+                  filename: (parsed.filename as string | null) ?? null,
                 });
                 break;
 

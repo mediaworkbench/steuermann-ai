@@ -1069,33 +1069,6 @@ def _ensure_conversation_tables(db_pool: DatabasePool) -> None:
             expires_at TIMESTAMPTZ
         );
     """
-    workspaces_statement = """
-        CREATE TABLE IF NOT EXISTS conversation_workspaces (
-            conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
-            user_id TEXT NOT NULL,
-            root_path TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'active'
-                CHECK (status IN ('active', 'expired', 'deleted')),
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            last_activity_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            expires_at TIMESTAMPTZ
-        );
-    """
-    workspace_operations_statement = """
-        CREATE TABLE IF NOT EXISTS conversation_workspace_operations (
-            id BIGSERIAL PRIMARY KEY,
-            conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-            user_id TEXT NOT NULL,
-            attachment_id TEXT,
-            operation TEXT NOT NULL,
-            result TEXT NOT NULL CHECK (result IN ('allowed', 'denied', 'failed')),
-            reason TEXT,
-            source_path TEXT,
-            target_path TEXT,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-    """
     workspace_documents_statement = """
         CREATE TABLE IF NOT EXISTS workspace_documents (
             id TEXT PRIMARY KEY,
@@ -1150,13 +1123,6 @@ def _ensure_conversation_tables(db_pool: DatabasePool) -> None:
         CREATE INDEX IF NOT EXISTS idx_attachments_status ON conversation_attachments(status);
         CREATE INDEX IF NOT EXISTS idx_attachments_created_at ON conversation_attachments(created_at);
         CREATE INDEX IF NOT EXISTS idx_attachments_expires_at ON conversation_attachments(expires_at);
-        CREATE INDEX IF NOT EXISTS idx_workspaces_user_id ON conversation_workspaces(user_id);
-        CREATE INDEX IF NOT EXISTS idx_workspaces_status ON conversation_workspaces(status);
-        CREATE INDEX IF NOT EXISTS idx_workspaces_expires_at ON conversation_workspaces(expires_at);
-        CREATE INDEX IF NOT EXISTS idx_workspace_ops_conversation_id ON conversation_workspace_operations(conversation_id);
-        CREATE INDEX IF NOT EXISTS idx_workspace_ops_user_id ON conversation_workspace_operations(user_id);
-        CREATE INDEX IF NOT EXISTS idx_workspace_ops_created_at ON conversation_workspace_operations(created_at);
-        CREATE INDEX IF NOT EXISTS idx_workspace_ops_operation ON conversation_workspace_operations(operation);
         CREATE INDEX IF NOT EXISTS idx_workspace_documents_user_id ON workspace_documents(user_id);
         CREATE INDEX IF NOT EXISTS idx_workspace_documents_updated_at ON workspace_documents(updated_at);
         CREATE INDEX IF NOT EXISTS idx_workspace_documents_filename ON workspace_documents(filename);
@@ -1179,8 +1145,6 @@ def _ensure_conversation_tables(db_pool: DatabasePool) -> None:
             cur.execute(conversations_statement)
             cur.execute(messages_statement)
             cur.execute(attachments_statement)
-            cur.execute(workspaces_statement)
-            cur.execute(workspace_operations_statement)
             cur.execute(workspace_documents_statement)
             for sql in workspace_document_versions_statement.split(';'):
                 if sql.strip():
@@ -2891,162 +2855,6 @@ class ConversationAttachmentStore:
         return bool(row)
 
 
-class ConversationWorkspaceStore:
-    """Manage conversation-scoped workspace lifecycle metadata."""
-
-    def __init__(self, db_pool: DatabasePool) -> None:
-        self._db_pool = db_pool
-
-    def upsert_workspace(
-        self,
-        conversation_id: str,
-        user_id: str,
-        root_path: str,
-        expires_at: Optional[datetime] = None,
-        status: str = "active",
-    ) -> Dict[str, Any]:
-        statement = """
-            INSERT INTO conversation_workspaces (
-                conversation_id, user_id, root_path, status, expires_at, last_activity_at, updated_at
-            )
-            VALUES (%s, %s, %s, %s, %s, NOW(), NOW())
-            ON CONFLICT (conversation_id) DO UPDATE SET
-                user_id = EXCLUDED.user_id,
-                root_path = EXCLUDED.root_path,
-                status = EXCLUDED.status,
-                expires_at = EXCLUDED.expires_at,
-                last_activity_at = NOW(),
-                updated_at = NOW()
-            RETURNING conversation_id, user_id, root_path, status,
-                      created_at, updated_at, last_activity_at, expires_at;
-        """
-        with self._db_pool.connection() as conn:
-            with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
-                cur.execute(
-                    statement,
-                    (conversation_id, user_id, root_path, status, expires_at),
-                )
-                row = cur.fetchone()
-            conn.commit()
-        return _normalize_workspace_row(row)
-
-    def get_workspace(
-        self,
-        conversation_id: str,
-        include_inactive: bool = False,
-    ) -> Optional[Dict[str, Any]]:
-        where = "conversation_id = %s"
-        params: list[Any] = [conversation_id]
-        if not include_inactive:
-            where += " AND status = 'active'"
-
-        statement = f"""
-            SELECT conversation_id, user_id, root_path, status,
-                   created_at, updated_at, last_activity_at, expires_at
-            FROM conversation_workspaces
-            WHERE {where};
-        """
-        with self._db_pool.connection() as conn:
-            with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
-                cur.execute(statement, tuple(params))
-                row = cur.fetchone()
-        return _normalize_workspace_row(row) if row else None
-
-    def touch_workspace(
-        self,
-        conversation_id: str,
-        expires_at: Optional[datetime] = None,
-    ) -> Optional[Dict[str, Any]]:
-        statement = """
-            UPDATE conversation_workspaces
-            SET last_activity_at = NOW(),
-                updated_at = NOW(),
-                status = 'active',
-                expires_at = COALESCE(%s, expires_at)
-            WHERE conversation_id = %s
-            RETURNING conversation_id, user_id, root_path, status,
-                      created_at, updated_at, last_activity_at, expires_at;
-        """
-        with self._db_pool.connection() as conn:
-            with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
-                cur.execute(statement, (expires_at, conversation_id))
-                row = cur.fetchone()
-            conn.commit()
-        return _normalize_workspace_row(row) if row else None
-
-    def list_expired_workspaces(
-        self,
-        reference_time: Optional[datetime] = None,
-        limit: int = 500,
-    ) -> list[Dict[str, Any]]:
-        effective_reference = reference_time or datetime.now(timezone.utc)
-        statement = """
-            SELECT conversation_id, user_id, root_path, status,
-                   created_at, updated_at, last_activity_at, expires_at
-            FROM conversation_workspaces
-            WHERE status != 'deleted'
-              AND expires_at IS NOT NULL
-              AND expires_at <= %s
-            ORDER BY expires_at ASC
-            LIMIT %s;
-        """
-        with self._db_pool.connection() as conn:
-            with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
-                cur.execute(statement, (effective_reference, limit))
-                rows = cur.fetchall()
-        return [_normalize_workspace_row(row) for row in rows]
-
-    def delete_workspace_record(self, conversation_id: str) -> bool:
-        statement = "DELETE FROM conversation_workspaces WHERE conversation_id = %s;"
-        with self._db_pool.connection() as conn:
-            with conn.cursor() as cur:
-                cur.execute(statement, (conversation_id,))
-                deleted = cur.rowcount > 0
-            conn.commit()
-        return deleted
-
-    def log_workspace_operation(
-        self,
-        conversation_id: str,
-        user_id: str,
-        operation: str,
-        result: str,
-        attachment_id: Optional[str] = None,
-        reason: Optional[str] = None,
-        source_path: Optional[str] = None,
-        target_path: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        if result not in ("allowed", "denied", "failed"):
-            raise ValueError(f"Invalid workspace operation result: {result}")
-
-        statement = """
-            INSERT INTO conversation_workspace_operations (
-                conversation_id, user_id, attachment_id, operation, result,
-                reason, source_path, target_path
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-            RETURNING id, conversation_id, user_id, attachment_id, operation, result,
-                      reason, source_path, target_path, created_at;
-        """
-        with self._db_pool.connection() as conn:
-            with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
-                cur.execute(
-                    statement,
-                    (
-                        conversation_id,
-                        user_id,
-                        attachment_id,
-                        operation,
-                        result,
-                        reason,
-                        source_path,
-                        target_path,
-                    ),
-                )
-                row = cur.fetchone()
-            conn.commit()
-        return _normalize_workspace_operation_row(row)
-
 class WorkspaceVersionConflictError(Exception):
     """Raised when expected_version does not match the current document version.
 
@@ -3077,13 +2885,15 @@ class WorkspaceDocumentStore:
         size_bytes: int,
         sha256: str,
         content_text: str,
+        source: str = "user",
     ) -> Dict[str, Any]:
+        """Insert version 1. ``source`` tags its origin ('user' upload, 'assistant' create)."""
         statement = """
             INSERT INTO workspace_documents (
                 id, user_id, filename, stored_path, mime_type,
                 size_bytes, sha256, content_text, version, last_source
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1, 'user')
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1, %s)
             RETURNING id, user_id, filename, stored_path, mime_type,
                       size_bytes, sha256, content_text, version, last_source,
                       created_at, updated_at;
@@ -3101,11 +2911,25 @@ class WorkspaceDocumentStore:
                         size_bytes,
                         sha256,
                         content_text,
+                        source,
                     ),
                 )
                 row = cur.fetchone()
             conn.commit()
         return _normalize_workspace_document_row(row)
+
+    def filename_exists(self, user_id: str, filename: str) -> bool:
+        """True when the user already has a document with this filename (case-insensitive,
+        matching how chat requests look documents up by name)."""
+        statement = """
+            SELECT 1 FROM workspace_documents
+            WHERE user_id = %s AND lower(filename) = lower(%s)
+            LIMIT 1;
+        """
+        with self._db_pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(statement, (user_id, filename))
+                return cur.fetchone() is not None
 
     def get_document(self, document_id: str, user_id: str) -> Optional[Dict[str, Any]]:
         statement = """
@@ -3371,58 +3195,6 @@ def _normalize_attachment_row(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         "created_at": created.isoformat() if isinstance(created, datetime) else str(created) if created else None,
         "expires_at": expires.isoformat() if isinstance(expires, datetime) else str(expires) if expires else None,
     }
-
-
-def _normalize_workspace_row(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    if row is None:
-        return {}
-
-    created = row.get("created_at")
-    updated = row.get("updated_at")
-    last_activity = row.get("last_activity_at")
-    expires = row.get("expires_at")
-
-    return {
-        "conversation_id": row.get("conversation_id"),
-        "user_id": row.get("user_id"),
-        "root_path": row.get("root_path"),
-        "status": row.get("status", "active"),
-        "created_at": created.isoformat() if isinstance(created, datetime) else str(created) if created else None,
-        "updated_at": updated.isoformat() if isinstance(updated, datetime) else str(updated) if updated else None,
-        "last_activity_at": (
-            last_activity.isoformat()
-            if isinstance(last_activity, datetime)
-            else str(last_activity)
-            if last_activity
-            else None
-        ),
-        "expires_at": expires.isoformat() if isinstance(expires, datetime) else str(expires) if expires else None,
-    }
-
-
-def _normalize_workspace_operation_row(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    if row is None:
-        return {}
-
-    created = row.get("created_at")
-    return {
-        "id": row.get("id"),
-        "conversation_id": row.get("conversation_id"),
-        "user_id": row.get("user_id"),
-        "attachment_id": row.get("attachment_id"),
-        "operation": row.get("operation"),
-        "result": row.get("result"),
-        "reason": row.get("reason"),
-        "source_path": row.get("source_path"),
-        "target_path": row.get("target_path"),
-        "created_at": created.isoformat() if isinstance(created, datetime) else str(created) if created else None,
-    }
-
-
-def _normalize_version_row(row: Dict[str, Any]) -> Dict[str, Any]:
-    created = row.get("created_at")
-    row["created_at"] = created.isoformat() if isinstance(created, datetime) else str(created) if created else None
-    return row
 
 
 def _normalize_workspace_document_row(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:

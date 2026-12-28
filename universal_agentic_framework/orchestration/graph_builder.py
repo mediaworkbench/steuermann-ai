@@ -350,6 +350,7 @@ class GraphState(TypedDict, total=False):
     output_tokens: int  # Output tokens count (cumulative across the conversation)
     last_input_tokens: int  # Prompt tokens of the most recent respond inference (per-turn, overwritten)
     last_output_tokens: int  # Output tokens of the most recent respond inference (per-turn, overwritten)
+    last_finish_reason: Optional[str]  # Provider finish_reason of the most recent respond inference ("length" = truncated)
     provider_used: str  # Actual provider used for response generation
     model_used: str  # Actual model used for response generation
     summary_text: str
@@ -406,7 +407,7 @@ def _invoke_with_model_fallback(
     initial_provider: str,
     initial_model_name: str,
     preferred_model: Optional[str] = None,
-) -> Tuple[str, str, str, object, Optional[dict]]:
+) -> Tuple[str, str, str, object, Optional[dict], Optional[str]]:
     """Thin wrapper over helper implementation preserving local error type."""
     return invoke_with_model_fallback(
         config=config,
@@ -1451,6 +1452,67 @@ def node_load_memory(state: GraphState) -> GraphState:
             raise
 
 
+def _workspace_writeback_instructions(target: Dict[str, Any]) -> str:
+    """System-prompt block for a workspace save: revise a document, or create a new one.
+
+    The adapter (FastAPI) parses the sections: ``DOCUMENT:`` is stored verbatim,
+    ``SUMMARY:`` becomes the chat confirmation, and in create mode ``FILENAME:`` names
+    the new file unless the user already named it.
+    """
+    if target.get("mode") == "create":
+        extension = str(target.get("extension") or ".md")
+        is_csv = extension == ".csv"
+        requested_name = target.get("filename")
+    else:
+        requested_name = target.get("filename") or "document.txt"
+        is_csv = str(target.get("mime_type") or "") == "text/csv" or requested_name.endswith(".csv")
+    csv_extra = (
+        "\nOutput raw CSV only — preserve the exact delimiter, the header row, and every column; "
+        "do not convert to a markdown table or add code fences."
+        if is_csv
+        else ""
+    )
+
+    if target.get("mode") != "create":
+        return (
+            "\n\n=== WORKSPACE WRITEBACK MODE ===\n"
+            f"The user asked you to update and save the workspace document '{requested_name}'.\n"
+            "Structure your response EXACTLY as two sections:\n\n"
+            "SUMMARY:\n"
+            "<One or two sentences describing what you changed and why.>\n\n"
+            "DOCUMENT:\n"
+            "<Complete revised file content — no code fences, no preamble, no commentary.>\n\n"
+            f"IMPORTANT: The DOCUMENT section is saved verbatim. Do not wrap it in code fences.{csv_extra}\n"
+            "=== END WORKSPACE WRITEBACK MODE ==="
+        )
+
+    if requested_name:
+        target_line = f"The user asked you to write content into a NEW workspace file named '{requested_name}'.\n"
+        filename_section = ""
+        sections = "two"
+    else:
+        target_line = f"The user asked you to write content into a NEW workspace file ({extension}).\n"
+        filename_section = (
+            "FILENAME:\n"
+            f"<A short, descriptive kebab-case file name ending in {extension}, e.g. meeting-notes{extension}>\n\n"
+        )
+        sections = "three"
+    return (
+        "\n\n=== WORKSPACE CREATE MODE ===\n"
+        f"{target_line}"
+        f"Structure your response EXACTLY as {sections} sections:\n\n"
+        f"{filename_section}"
+        "SUMMARY:\n"
+        "<One or two sentences describing what the file contains.>\n\n"
+        "DOCUMENT:\n"
+        "<Complete file content — no code fences around it, no preamble, no commentary.>\n\n"
+        "If the user asks to save a previous answer (or part of the conversation), reproduce "
+        "that content faithfully and completely — do not shorten or summarize it unless asked.\n"
+        f"IMPORTANT: The DOCUMENT section is saved verbatim as the file. Do not wrap it in code fences.{csv_extra}\n"
+        "=== END WORKSPACE CREATE MODE ==="
+    )
+
+
 def node_generate_response(state: GraphState) -> GraphState:
     config = load_core_config()
     lang = state.get("language") or config.profile.language
@@ -1610,6 +1672,10 @@ def node_generate_response(state: GraphState) -> GraphState:
     writeback_doc = (
         state.get("workspace_writeback_document") if state.get("workspace_writeback_requested") else None
     )
+    # Only an update has an existing document to revise; a create-mode target has no
+    # id or content yet (the model writes the file from scratch).
+    if writeback_doc and writeback_doc.get("mode") == "create":
+        writeback_doc = None
     if writeback_doc:
         # The writeback target is injected whole further down; don't also excerpt it here.
         workspace_documents = [d for d in workspace_documents if d.get("id") != writeback_doc.get("id")]
@@ -1746,29 +1812,11 @@ def node_generate_response(state: GraphState) -> GraphState:
     workspace_docs_raw = state.get("workspace_documents") or []
     workspace_document_context = state.get("workspace_document_context") or []
     # Key off the document the adapter actually selected for writeback (exactly one
-    # eligible text doc) so the prompt injection and the adapter's save gate agree.
+    # eligible text doc, or a new file) so the prompt injection and the adapter's save
+    # gate agree.
     writeback_doc_state = state.get("workspace_writeback_document")
     if state.get("workspace_writeback_requested") and writeback_doc_state:
-        filename = writeback_doc_state.get("filename") or "document.txt"
-        writeback_mime = str(writeback_doc_state.get("mime_type") or "")
-        is_csv_writeback = writeback_mime == "text/csv" or filename.endswith(".csv")
-        csv_extra = (
-            "\nOutput raw CSV only — preserve the exact delimiter, the header row, and every column; "
-            "do not convert to a markdown table or add code fences."
-            if is_csv_writeback
-            else ""
-        )
-        system_prompt += (
-            "\n\n=== WORKSPACE WRITEBACK MODE ===\n"
-            f"The user asked you to update and save the workspace document '{filename}'.\n"
-            "Structure your response EXACTLY as two sections:\n\n"
-            "SUMMARY:\n"
-            "<One or two sentences describing what you changed and why.>\n\n"
-            "DOCUMENT:\n"
-            "<Complete revised file content — no code fences, no preamble, no commentary.>\n\n"
-            f"IMPORTANT: The DOCUMENT section is saved verbatim. Do not wrap it in code fences.{csv_extra}\n"
-            "=== END WORKSPACE WRITEBACK MODE ==="
-        )
+        system_prompt += _workspace_writeback_instructions(writeback_doc_state)
     
     # Build messages in proper chat format for LangChain
     from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
@@ -1861,8 +1909,11 @@ def node_generate_response(state: GraphState) -> GraphState:
 
     with track_node_execution(profile_name, "respond"):
         _usage_meta: Optional[dict] = None
+        _finish_reason: Optional[str] = None
         try:
-            response_text, provider, model_name, active_model, _usage_meta = _invoke_with_model_fallback(
+            (
+                response_text, provider, model_name, active_model, _usage_meta, _finish_reason,
+            ) = _invoke_with_model_fallback(
                 config=config,
                 language=lang,
                 payload=messages,
@@ -2000,6 +2051,9 @@ def node_generate_response(state: GraphState) -> GraphState:
         # reads this so it reflects the current prompt size, not the cumulative lifetime sum.
         state["last_input_tokens"] = actual_input_tokens
         state["last_output_tokens"] = output_tokens
+        # "length" = the output cap cut the answer off; FastAPI then refuses to save it
+        # into a workspace document (a truncated file would silently lose content).
+        state["last_finish_reason"] = _finish_reason
         state["provider_used"] = provider
         state["model_used"] = model_name
         state["sources"] = collected_sources

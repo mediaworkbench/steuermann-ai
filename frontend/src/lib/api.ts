@@ -687,13 +687,11 @@ export async function fetchMessageQuality(days: number = 30): Promise<MessageQua
 // ── Conversations API ─────────────────────────────────────────────────
 
 import type {
-  ChatResponse,
   Conversation,
   ConversationAttachment,
   ConversationListResponse,
   ConversationDetailResponse,
   PersistedMessage,
-  WorkspaceActionRequest,
 } from "@/lib/types";
 
 export async function createConversation(
@@ -982,37 +980,6 @@ export async function clearAllWorkspaceDocuments(): Promise<number> {
   } catch (error) {
     console.error("Error clearing workspace documents:", error);
     return 0;
-  }
-}
-
-export async function runWorkspaceAction(
-  conversationId: string,
-  message: string,
-  workspaceAction: WorkspaceActionRequest,
-  language: string = "en",
-): Promise<ChatResponse | null> {
-  try {
-    const response = await fetch(`${API_BASE}/api/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message,
-        language,
-        conversation_id: conversationId,
-        workspace_action: workspaceAction,
-      }),
-    });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      console.error("Workspace action failed:", error?.detail || response.status);
-      return null;
-    }
-
-    return (await response.json()) as ChatResponse;
-  } catch (error) {
-    console.error("Error running workspace action:", error);
-    return null;
   }
 }
 

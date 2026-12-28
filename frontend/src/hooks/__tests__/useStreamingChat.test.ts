@@ -358,6 +358,45 @@ describe("useStreamingChat", () => {
     expect(result.current.writebackPending?.filename).toBe("notes.md");
   });
 
+  it("treats a legacy writeback_pending payload without mode as an update", async () => {
+    mockFetch([sseWritebackPending("doc-1", "notes.md"), sseToken("SUMMARY:\nX."), sseMetadata(), sseDone()]);
+
+    const { result } = renderHook(() => useStreamingChat());
+
+    await act(async () => {
+      await result.current.sendMessage(defaultParams);
+    });
+
+    expect(result.current.writebackPending?.mode).toBe("update");
+  });
+
+  it("parses a create-mode writeback_pending with no document yet", async () => {
+    mockFetch([
+      `event: writeback_pending\ndata: ${JSON.stringify({ mode: "create", document_id: null, filename: null, version: null })}\n\n`,
+      sseToken("FILENAME: notes.md\nSUMMARY:\nYour notes.\n\nDOCUMENT:\n# Notes"),
+      sseMetadata(),
+      sseWriteback({
+        status: "created",
+        document_id: "new-doc",
+        filename: "notes.md",
+        version: 1,
+        persisted_content: "Created `notes.md` in your workspace.",
+      }),
+      sseDone(),
+    ]);
+
+    const { result } = renderHook(() => useStreamingChat());
+
+    await act(async () => {
+      await result.current.sendMessage(defaultParams);
+    });
+
+    expect(result.current.writebackPending).toEqual({ mode: "create", documentId: null, filename: null });
+    const wb = result.current.finalMetadata?.workspace_document_writeback;
+    expect(wb?.status).toBe("created");
+    expect(wb?.document_id).toBe("new-doc");
+  });
+
   it("resets writebackPending at the start of a new sendMessage", async () => {
     // First message sets writebackPending
     mockFetch([
