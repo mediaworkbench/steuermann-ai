@@ -52,7 +52,9 @@ def test_context_window_detection():
 @pytest.mark.parametrize("llm_provider", ["lmstudio", "openai"])
 def test_memory_extraction_gets_key_and_instructions(monkeypatch, llm_provider):
     captured = {}
-    memory = SimpleNamespace(from_config=lambda config: captured.update(config) or object())
+    memory = SimpleNamespace(
+        from_config=lambda config: captured.update(config) or SimpleNamespace(llm=SimpleNamespace(generate_response=None))
+    )
     monkeypatch.setitem(sys.modules, "mem0", SimpleNamespace(Memory=memory))
 
     Mem0MemoryBackend(

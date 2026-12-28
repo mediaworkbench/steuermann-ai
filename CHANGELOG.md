@@ -9,6 +9,7 @@
 - fix: embedding servers that require a key now work: set `api_key` for the `embedding` role. The key of the chat provider is no longer sent to a different embedding server.
 - fix: with a provider that requires a key, the model list, the check of the preferred model, the context window size and learning memories through LM Studio work as well.
 - fix: the profile's instructions for learning memories (`memory.mem0.custom_instructions`) also apply with LM Studio; facts such as a diet and an allergy are now saved as separate memories.
+- fix: messages without anything worth remembering, such as "What is 12*12?", are no longer saved word for word as memories. The message itself is only kept when the memory model fails.
 - improvement: default passwords are reported in the log at start-up in development mode, too.
 - fix: the assistant can read WebP pictures, upside-down phone photos and pictures with a transparent background; they gave an error, a jumbled text or "no text found".
 - fix: a tool in the settings is switched off with the first click; tools that had never been changed needed two.

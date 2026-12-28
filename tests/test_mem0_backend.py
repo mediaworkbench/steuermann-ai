@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 import pytest
 
 from universal_agentic_framework.memory.backend import MemoryRatingBackend
-from universal_agentic_framework.memory.mem0_backend import Mem0MemoryBackend
+from universal_agentic_framework.memory.mem0_backend import Mem0MemoryBackend, _reject_unreadable_extractions
 
 
 # ---------------------------------------------------------------------------
@@ -212,7 +213,7 @@ def test_mem0_embedder_model_is_passed_verbatim(monkeypatch):
         @staticmethod
         def from_config(config):
             captured["config"] = config
-            return _FakeMemory()
+            return SimpleNamespace(llm=SimpleNamespace(generate_response=None))
 
     import sys
     import types
@@ -659,12 +660,58 @@ def test_upsert_empty_infer_result_for_known_fact_writes_nothing():
     assert len(backend._memory._store) == before  # no verbatim duplicate
 
 
-def test_upsert_empty_infer_result_for_new_fact_falls_back_to_verbatim():
+def test_upsert_message_without_a_fact_writes_nothing():
     backend = Mem0MemoryBackend(**{**_COMMON_KWARGS, "client": _NothingNewFakeMemory()})
 
+    record = backend.upsert("u1", "What is 12*12?")
+
+    assert backend._memory._store == {}
+    assert record.metadata["memory_id"] == ""
+
+
+class _FailingFakeMemory(_FakeMemory):
+    """Mem0 raises when the extraction model can't be reached or its answer can't be read."""
+
+    def add(self, text: Any, *, user_id: str, metadata: Optional[dict] = None, infer: bool = True) -> dict:
+        if infer:
+            raise RuntimeError("LLM extraction failed: unreachable")
+        return super().add(text, user_id=user_id, metadata=metadata, infer=infer)
+
+
+def test_upsert_keeps_the_message_when_extraction_failed():
+    backend = Mem0MemoryBackend(**{**_COMMON_KWARGS, "client": _FailingFakeMemory()})
+
     backend.upsert("u1", "user lives in Hamburg")
+    backend.upsert("u1", "user lives in Hamburg")  # already kept: not stored twice
 
     assert [v["memory"] for v in backend._memory._store.values()] == ["user lives in Hamburg"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "readable"),
+    [
+        ('{"memory": []}', True),
+        ("{}", True),
+        ('```json\n{"memory": [{"id": "0", "text": "User likes tea."}]}\n```', True),
+        ("", False),
+        (None, False),
+        ('{"memory": [{"id": "0", "text": "User lik', False),
+        ("I found nothing to remember.", False),
+        ('{"facts": ["User likes tea."]}', False),
+        ('{"memory": ["User likes tea."]}', False),
+        ("[]", False),
+    ],
+)
+def test_unreadable_extraction_answers_count_as_failure(answer, readable):
+    memory = SimpleNamespace(llm=SimpleNamespace(generate_response=lambda **kwargs: answer))
+    _reject_unreadable_extractions(memory)
+
+    if readable:
+        assert memory.llm.generate_response(messages=[], response_format={"type": "json_object"}) == answer
+    else:
+        with pytest.raises(ValueError):
+            memory.llm.generate_response(messages=[], response_format={"type": "json_object"})
+    assert memory.llm.generate_response(messages=[]) == answer  # other calls are left alone
 
 
 def test_normalize_item_keeps_real_last_accessed():
@@ -679,7 +726,7 @@ def test_normalize_item_keeps_real_last_accessed():
 
 
 def test_already_known_ignores_hits_without_a_score():
-    class _UnscoredMemory(_NothingNewFakeMemory):
+    class _UnscoredMemory(_FailingFakeMemory):
         def search(self, query, **kwargs):
             return {"results": [{"id": "x", "memory": "something else", "user_id": "u1"}]}
 

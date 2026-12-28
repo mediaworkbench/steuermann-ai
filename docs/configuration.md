@@ -242,6 +242,7 @@ memory:
 **Mem0 extraction behavior:**
 
 - `memory.mem0.infer_enabled: true` enables Mem0 extraction/deduplication and structured memory updates.
+- A message in which the model finds no new fact is not stored. If the model can't be reached or its answer can't be read, the message itself is stored instead.
 - `memory.mem0.infer_enabled: false` skips extraction and stores summary text verbatim via fallback path.
 - Mem0 extraction uses the model configured for `llm.roles.auxiliary`.
 - For local models, use a sufficiently large context window for extraction workloads (practical baseline: 16k minimum, 32k preferred).

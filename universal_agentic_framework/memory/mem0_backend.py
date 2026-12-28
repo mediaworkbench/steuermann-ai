@@ -47,6 +47,33 @@ from .linking import MemoryCoOccurrenceTracker
 logger = structlog.get_logger(__name__)
 
 
+def _reject_unreadable_extractions(memory: Any) -> None:
+    """Make ``memory.add`` raise when the model's extraction answer can't be read.
+
+    Mem0 raises when the model call fails, but turns an answer it can't parse (empty, cut
+    off, other shape) into "no facts found", which would lose the message silently.
+    """
+    generate = memory.llm.generate_response
+
+    def checked(*args: Any, **kwargs: Any) -> Any:
+        answer = generate(*args, **kwargs)
+        if kwargs.get("response_format"):  # only the extraction asks for JSON
+            from mem0.memory.utils import extract_json, remove_code_blocks
+
+            text = remove_code_blocks(answer or "")
+            try:
+                parsed = json.loads(text, strict=False)
+            except json.JSONDecodeError:
+                parsed = json.loads(extract_json(text), strict=False)
+            facts = parsed.get("memory", None if parsed else []) if isinstance(parsed, dict) else None
+            readable = isinstance(facts, list) and all(isinstance(fact, dict) for fact in facts)
+            if not readable or (facts and not any(fact.get("text") for fact in facts)):
+                raise ValueError("unexpected shape of the extraction answer")
+        return answer
+
+    memory.llm.generate_response = checked
+
+
 class Mem0MemoryBackend(MemoryBackend):
     """Mem0 OSS adapter in embedded mode with Qdrant vector storage.
 
@@ -172,6 +199,7 @@ class Mem0MemoryBackend(MemoryBackend):
                 from mem0 import Memory
 
                 self._memory = Memory.from_config(config)
+                _reject_unreadable_extractions(self._memory)
             except Exception as exc:
                 raise RuntimeError(f"Failed to initialize Mem0 memory backend: {exc}") from exc
 
@@ -905,42 +933,21 @@ class Mem0MemoryBackend(MemoryBackend):
         else:
             logger.info("mem0_infer_disabled_storing_verbatim", user_id=user_id)
 
-        # Detect silent inference failure: Mem0 swallows LLM errors internally (e.g. when
-        # the local model rejects `response_format=json_object`) and returns an empty result
-        # without raising. Treat any empty response as a failed inference and fall back.
-        def _is_empty_response(r: Any) -> bool:
-            if r is None:
-                return True
-            if isinstance(r, list) and len(r) == 0:
-                return True
-            if isinstance(r, dict):
-                results = r.get("results")
-                if results is not None and isinstance(results, list) and len(results) == 0:
-                    return True
-            return False
-
-        if _is_empty_response(add_response) and self.infer_enabled and self._already_known(text, user_id):
-            # An empty result is ALSO what Mem0 returns when inference ran fine and found
-            # nothing new (all facts already stored). Storing verbatim then would write a
-            # duplicate every time the user restates a known fact.
+        if self.infer_enabled and (
+            # No answer: extraction failed, so don't store a known message a second time.
+            self._already_known(text, user_id)
+            if add_response is None
+            # An answer without results: the message holds no fact, or none that is new.
+            else not self._extract_results(add_response)
+        ):
             logger.info("mem0_infer_nothing_new", user_id=user_id)
             payload["memory_id"] = ""
             return MemoryRecord(user_id=user_id, text=text, metadata=payload)
 
-        if _is_empty_response(add_response):
-            # Graceful degradation: store summary text verbatim without inference.
+        if add_response is None:
+            # Extraction failed or is switched off: keep the text itself.
             if self.infer_enabled:
-                logger.warning(
-                    "mem0_infer_fallback_verbatim",
-                    user_id=user_id,
-                    reason="empty_or_failed_inference",
-                )
-            else:
-                logger.info(
-                    "mem0_infer_fallback_verbatim",
-                    user_id=user_id,
-                    reason="infer_disabled",
-                )
+                logger.warning("mem0_infer_fallback_verbatim", user_id=user_id, reason="failed_inference")
             verbatim_payload = [{"role": "user", "content": text}]
             try:
                 add_response = self._memory.add(verbatim_payload, user_id=user_id, metadata=payload, infer=False)
