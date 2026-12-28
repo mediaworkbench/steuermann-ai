@@ -41,3 +41,11 @@ test("older rows a long chat did not load, and a partial answer of a shown turn,
   const saved = [row(8, "user"), row(9, "assistant"), row(10, "user", "t"), row(11, "assistant", "t")];
   expect(syncWithSaved(shown, saved, toUi)).toEqual({ messages: shown, continuedElsewhere: false });
 });
+
+test("earlier messages stay on screen while the newest page continues them", () => {
+  const shown: Message[] = [1, 2, 3].map((id) => ({ role: "user", content: `q${id}`, persistedId: id }));
+  const page = [row(3, "user"), row(4, "assistant", "x")];
+  expect(ids(syncWithSaved(shown, page, toUi).messages)).toEqual([1, 2, 3, 4]);
+  // With a gap in between only the page is shown.
+  expect(ids(syncWithSaved(shown, [row(8, "user"), row(9, "assistant")], toUi).messages)).toEqual([8, 9]);
+});

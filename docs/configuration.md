@@ -219,7 +219,7 @@ memory:
   mem0:
     search_limit: 10 # Internal Mem0 retrieval window before local reranking
     infer_enabled: true # Enables Mem0 extraction/inference before persistence
-    custom_instructions: null # Optional extraction guidance for Mem0
+    custom_instructions: null # Optional extra guidance, added before the built-in rules (only facts about the user)
     co_occurrence_fanout_cap: 5 # Maximum related memories appended per retrieval
     co_occurrence_related_top_k_per_memory: 5 # Per-primary-memory related lookup depth
     co_occurrence_prune_interval_seconds: 300 # Maintenance interval for stale edge pruning

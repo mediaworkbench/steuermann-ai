@@ -29,7 +29,7 @@ def test_node_summarize_normalizes_and_prunes_digest_chain(monkeypatch):
         lambda: SimpleNamespace(long_term_memory=True, memory_digest_chain_enabled=True),
     )
     _fake_msg = SimpleNamespace(content="user fact summary", usage_metadata=None)
-    _fake_llm = SimpleNamespace(invoke=lambda msgs: _fake_msg)
+    _fake_llm = SimpleNamespace(invoke=lambda msgs, **_: _fake_msg)
     monkeypatch.setattr(
         graph_builder,
         "get_auxiliary_model",

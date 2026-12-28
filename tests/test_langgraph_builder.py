@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 
 class _FakeChatModel:
-    def invoke(self, prompt: str):
+    def invoke(self, prompt: str, **_: object):
         class _Out:
             content = f"LLM: {prompt}"
 

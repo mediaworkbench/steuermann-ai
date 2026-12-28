@@ -45,6 +45,9 @@ export function ChatInterface() {
     historyStatus,
     historyError,
     reloadHistory,
+    hasEarlier,
+    loadEarlier,
+    earlierCount,
     streamingContent,
     isStreaming,
     streamError,
@@ -115,10 +118,10 @@ export function ChatInterface() {
     isHistoricalAnswer,
     handleSelectEvidence,
     handleJumpToLatest,
-  } = usePanelAnswer(messages, isStreaming, nodeTrace);
+  } = usePanelAnswer(messages, isStreaming, nodeTrace, earlierCount);
 
   const { scrollContainerRef, messagesEndRef, isAtBottom, unreadCount, scrollToBottom, shouldAutoScroll } =
-    useScrollToBottom(messages.length);
+    useScrollToBottom(messages.length - earlierCount); // earlier messages are not new ones
 
   // ── Compact writeback view ────────────────────────────────────────────
   const compactWriteback = resolveCompactWriteback({
@@ -539,6 +542,9 @@ export function ChatInterface() {
             historyStatus={historyStatus}
             historyError={historyError}
             onReloadHistory={reloadHistory}
+            hasEarlier={hasEarlier}
+            onLoadEarlier={loadEarlier}
+            earlierCount={earlierCount}
             loading={loading}
             isStreaming={isStreaming}
             streamingContent={streamingContent}

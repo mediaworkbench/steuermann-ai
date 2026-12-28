@@ -1,10 +1,11 @@
-"""Direct HTTP call for short auxiliary-model tasks (titles, intent checks, dreaming)."""
+"""Calls for short auxiliary-model tasks (titles, intent checks, dreaming, memories)."""
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Callable, Dict
 
 import httpx
+from openai import BadRequestError, UnprocessableEntityError
 
 
 async def post_without_reasoning(
@@ -19,3 +20,16 @@ async def post_without_reasoning(
     if resp.status_code in (400, 422):
         resp = await client.post(url, json=payload, headers=headers)
     return resp
+
+
+def without_reasoning(call: Callable[..., Any], **extra: Any) -> Callable[..., Any]:
+    """``call`` (an OpenAI-SDK based request) with ``extra`` added, which asks reasoning
+    models to skip thinking. Repeated without it when the provider rejects the request."""
+
+    def request(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return call(*args, **kwargs, **extra)
+        except (BadRequestError, UnprocessableEntityError):
+            return call(*args, **kwargs)
+
+    return request

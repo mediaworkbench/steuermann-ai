@@ -52,12 +52,17 @@ def test_context_window_detection():
 @pytest.mark.parametrize("llm_provider", ["lmstudio", "openai"])
 def test_memory_extraction_gets_key_and_instructions(monkeypatch, llm_provider):
     captured = {}
+    create = lambda **kwargs: kwargs  # noqa: E731
+    llm = SimpleNamespace(
+        generate_response=None,
+        client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
+    )
     memory = SimpleNamespace(
-        from_config=lambda config: captured.update(config) or SimpleNamespace(llm=SimpleNamespace(generate_response=None))
+        from_config=lambda config: captured.update(config) or SimpleNamespace(llm=llm)
     )
     monkeypatch.setitem(sys.modules, "mem0", SimpleNamespace(Memory=memory))
 
-    Mem0MemoryBackend(
+    backend = Mem0MemoryBackend(
         host="localhost",
         port=6333,
         collection_prefix="test",
@@ -75,4 +80,24 @@ def test_memory_extraction_gets_key_and_instructions(monkeypatch, llm_provider):
     )
 
     assert captured["llm"]["config"]["api_key"] == "secret"
-    assert captured["custom_instructions"] == "One fact per memory."
+    assert backend._extraction_prompt("").startswith("One fact per memory.")
+    # Extractions don't need the model to think first.
+    assert llm.client.chat.completions.create(model="m") == {"model": "m", "extra_body": {"reasoning_effort": "none"}}
+
+
+def test_without_reasoning_repeats_a_rejected_request():
+    import httpx
+    from openai import BadRequestError
+
+    from universal_agentic_framework.llm.short_call import without_reasoning
+
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        if "extra_body" in kwargs:
+            raise BadRequestError("unknown parameter", response=httpx.Response(400, request=httpx.Request("POST", "http://x")), body=None)
+        return "ok"
+
+    assert without_reasoning(create, extra_body={"reasoning_effort": "none"})(model="m") == "ok"
+    assert calls == [{"model": "m", "extra_body": {"reasoning_effort": "none"}}, {"model": "m"}]

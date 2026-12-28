@@ -1,6 +1,9 @@
 "use client";
 
-import { Bot } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Bot, ChevronUp, LoaderCircle } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { AssistantMessage } from "./AssistantMessage";
 import { UserMessage } from "./UserMessage";
 import { QueuedMessageBubble } from "./QueuedMessageBubble";
@@ -19,6 +22,10 @@ interface MessageListProps {
   historyStatus: HistoryStatus;
   historyError: unknown;
   onReloadHistory: () => void;
+  hasEarlier: boolean;
+  onLoadEarlier: () => Promise<void>;
+  /** Messages put in front since the chat was opened. */
+  earlierCount: number;
   loading: boolean;
   isStreaming: boolean;
   streamingContent: string;
@@ -56,6 +63,9 @@ export function MessageList({
   historyStatus,
   historyError,
   onReloadHistory,
+  hasEarlier,
+  onLoadEarlier,
+  earlierCount,
   loading,
   isStreaming,
   streamingContent,
@@ -85,6 +95,34 @@ export function MessageList({
   showMetrics = true,
 }: MessageListProps) {
   const { t } = useI18n();
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const earlierButtonRef = useRef<HTMLDivElement>(null);
+  // The message that was on top when earlier ones were requested, and where it was.
+  const topRef = useRef<{ element: Element; top: number } | null>(null);
+
+  const showEarlier = async () => {
+    const element = earlierButtonRef.current?.nextElementSibling;
+    topRef.current = element ? { element, top: element.getBoundingClientRect().top } : null;
+    setLoadingEarlier(true);
+    try {
+      await onLoadEarlier();
+    } catch (error) {
+      toast.error(t("chat.earlierFailed"), { description: describeError(error, t) });
+    } finally {
+      setLoadingEarlier(false);
+    }
+  };
+
+  // Keep that message in place, so the earlier ones appear above it.
+  useLayoutEffect(() => {
+    const before = topRef.current;
+    topRef.current = null;
+    if (!before?.element.isConnected) return;
+    scrollContainerRef.current?.scrollBy({
+      top: before.element.getBoundingClientRect().top - before.top,
+      behavior: "instant",
+    });
+  }, [earlierCount, scrollContainerRef]);
 
   return (
     <div
@@ -112,10 +150,24 @@ export function MessageList({
         </div>
       ) : (
         <>
+          {hasEarlier && (
+            <div ref={earlierButtonRef} className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loadingEarlier || loading || isStreaming}
+                onClick={() => void showEarlier()}
+              >
+                {loadingEarlier ? <LoaderCircle size={16} className="animate-spin" /> : <ChevronUp size={16} />}
+                {t("chat.showEarlier")}
+              </Button>
+            </div>
+          )}
           {messages.map((msg, i) =>
             msg.role === "user" ? (
               <UserMessage
-                key={i}
+                key={i - earlierCount}
                 message={msg}
                 index={i}
                 onEdit={onEditAndResend}
@@ -123,7 +175,7 @@ export function MessageList({
               />
             ) : (
               <AssistantMessage
-                key={i}
+                key={i - earlierCount}
                 message={msg}
                 index={i}
                 isFocused={

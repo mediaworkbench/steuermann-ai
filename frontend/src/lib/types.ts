@@ -248,9 +248,14 @@ export interface ConversationListResponse {
   offset: number;
 }
 
-export interface ConversationDetailResponse {
-  conversation: Conversation;
+export interface MessagePage {
   messages: PersistedMessage[];
+  /** The chat has messages before the first one of this page. */
+  has_earlier?: boolean;
+}
+
+export interface ConversationDetailResponse extends MessagePage {
+  conversation: Conversation;
 }
 
 // ── Memory management ────────────────────────────────────────────────

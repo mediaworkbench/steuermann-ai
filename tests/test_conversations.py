@@ -149,9 +149,12 @@ class FakeConversationStore:
         return msg
 
     def get_messages(
-        self, conversation_id: str, limit: int = 500, offset: int = 0, *, latest: bool = False
+        self, conversation_id: str, limit: int = 500, offset: int = 0, *, latest: bool = False,
+        before_id: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         msgs = [m for m in self._messages if m["conversation_id"] == conversation_id]
+        if before_id is not None:
+            msgs = [m for m in msgs if m["id"] < before_id]
         msgs.sort(key=lambda m: m["created_at"])
         if latest:
             end = len(msgs) - offset

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
@@ -38,6 +39,7 @@ from typing import Any, Dict, List, Optional, Set
 import structlog
 
 from universal_agentic_framework.embeddings import normalize_embedding_model_name
+from universal_agentic_framework.llm.short_call import without_reasoning
 
 from .backend import MemoryBackend, MemoryRecord
 from .importance import MemoryImportanceScorer
@@ -47,11 +49,38 @@ from .linking import MemoryCoOccurrenceTracker
 logger = structlog.get_logger(__name__)
 
 
-def _reject_unreadable_extractions(memory: Any) -> None:
-    """Make ``memory.add`` raise when the model's extraction answer can't be read.
+# Mem0's own prompt also stores what the assistant said and every request ("User asked for a
+# poem", yesterday's weather forecast). These rules reach the model after that prompt.
+_EXTRACTION_RULES = """# RULES THAT OVERRIDE EVERYTHING ABOVE
+Store only what the user reveals about themselves, their life or how they want to be answered from now on: facts, preferences, dislikes, plans, dates, people, work, health, decisions, corrections, lasting wishes ("always answer briefly") and things they ask to be remembered. One clear fact per memory.
+In the user's messages "you" is the assistant: "answer me ..." is what the user wants from the assistant, not something the user will do.
+Never store:
+- that the user asked, requested or instructed something ("User asked for a poem", "User requested a summary")
+- anything the assistant said, did, recommended or confirmed
+- general knowledge, weather, search results, calculations, translations or the contents of files
+If nothing is left, answer {"memory": []}. This is the normal case."""
+
+# "User asked for the capital of Peru", but not "User asked to always be answered briefly".
+_ONE_TIME_REQUEST = re.compile(r"(the )?user (has )?(asked|requested|instructed)\b", re.IGNORECASE)
+_LASTING_WISH = re.compile(
+    r"\b(always|never|from now on|future|remember\w*|every|all|answers|replies|responses|addressed|called)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_about_the_user(fact: Dict[str, Any]) -> bool:
+    text = str(fact.get("text") or "").strip()
+    one_time = _ONE_TIME_REQUEST.match(text) and not _LASTING_WISH.search(text)
+    return fact.get("attributed_to") != "assistant" and not one_time
+
+
+def _check_extractions(memory: Any) -> None:
+    """Check the model's extraction answers before ``memory.add`` uses them.
 
     Mem0 raises when the model call fails, but turns an answer it can't parse (empty, cut
-    off, other shape) into "no facts found", which would lose the message silently.
+    off, other shape) into "no facts found", which would lose the message silently: raise
+    instead. Facts about the assistant and one-time requests are left out: small models
+    return them in spite of the rules.
     """
     generate = memory.llm.generate_response
 
@@ -69,6 +98,9 @@ def _reject_unreadable_extractions(memory: Any) -> None:
             readable = isinstance(facts, list) and all(isinstance(fact, dict) for fact in facts)
             if not readable or (facts and not any(fact.get("text") for fact in facts)):
                 raise ValueError("unexpected shape of the extraction answer")
+            kept = [fact for fact in facts if _is_about_the_user(fact)]
+            if len(kept) < len(facts):
+                return json.dumps({**parsed, "memory": kept}, ensure_ascii=False)
         return answer
 
     memory.llm.generate_response = checked
@@ -82,8 +114,7 @@ class Mem0MemoryBackend(MemoryBackend):
     """
 
     # Keep Mem0 extraction prompts bounded for local models with smaller context windows.
-    _INFER_MAX_TOTAL_CHARS = 2800
-    _INFER_MAX_MESSAGE_CHARS = 900
+    _INFER_MAX_CHARS = 900
     _TRUNCATION_SUFFIX = "\n[truncated]"
 
     def __init__(
@@ -135,6 +166,7 @@ class Mem0MemoryBackend(MemoryBackend):
 
         normalized_embedding_model = normalize_embedding_model_name(embedding_model)
 
+        self._custom_instructions = (custom_instructions or "").strip()
         config: Dict[str, Any] = {
             "vector_store": {
                 "provider": "qdrant",
@@ -187,8 +219,6 @@ class Mem0MemoryBackend(MemoryBackend):
             config["embedder"]["config"]["openai_base_url"] = embedding_remote_endpoint
 
         config["embedder"]["config"]["api_key"] = embedding_api_key or "not-needed"
-        if custom_instructions:
-            config["custom_instructions"] = custom_instructions
 
         if self._client_override is not None:
             self._memory = self._client_override
@@ -199,7 +229,12 @@ class Mem0MemoryBackend(MemoryBackend):
                 from mem0 import Memory
 
                 self._memory = Memory.from_config(config)
-                _reject_unreadable_extractions(self._memory)
+                _check_extractions(self._memory)
+                # Thinking was most of the output and kept a local model busy for seconds.
+                completions = self._memory.llm.client.chat.completions
+                completions.create = without_reasoning(
+                    completions.create, extra_body={"reasoning_effort": "none"}
+                )
             except Exception as exc:
                 raise RuntimeError(f"Failed to initialize Mem0 memory backend: {exc}") from exc
 
@@ -254,33 +289,22 @@ class Mem0MemoryBackend(MemoryBackend):
         return (content[:clip]).rstrip() + self._TRUNCATION_SUFFIX
 
     def _build_infer_payload(self, messages: List[Dict[str, str]], summary_text: str) -> List[Dict[str, str]]:
-        """Compact conversational payload to stay within local model context constraints."""
-        trimmed: List[Dict[str, str]] = []
-        remaining = self._INFER_MAX_TOTAL_CHARS
+        """Only the user's newest message. Earlier ones had their own update and would be stored
+        again; the answer would turn "I will always answer in bullet points" into something
+        the user does. What the message refers to is in the summarize step's finding."""
+        newest = next((m["content"] for m in reversed(messages) if m["role"] == "user" and m["content"]), "")
+        return [{"role": "user", "content": self._truncate_for_infer(newest or summary_text, self._INFER_MAX_CHARS)}]
 
-        # Preserve recency by walking backwards and prepending accepted items.
-        for item in reversed(messages):
-            role = str(item.get("role") or "user")
-            content = str(item.get("content") or "")
-            if not content:
-                continue
-
-            if remaining <= 0:
-                break
-
-            per_message_limit = min(self._INFER_MAX_MESSAGE_CHARS, remaining)
-            clipped = self._truncate_for_infer(content, per_message_limit)
-            if not clipped:
-                continue
-
-            trimmed.insert(0, {"role": role, "content": clipped})
-            remaining -= len(clipped)
-
-        if trimmed:
-            return trimmed
-
-        # Always provide at least the summary text when message payload is empty/fully trimmed.
-        return [{"role": "user", "content": self._truncate_for_infer(summary_text, self._INFER_MAX_MESSAGE_CHARS)}]
+    def _extraction_prompt(self, finding: str) -> str:
+        """The instructions for one extraction: the profile's own, the rules, and what the
+        summarize step already found (small models miss facts next to a question)."""
+        hint = (
+            f"A first look found this about the user: {finding}\n"
+            "Store it as well unless the rules exclude it."
+            if finding
+            else ""
+        )
+        return "\n\n".join(part for part in (self._custom_instructions, _EXTRACTION_RULES, hint) if part)
 
     def _merge_metadata(self, memory_id: str, metadata: Dict[str, Any]) -> Dict[str, Any]:
         merged = dict(metadata)
@@ -902,8 +926,6 @@ class Mem0MemoryBackend(MemoryBackend):
             )
             payload.setdefault("digest_chain_length", len(trimmed_chain))
 
-        # Use structured exchange messages when provided (richer context for Mem0 inference),
-        # otherwise wrap the summary text as a single user message.
         message_payload = self._normalize_message_payload(messages, text)
         infer_payload = self._build_infer_payload(message_payload, text)
 
@@ -916,6 +938,7 @@ class Mem0MemoryBackend(MemoryBackend):
                     user_id=user_id,
                     metadata=payload,
                     infer=True,
+                    prompt=self._extraction_prompt(self._truncate_for_infer(text, 600) if messages else ""),
                 )
             except (json.JSONDecodeError, ValueError, KeyError) as exc:
                 logger.warning(

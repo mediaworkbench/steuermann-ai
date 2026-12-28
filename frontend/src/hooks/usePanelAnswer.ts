@@ -23,17 +23,21 @@ export function usePanelAnswer(
   messages: Message[],
   isStreaming: boolean,
   nodeTrace: NodeTraceEntry[],
+  earlierCount: number,
 ): UsePanelAnswerResult {
   const { activeId, setWorkspaceSidebarOpen } = useConversationContext();
   const { setActiveTab: setWorkspaceTab } = useWorkspacePanel();
 
-  const [focusedAnswerIndex, setFocusedAnswerIndex] = useState<number | null>(null);
+  // Counted from the messages loaded first, so it stays on the same answer when earlier
+  // messages are put in front (`earlierCount`).
+  const [focusedPosition, setFocused] = useState<number | null>(null);
+  const focusedAnswerIndex = focusedPosition === null ? null : focusedPosition + earlierCount;
 
   // Reset focus on conversation switch
-  useEffect(() => setFocusedAnswerIndex(null), [activeId]);
+  useEffect(() => setFocused(null), [activeId]);
 
   // Reset focus at the start of every new turn (rising edge of isStreaming)
-  useEdgeEffect(isStreaming, { onRising: () => setFocusedAnswerIndex(null) });
+  useEdgeEffect(isStreaming, { onRising: () => setFocused(null) });
 
   const lastAssistantIndex = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -71,13 +75,13 @@ export function usePanelAnswer(
       setWorkspaceTab(tab);
       setWorkspaceSidebarOpen(true);
       if (tab !== "documents") {
-        setFocusedAnswerIndex(index === lastAssistantIndex ? null : index);
+        setFocused(index === lastAssistantIndex ? null : index - earlierCount);
       }
     },
-    [setWorkspaceTab, setWorkspaceSidebarOpen, lastAssistantIndex],
+    [setWorkspaceTab, setWorkspaceSidebarOpen, lastAssistantIndex, earlierCount],
   );
 
-  const handleJumpToLatest = useCallback(() => setFocusedAnswerIndex(null), []);
+  const handleJumpToLatest = useCallback(() => setFocused(null), []);
 
   return {
     focusedAnswerIndex,

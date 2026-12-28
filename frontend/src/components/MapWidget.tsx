@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { StyleSpecification } from "maplibre-gl";
 import type { MapData } from "@/lib/types";
+import { LoadError } from "@/components/product/LoadError";
 import { useI18n } from "@/hooks/useI18n";
 import {
   OPENFREEMAP_STYLE,
@@ -44,6 +45,8 @@ interface Props {
 export function MapWidget({ data }: Props) {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -89,6 +92,7 @@ export function MapWidget({ data }: Props) {
         //    MapLibre v3.x silently coerced nulls; v4.x is strict.
         if (!cachedStyle) {
           const styleResp = await fetch(OPENFREEMAP_STYLE);
+          if (!styleResp.ok) throw new Error(`Map style: HTTP ${styleResp.status}`);
           const styleJson = await styleResp.json();
           delete styleJson.terrain;
           if (styleJson.sources) {
@@ -235,10 +239,12 @@ export function MapWidget({ data }: Props) {
             );
           }
         });
-      } catch {
-        // Style fetch or MapLibre init failed — container stays blank.
+      } catch (error) {
+        // Style fetch or MapLibre init failed.
         mapInstance?.remove();
         mapInstance = null;
+        console.error("Map could not be shown:", error);
+        if (!cancelled) setFailed(true);
       }
     })();
 
@@ -246,7 +252,7 @@ export function MapWidget({ data }: Props) {
       cancelled = true;
       mapInstance?.remove();
     };
-  }, [data]);
+  }, [data, attempt]);
 
   return (
     <div
@@ -254,6 +260,18 @@ export function MapWidget({ data }: Props) {
       style={{ height: "192px" }}
     >
       <div ref={containerRef} className="rounded-lg overflow-hidden" style={{ width: "100%", height: "100%" }} />
+
+      {failed && (
+        <div className="absolute inset-0 flex items-center justify-center p-4">
+          <LoadError
+            message={t("workspace.mapFailed")}
+            onRetry={() => {
+              setFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+          />
+        </div>
+      )}
 
       {data.type === "distance" && data.distance_km != null && (
         <div className="absolute bottom-6 left-2 rounded bg-foreground/60 px-2 py-0.5 text-xs font-medium text-background">

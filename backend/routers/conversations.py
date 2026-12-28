@@ -27,6 +27,9 @@ _PROFILE_ID = os.getenv("PROFILE_ID", "starter")
 
 logger = logging.getLogger(__name__)
 
+# A chat is loaded from its end; the UI fetches earlier pages on request.
+MESSAGE_PAGE_SIZE = 500
+
 router = APIRouter(
     prefix="/api/conversations",
     tags=["conversations"],
@@ -103,9 +106,13 @@ class ConversationListResponse(BaseModel):
     offset: int
 
 
-class ConversationDetailResponse(BaseModel):
-    conversation: ConversationResponse
+class MessagePageResponse(BaseModel):
     messages: List[MessageResponse]
+    has_earlier: bool = False
+
+
+class ConversationDetailResponse(MessagePageResponse):
+    conversation: ConversationResponse
 
 
 class AttachmentResponse(BaseModel):
@@ -217,19 +224,38 @@ def list_conversations(
     }
 
 
+def _newest_messages(store: Any, conversation_id: str, **where: Any) -> Dict[str, Any]:
+    """The newest page of messages, and whether there are earlier ones."""
+    rows = store.get_messages(conversation_id, limit=MESSAGE_PAGE_SIZE + 1, latest=True, **where)
+    return {"messages": rows[-MESSAGE_PAGE_SIZE:], "has_earlier": len(rows) > MESSAGE_PAGE_SIZE}
+
+
 @router.get("/{conversation_id}", response_model=ConversationDetailResponse)
 def get_conversation(
     conversation_id: str,
     request: Request,
     current_user: CurrentUser = Depends(resolve_current_user),
 ):
-    """Get a conversation with its full message history."""
+    """Get a conversation with its newest messages (``has_earlier``: there are more)."""
     store = _get_store(request)
     conv = store.get_conversation(conversation_id, current_user.user_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    messages = store.get_messages(conversation_id, latest=True)
-    return {"conversation": conv, "messages": messages}
+    return {"conversation": conv, **_newest_messages(store, conversation_id)}
+
+
+@router.get("/{conversation_id}/messages", response_model=MessagePageResponse)
+def get_earlier_messages(
+    conversation_id: str,
+    request: Request,
+    before_id: int = Query(description="Return the messages before this one"),
+    current_user: CurrentUser = Depends(resolve_current_user),
+):
+    """The messages before ``before_id``, for chats longer than one page."""
+    store = _get_store(request)
+    if not store.get_conversation(conversation_id, current_user.user_id):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return _newest_messages(store, conversation_id, before_id=before_id)
 
 
 @router.patch("/{conversation_id}", response_model=ConversationResponse)

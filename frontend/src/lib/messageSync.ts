@@ -43,8 +43,12 @@ export function syncWithSaved(
   });
 
   if (!continuedElsewhere) return { messages: changed ? matched : shown, continuedElsewhere };
+  // Rows from before the saved page, loaded with "show earlier messages", stay as long as
+  // the page continues them without a gap.
+  const first = saved[0]?.id;
+  const earlier = ids.has(first) ? matched.slice(0, matched.findIndex((m) => m.persistedId === first)) : [];
   return {
-    messages: [...saved.map(toUi), ...matched.filter((m) => m.persistedId == null)],
+    messages: [...earlier, ...saved.map(toUi), ...matched.filter((m) => m.persistedId == null)],
     continuedElsewhere,
   };
 }

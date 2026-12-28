@@ -50,6 +50,7 @@ from universal_agentic_framework.llm.budget import (
     estimate_tokens,
 )
 from universal_agentic_framework.llm.factory import LLMFactory
+from universal_agentic_framework.llm.short_call import without_reasoning
 from universal_agentic_framework.config import get_active_profile_id, load_core_config, load_tools_config, load_features_config
 from universal_agentic_framework.memory.nodes import load_memory_node, update_memory_node
 from universal_agentic_framework.orchestration.procedural_node import node_load_procedural
@@ -2153,16 +2154,24 @@ def node_summarize(state: GraphState) -> GraphState:
         else:
             _i -= 1
     _exchange_pairs.reverse()
-    _exchange_text = "\n\n".join(
-        f"User: {u}\nAssistant: {a}" for u, a in _exchange_pairs
-    ) if _exchange_pairs else ""
+    # Earlier exchanges had their own update; they only explain what the new message refers to.
+    # Short on purpose: with more rules or the answer included, small models miss facts that
+    # stand next to a question ("I'm a nurse, translate this").
+    _earlier = "\n".join(f"User: {u}\nAssistant: {a}" for u, a in _exchange_pairs[:-1])
+    _context = (
+        f"Earlier messages, only to understand what the new message refers to:\n{_earlier}\n\n"
+        if _earlier
+        else ""
+    )
     prompt = (
-        "Extract facts about the user from this conversation.\n"
-        "Focus ONLY on what the USER stated: preferences, personal information, goals, "
-        "constraints, corrections, and context they provided.\n"
-        "Ignore assistant explanations. If no user facts are present, respond with 'No user facts'.\n"
-        "Respond with a single concise statement.\n\n"
-        f"{_exchange_text}"
+        f"{_context}New message from the user:\n{_exchange_pairs[-1][0] if _exchange_pairs else ''}\n\n"
+        "Extract the facts about the user from the new message.\n"
+        "Focus ONLY on what the USER stated about themselves: preferences, personal information, "
+        "people in their life, plans, dates, goals, constraints, corrections, lasting wishes "
+        "about how to be answered, and things they ask to be remembered.\n"
+        "A request for right now is not a fact. If no user facts are present, respond with "
+        "'No user facts'.\n"
+        "Respond with one concise statement that names every fact."
     )
 
     input_tokens = estimate_content_tokens(prompt)
@@ -2170,7 +2179,7 @@ def node_summarize(state: GraphState) -> GraphState:
     with track_node_execution(profile_name, "summarize"):
         try:
             from langchain_core.messages import HumanMessage as _HumanMessage
-            out = model.invoke([_HumanMessage(content=prompt)])
+            out = without_reasoning(model.invoke, reasoning_effort="none")([_HumanMessage(content=prompt)])
             _raw_content = out.content
             if isinstance(_raw_content, list):
                 _raw_content = "".join(

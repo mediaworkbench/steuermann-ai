@@ -13,13 +13,13 @@ import { toast } from "sonner";
 import { useConversationContext } from "@/components/LayoutShell";
 import { useI18n } from "@/hooks/useI18n";
 import { useStreamingChat } from "@/hooks/useStreamingChat";
-import { fetchConversation, loadConversation } from "@/lib/api";
+import { fetchConversation, loadConversation, loadEarlierMessages } from "@/lib/api";
 import { toUiMessage } from "@/lib/messageMapping";
 import { syncWithSaved } from "@/lib/messageSync";
 import { isPostResponseNode } from "@/lib/nodeTrace";
 import { describeError } from "@/lib/requestErrors";
 import type { StreamOutcome, WritebackPending } from "@/hooks/useStreamingChat";
-import type { ChatResponse, Message, NodeTraceEntry, PersistedMessage } from "@/lib/types";
+import type { ChatResponse, Message, MessagePage, NodeTraceEntry, PersistedMessage } from "@/lib/types";
 
 // ── Helpers (moved from ChatInterface) ──────────────────────────────────
 
@@ -76,6 +76,12 @@ interface ChatSessionValue {
   historyError: unknown;
   /** Loads the open chat again after it could not be loaded. */
   reloadHistory: () => void;
+  /** The chat is longer than what is on screen. */
+  hasEarlier: boolean;
+  /** Puts the previous page of messages in front. Throws when it can't be loaded. */
+  loadEarlier: () => Promise<void>;
+  /** How many messages `loadEarlier` has put in front, i.e. how far the positions moved. */
+  earlierCount: number;
   isStreaming: boolean;
   streamingContent: string;
   thinkingContent: string;
@@ -137,6 +143,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     : history?.convId === activeId
       ? history.status
       : "loading";
+  const [hasEarlier, setHasEarlier] = useState(false);
+  const [earlierCount, setEarlierCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [contextTokens, setContextTokens] = useState<number>(0);
   const [contextBreakdown, setContextBreakdown] = useState<ChatResponse["metadata"]["context_breakdown"] | null>(null);
@@ -189,10 +197,13 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     activeIdRef.current = activeId;
     activeConvTitleRef.current = activeConversation?.title;
     isStreamingRef.current = isStreaming;
+    messagesRef.current = messages;
   });
+  const messagesRef = useRef<Message[]>([]);
   // Snapshot of the streaming conversation's optimistic messages, restored when
   // the user navigates back to it mid-stream (messages state is single-slot).
   const streamMsgsRef = useRef<Message[]>([]);
+  const streamHasEarlierRef = useRef(false);
 
   // ── Follow-up queue ────────────────────────────────────────────────────
   // One queued message the user typed while a stream was in flight. Read from
@@ -247,6 +258,38 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
   // ── Matching the screen with the saved messages ────────────────────────
   const toUi = useCallback((row: PersistedMessage) => toUiMessage(row, formatTime, t), [formatTime, t]);
 
+  const showSaved = useCallback(
+    (page: MessagePage) => {
+      const matched = (shown: Message[]) => syncWithSaved(shown, page.messages, toUi).messages;
+      setMessages(matched);
+      // With earlier pages on screen, this page says nothing about what comes before them.
+      if (matched(messagesRef.current)[0]?.persistedId === page.messages[0]?.id) {
+        setHasEarlier(Boolean(page.has_earlier));
+      }
+    },
+    [toUi],
+  );
+
+  const loadEarlier = useCallback(async () => {
+    const convId = activeIdRef.current;
+    const first = messagesRef.current[0]?.persistedId;
+    if (!convId || first == null) return;
+    const sends = sendCountRef.current;
+    const page = await loadEarlierMessages(convId, first);
+    // A message sent meanwhile counts on the positions staying as they are.
+    if (
+      activeIdRef.current !== convId ||
+      sendBusyRef.current ||
+      sendCountRef.current !== sends ||
+      messagesRef.current[0]?.persistedId !== first
+    ) {
+      return;
+    }
+    setMessages((prev) => [...page.messages.map(toUi), ...prev]);
+    setEarlierCount((n) => n + page.messages.length);
+    setHasEarlier(Boolean(page.has_earlier));
+  }, [toUi]);
+
   /** Fetches the chat and takes over the saved ids (and what other tabs added). Not
    *  while a message is being sent: a list from before would bring back replaced ones. */
   const syncMessages = useCallback(
@@ -261,11 +304,11 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         sendCountRef.current === sends &&
         activeIdRef.current === convId
       ) {
-        setMessages((prev) => syncWithSaved(prev, detail.messages, toUi).messages);
+        showSaved(detail);
       }
       return detail;
     },
-    [toUi],
+    [showSaved],
   );
 
   const syncTurn = useCallback(
@@ -334,6 +377,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
   useEffect(() => {
     if (!activeId) {
       setMessages([]);
+      setHasEarlier(false);
+      setEarlierCount(0);
       setWorkspaceSidebarOpen(false);
       setContextTokens(0);
       // Navigation never aborts an in-flight stream (only an explicit user Stop
@@ -353,6 +398,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     // the DB has no rows yet (persistence happens on [DONE]).
     if (activeId === streamConversationRef.current && isStreamingRef.current) {
       setMessages(streamMsgsRef.current);
+      setHasEarlier(streamHasEarlierRef.current);
+      setEarlierCount(0);
       setHistory({ convId: activeId, status: "ready" });
       return;
     }
@@ -365,6 +412,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     // scroll anchoring in ChatInterface keys off the first non-empty render, so
     // a stale in-between render would otherwise anchor against the wrong DOM.
     setMessages([]);
+    setHasEarlier(false);
+    setEarlierCount(0);
     setHistory({ convId: activeId, status: "loading" });
     let cancelled = false;
     (async () => {
@@ -391,6 +440,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       // has no per-section split until its next turn.
       setContextBreakdown(null);
       setMessages(loadedMessages);
+      setHasEarlier(Boolean(detail.has_earlier));
       setHistory({ convId: activeId, status: "ready" });
       if (detail.messages.length === 0) {
         setWorkspaceSidebarOpen(false);
@@ -579,11 +629,11 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         try {
           for (const wait of TURN_SYNC_DELAYS_MS.slice(0, 3)) {
             if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
-            const { messages: saved } = await loadConversation(activeId);
+            const detail = await loadConversation(activeId);
             if (activeIdRef.current !== activeId) return giveBack();
-            const synced = syncWithSaved(messages, saved, toUi);
+            const synced = syncWithSaved(messages, detail.messages, toUi);
             if (synced.continuedElsewhere) {
-              setMessages(synced.messages);
+              showSaved(detail);
               toast.info(t("chat.continuedElsewhere"));
               return giveBack();
             }
@@ -609,6 +659,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         }
       }
       streamConversationRef.current = convId;
+      streamHasEarlierRef.current = hasEarlier;
       setStreamConvId(convId);
 
       // Seed a truncated client placeholder for an untitled conversation *before*
@@ -710,6 +761,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       discardConversation,
       keepUnsent,
       historyStatus,
+      hasEarlier,
+      showSaved,
       toUi,
     ],
   );
@@ -732,6 +785,9 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     historyStatus,
     historyError: historyStatus === "error" ? history?.error : null,
     reloadHistory,
+    hasEarlier,
+    loadEarlier,
+    earlierCount,
     isStreaming: streamOnActive && isStreaming,
     streamingContent: streamOnActive ? streamingContent : "",
     thinkingContent: streamOnActive ? thinkingContent : "",

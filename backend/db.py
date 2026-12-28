@@ -2583,22 +2583,30 @@ class ConversationStore:
         return int(row[0]) if row and row[0] is not None else 0
 
     def get_messages(
-        self, conversation_id: str, limit: int = 500, offset: int = 0, *, latest: bool = False
+        self, conversation_id: str, limit: int = 500, offset: int = 0, *, latest: bool = False,
+        before_id: Optional[int] = None,
     ) -> list[Dict[str, Any]]:
         """Messages in chronological order.
 
         ``latest=False`` pages from the start of the conversation; ``latest=True`` takes
         the newest ``limit`` messages (``offset`` counted back from the end) — what the
         chat view and every "most recent …" lookup wants once a chat outgrows ``limit``.
+        ``before_id`` only considers the messages before that one (none if it is gone).
         """
         columns = """id, conversation_id, role, content, tokens_used, model_name,
                    response_time_ms, tools_used, feedback, metadata, created_at"""
+        where, params = "conversation_id = %s", [conversation_id]
+        if before_id is not None:
+            where += """ AND (created_at, id) < (
+                SELECT created_at, id FROM messages WHERE id = %s AND conversation_id = %s
+            )"""
+            params += [before_id, conversation_id]
         if latest:
             statement = f"""
                 SELECT * FROM (
                     SELECT {columns}
                     FROM messages
-                    WHERE conversation_id = %s
+                    WHERE {where}
                     ORDER BY created_at DESC, id DESC
                     LIMIT %s OFFSET %s
                 ) newest
@@ -2608,13 +2616,13 @@ class ConversationStore:
             statement = f"""
                 SELECT {columns}
                 FROM messages
-                WHERE conversation_id = %s
+                WHERE {where}
                 ORDER BY created_at ASC, id ASC
                 LIMIT %s OFFSET %s;
             """
         with self._db_pool.connection() as conn:
             with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
-                cur.execute(statement, (conversation_id, limit, offset))
+                cur.execute(statement, (*params, limit, offset))
                 rows = cur.fetchall()
         return [_normalize_message_row(r) for r in rows]
 

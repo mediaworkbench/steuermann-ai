@@ -32,6 +32,7 @@ class _FakeMemory:
         user_id: str,
         metadata: Optional[dict] = None,
         infer: bool = True,
+        prompt: Optional[str] = None,
     ) -> dict:
         if isinstance(text, list):
             text_value = "\n".join(

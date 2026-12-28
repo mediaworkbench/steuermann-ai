@@ -5,6 +5,7 @@ a live Qdrant or LLM instance.
 """
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from universal_agentic_framework.memory.backend import MemoryRatingBackend
-from universal_agentic_framework.memory.mem0_backend import Mem0MemoryBackend, _reject_unreadable_extractions
+from universal_agentic_framework.memory.mem0_backend import Mem0MemoryBackend, _check_extractions, _is_about_the_user
 
 
 # ---------------------------------------------------------------------------
@@ -44,8 +45,10 @@ class _FakeMemory:
         user_id: str,
         metadata: Optional[dict] = None,
         infer: bool = True,
+        prompt: Optional[str] = None,
     ) -> dict:
         self.last_add_infer = infer
+        self.last_add_prompt = prompt
         self.last_add_payload = text
         if isinstance(text, list):
             # Mem0 canonical call path: list of chat-style messages.
@@ -213,7 +216,9 @@ def test_mem0_embedder_model_is_passed_verbatim(monkeypatch):
         @staticmethod
         def from_config(config):
             captured["config"] = config
-            return SimpleNamespace(llm=SimpleNamespace(generate_response=None))
+            completions = SimpleNamespace(create=None)
+            client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+            return SimpleNamespace(llm=SimpleNamespace(generate_response=None, client=client))
 
     import sys
     import types
@@ -263,8 +268,7 @@ def test_upsert_normalizes_message_payload_content_shapes():
 
     payload = backend._memory.last_add_payload
     assert isinstance(payload, list)
-    assert payload[0] == {"role": "user", "content": "alpha\nbeta"}
-    assert payload[1] == {"role": "assistant", "content": "gamma"}
+    assert payload == [{"role": "user", "content": "alpha\nbeta"}]
 
 
 def test_upsert_compacts_infer_payload_for_long_messages():
@@ -287,7 +291,7 @@ def test_upsert_compacts_infer_payload_for_long_messages():
     assert payload
 
     total_chars = sum(len(str(item.get("content") or "")) for item in payload if isinstance(item, dict))
-    assert total_chars <= backend._INFER_MAX_TOTAL_CHARS
+    assert total_chars <= backend._INFER_MAX_CHARS
 
     # At least one payload entry should indicate truncation for oversized content.
     assert any(
@@ -643,7 +647,7 @@ def test_multiple_users_isolated():
 class _NothingNewFakeMemory(_FakeMemory):
     """Mem0 with infer=True returns an empty result when every fact is already stored."""
 
-    def add(self, text: Any, *, user_id: str, metadata: Optional[dict] = None, infer: bool = True) -> dict:
+    def add(self, text: Any, *, user_id: str, metadata: Optional[dict] = None, infer: bool = True, prompt: Optional[str] = None) -> dict:
         if infer:
             self.last_add_infer = infer
             return {"results": []}
@@ -672,7 +676,7 @@ def test_upsert_message_without_a_fact_writes_nothing():
 class _FailingFakeMemory(_FakeMemory):
     """Mem0 raises when the extraction model can't be reached or its answer can't be read."""
 
-    def add(self, text: Any, *, user_id: str, metadata: Optional[dict] = None, infer: bool = True) -> dict:
+    def add(self, text: Any, *, user_id: str, metadata: Optional[dict] = None, infer: bool = True, prompt: Optional[str] = None) -> dict:
         if infer:
             raise RuntimeError("LLM extraction failed: unreachable")
         return super().add(text, user_id=user_id, metadata=metadata, infer=infer)
@@ -704,7 +708,7 @@ def test_upsert_keeps_the_message_when_extraction_failed():
 )
 def test_unreadable_extraction_answers_count_as_failure(answer, readable):
     memory = SimpleNamespace(llm=SimpleNamespace(generate_response=lambda **kwargs: answer))
-    _reject_unreadable_extractions(memory)
+    _check_extractions(memory)
 
     if readable:
         assert memory.llm.generate_response(messages=[], response_format={"type": "json_object"}) == answer
@@ -712,6 +716,54 @@ def test_unreadable_extraction_answers_count_as_failure(answer, readable):
         with pytest.raises(ValueError):
             memory.llm.generate_response(messages=[], response_format={"type": "json_object"})
     assert memory.llm.generate_response(messages=[]) == answer  # other calls are left alone
+
+
+def test_what_the_assistant_said_is_not_a_memory():
+    facts = [
+        {"text": "User is vegetarian.", "attributed_to": "user"},
+        {"text": "Assistant suggested a curry.", "attributed_to": "assistant"},
+        {"text": "User lives in München."},
+    ]
+    answer = json.dumps({"memory": facts})
+    memory = SimpleNamespace(llm=SimpleNamespace(generate_response=lambda **kwargs: answer))
+    _check_extractions(memory)
+    checked = json.loads(memory.llm.generate_response(messages=[], response_format={"type": "json_object"}))
+    assert [fact["text"] for fact in checked["memory"]] == ["User is vegetarian.", "User lives in München."]
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("User asked for the capital of Peru.", False),
+    ("The user requested three more examples.", False),
+    ("User has a birthday tomorrow and asked for the capital of Peru.", True),
+    ("User requested that all future answers be in bullet points.", True),
+    ("The user asked the assistant to remember that the wifi password is on the fridge.", True),
+    ("User requests to be addressed using 'Du'.", True),
+    ("User asked to be called Paul.", True),
+    ("User was asked to lead the project.", True),
+])
+def test_one_time_requests_are_not_facts(text, kept):
+    assert _is_about_the_user({"text": text, "attributed_to": "user"}) is kept
+
+
+def test_extraction_gets_rules_finding_and_only_the_newest_message():
+    backend = Mem0MemoryBackend(
+        **{**_COMMON_KWARGS, "client": _FakeMemory(), "custom_instructions": "Write in German."}
+    )
+    backend.upsert(
+        "u1",
+        "The user cannot stand mushrooms.",
+        messages=[
+            {"role": "user", "content": "Summarize the report"},
+            {"role": "assistant", "content": "North leads."},
+            {"role": "user", "content": "I can't stand mushrooms. Dinner ideas?"},
+            {"role": "assistant", "content": "Risotto"},
+        ],
+    )
+    sent = [m["content"] for m in backend._memory.last_add_payload]
+    assert sent == ["I can't stand mushrooms. Dinner ideas?"]
+    prompt = backend._memory.last_add_prompt
+    assert prompt.startswith("Write in German.")
+    assert prompt.index("Never store:") < prompt.index("The user cannot stand mushrooms.")
 
 
 def test_normalize_item_keeps_real_last_accessed():

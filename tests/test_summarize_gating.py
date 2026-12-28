@@ -22,7 +22,7 @@ class _RecordingModel:
     def __init__(self) -> None:
         self.calls = 0
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.calls += 1
 
         class _Out:
@@ -36,7 +36,7 @@ class _RaisingModel:
     def __init__(self) -> None:
         self.calls = 0
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.calls += 1
         raise RuntimeError("auxiliary model unreachable")
 

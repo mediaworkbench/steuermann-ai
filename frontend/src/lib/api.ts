@@ -681,6 +681,7 @@ import type {
   ConversationAttachment,
   ConversationListResponse,
   ConversationDetailResponse,
+  MessagePage,
 } from "@/lib/types";
 
 export async function createConversation(
@@ -721,6 +722,12 @@ export async function fetchConversations(
 export async function loadConversation(conversationId: string): Promise<ConversationDetailResponse> {
   const response = await request(`/api/conversations/${conversationId}`);
   return (await response.json()) as ConversationDetailResponse;
+}
+
+/** The messages before `beforeId` of a long chat. Throws RequestError on failure. */
+export async function loadEarlierMessages(conversationId: string, beforeId: number): Promise<MessagePage> {
+  const response = await request(`/api/conversations/${conversationId}/messages?before_id=${beforeId}`);
+  return (await response.json()) as MessagePage;
 }
 
 /** Like `loadConversation`, for callers that can do without: null when it fails. */

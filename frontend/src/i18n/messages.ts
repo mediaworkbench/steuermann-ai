@@ -384,6 +384,8 @@ export type Messages = {
     compactSkipped: string;
     compactFailed: string;
     noMessagesYet: string;
+    showEarlier: string;
+    earlierFailed: string;
     loadFailed: string;
     continuedElsewhere: string;
     startConversationHint: string;
@@ -557,6 +559,7 @@ export type Messages = {
     attachmentsInContext: string;
     mapGenerated: string;
     openFullMap: string;
+    mapFailed: string;
     mapDistanceBadge: string;
     weatherFeelsLike: string;
     weatherHumidity: string;
@@ -1310,6 +1313,8 @@ export const messages: Record<Locale, Messages> = {
       compactSkipped: "Nothing to compact — context is already small",
       compactFailed: "Compaction failed — conversation unchanged",
       noMessagesYet: "No messages yet",
+      showEarlier: "Show earlier messages",
+      earlierFailed: "Earlier messages could not be loaded",
       loadFailed: "This conversation could not be loaded",
       continuedElsewhere: "This conversation was continued in another window. Its newest messages are now shown; nothing was replaced.",
       startConversationHint: "Start a conversation or pick a template below",
@@ -1483,6 +1488,7 @@ export const messages: Record<Locale, Messages> = {
       attachmentsInContext: "Attachments in context",
       mapGenerated: "Map output",
       openFullMap: "Open full map",
+      mapFailed: "The map couldn't be loaded.",
       mapDistanceBadge: "{km} km · {miles} mi",
       weatherFeelsLike: "Feels like {temp}",
       weatherHumidity: "Humidity",
@@ -2234,6 +2240,8 @@ export const messages: Record<Locale, Messages> = {
       compactSkipped: "Nichts zu verdichten – der Kontext ist bereits klein",
       compactFailed: "Verdichten fehlgeschlagen – Unterhaltung unverändert",
       noMessagesYet: "Noch keine Nachrichten",
+      showEarlier: "Frühere Nachrichten anzeigen",
+      earlierFailed: "Frühere Nachrichten konnten nicht geladen werden",
       loadFailed: "Diese Unterhaltung konnte nicht geladen werden",
       continuedElsewhere: "Diese Unterhaltung wurde in einem anderen Fenster fortgesetzt. Jetzt siehst du die neuesten Nachrichten; nichts wurde ersetzt.",
       startConversationHint: "Starte eine Unterhaltung oder wähle unten eine Vorlage",
@@ -2407,6 +2415,7 @@ export const messages: Record<Locale, Messages> = {
       attachmentsInContext: "Anhänge im Kontext",
       mapGenerated: "Kartenausgabe",
       openFullMap: "Karte vollständig öffnen",
+      mapFailed: "Die Karte konnte nicht geladen werden.",
       mapDistanceBadge: "{km} km · {miles} mi",
       weatherFeelsLike: "Gefühlt {temp}",
       weatherHumidity: "Luftfeuchtigkeit",

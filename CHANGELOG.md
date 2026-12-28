@@ -33,6 +33,9 @@
 - fix: a chat whose files couldn't be loaded no longer sends messages without them; it shows an error with Retry.
 - fix: copy buttons also work without HTTPS and only report success when the text was copied.
 - fix: the Memory Review page shows an error with Retry instead of "nothing to resolve" when loading fails; password change, memory deletion and chat export explain why they failed.
+- fix: memories only hold what the user revealed about themselves, no longer the assistant's replies, weather forecasts, file contents or one-time requests; storing them also takes less time.
+- fix: a map that can't be loaded says so and has a Retry button; one failed load no longer leaves all later maps blank.
+- feat: chats with more than 500 messages have a "Show earlier messages" button; before, the oldest messages were missing without a notice.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates

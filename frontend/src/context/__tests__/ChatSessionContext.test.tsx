@@ -2,14 +2,18 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { ChatSessionProvider, useChatSession } from "@/context/ChatSessionContext";
 import { toast } from "sonner";
-import { fetchConversation, loadConversation } from "@/lib/api";
+import { fetchConversation, loadConversation, loadEarlierMessages } from "@/lib/api";
 import { RequestError } from "@/lib/requestErrors";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() } }));
 jest.mock("@/hooks/useI18n", () => ({
   useI18n: () => jest.requireActual("@/lib/testing/i18n").testI18n.en,
 }));
-jest.mock("@/lib/api", () => ({ fetchConversation: jest.fn(), loadConversation: jest.fn() }));
+jest.mock("@/lib/api", () => ({
+  fetchConversation: jest.fn(),
+  loadConversation: jest.fn(),
+  loadEarlierMessages: jest.fn(),
+}));
 
 const mockRemove = jest.fn();
 const mockCreate = jest.fn();
@@ -200,4 +204,29 @@ test("nothing is replaced when the saved messages cannot be checked", async () =
   expect(global.fetch).not.toHaveBeenCalled();
   expect(result.current.messages).toHaveLength(2);
   expect(toast.error).toHaveBeenCalled();
+});
+
+test("earlier messages of a long chat are put in front", async () => {
+  mockInitialId = "c1";
+  saved({ ...QUESTION, id: 11 }, { ...ANSWER, id: 12 });
+  const detail = await loadConversation("c1");
+  jest.mocked(loadConversation).mockResolvedValue({ ...detail, has_earlier: true });
+  const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
+  await waitFor(() => expect(result.current.hasEarlier).toBe(true));
+
+  jest.mocked(loadEarlierMessages).mockRejectedValueOnce(new RequestError(500));
+  await act(async () => {
+    await expect(result.current.loadEarlier()).rejects.toBeInstanceOf(RequestError);
+  });
+  expect(result.current.hasEarlier).toBe(true);
+
+  jest.mocked(loadEarlierMessages).mockResolvedValueOnce({
+    messages: [{ ...detail.messages[0], id: 9 }, { ...detail.messages[1], id: 10 }],
+    has_earlier: false,
+  });
+  await act(async () => result.current.loadEarlier());
+  expect(loadEarlierMessages).toHaveBeenLastCalledWith("c1", 11);
+  expect(result.current.messages.map((m) => m.persistedId)).toEqual([9, 10, 11, 12]);
+  expect(result.current.earlierCount).toBe(2);
+  expect(result.current.hasEarlier).toBe(false);
 });
