@@ -285,7 +285,7 @@ const SidebarTrigger = React.forwardRef<
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
+      {!props["aria-label"] && <span className="sr-only">Toggle Sidebar</span>}
     </Button>
   )
 })
@@ -293,8 +293,8 @@ SidebarTrigger.displayName = "SidebarTrigger"
 
 const SidebarRail = React.forwardRef<
   HTMLButtonElement,
-  React.ComponentProps<"button">
->(({ className, ...props }, ref) => {
+  React.ComponentProps<"button"> & { label?: string }
+>(({ className, label = "Toggle Sidebar", ...props }, ref) => {
   const { toggleSidebar } = useSidebar()
 
   return (
@@ -304,7 +304,7 @@ const SidebarRail = React.forwardRef<
           <button
             ref={ref}
             data-slot="sidebar-rail"
-            aria-label="Toggle Sidebar"
+            aria-label={label}
             tabIndex={-1}
             onClick={toggleSidebar}
             className={cn(
@@ -321,7 +321,7 @@ const SidebarRail = React.forwardRef<
         }
       />
       <TooltipContent side="top" align="center">
-        Toggle Sidebar
+        {label}
       </TooltipContent>
     </Tooltip>
   )

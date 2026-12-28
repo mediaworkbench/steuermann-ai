@@ -6,6 +6,7 @@ import { Check, Copy, FileText } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { SortableHeader, type DataTableFeatures } from "@/components/ui/data-table"
+import { useI18n } from "@/hooks/useI18n"
 import type { RagSearchHit } from "@/lib/api"
 
 function escapeRegExp(s: string): string {
@@ -43,6 +44,7 @@ function useTokens(query: string): RegExp | null {
 const PREVIEW_CHARS = 240
 
 function TextCell({ text, query }: { text: string; query: string }) {
+  const { t } = useI18n()
   const [expanded, setExpanded] = useState(false)
   const pattern = useTokens(query)
   const isLong = text.length > PREVIEW_CHARS
@@ -59,7 +61,7 @@ function TextCell({ text, query }: { text: string; query: string }) {
           onClick={() => setExpanded((e) => !e)}
           className="mt-1 text-xs font-medium text-primary hover:text-foreground transition-colors"
         >
-          {expanded ? "Show less" : "Show more"}
+          {expanded ? t("common.showLess") : t("common.showMore")}
         </button>
       )}
     </div>
@@ -67,6 +69,7 @@ function TextCell({ text, query }: { text: string; query: string }) {
 }
 
 function CopyCell({ text }: { text: string }) {
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
 
   async function copyText() {
@@ -85,21 +88,21 @@ function CopyCell({ text }: { text: string }) {
       size="icon-sm"
       onClick={copyText}
       className="text-muted-foreground hover:text-primary"
-      aria-label="Copy"
+      aria-label={t("common.copy")}
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}
     </Button>
   )
 }
 
-export function createColumns(query: string): ColumnDef<DataTableFeatures, RagSearchHit>[] {
+export function createColumns(query: string, t: (key: string) => string): ColumnDef<DataTableFeatures, RagSearchHit>[] {
   return [
     {
       id: "score",
       accessorKey: "score",
       header: ({ column }) => (
         <SortableHeader
-          title="Score"
+          title={t("ragExplorer.score")}
           canSort={column.getCanSort()}
           isSorted={column.getIsSorted()}
           toggleSorting={(desc) => column.toggleSorting(desc)}
@@ -124,7 +127,7 @@ export function createColumns(query: string): ColumnDef<DataTableFeatures, RagSe
       accessorKey: "file_name",
       header: ({ column }) => (
         <SortableHeader
-          title="File"
+          title={t("ragExplorer.file")}
           canSort={column.getCanSort()}
           isSorted={column.getIsSorted()}
           toggleSorting={(desc) => column.toggleSorting(desc)}

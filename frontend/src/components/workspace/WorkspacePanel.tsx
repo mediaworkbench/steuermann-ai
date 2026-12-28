@@ -1,6 +1,6 @@
 "use client";
 
-import { Folder, Info, X } from "lucide-react";
+import { Info } from "lucide-react";
 import { iconMap } from "@/lib/iconMap";
 import { useI18n } from "@/hooks/useI18n";
 import { useAnswerEvidence } from "@/hooks/useAnswerEvidence";
@@ -68,23 +68,6 @@ export function WorkspacePanel({
 
   return (
     <>
-      {/* Toggle button (visible on mobile/tablet) */}
-      <Tooltip>
-        <TooltipTrigger render={
-          <Button
-            type="button"
-            onClick={onToggle}
-            variant="primary"
-            size="sm"
-            className="fixed bottom-20 right-4 z-40 rounded-full p-3 shadow-lg transition-colors md:hidden"
-            aria-label={t("workspace.toggleSidebar")}
-          >
-            {isOpen ? <X size={24} /> : <Folder size={24} />}
-          </Button>
-        } />
-        <TooltipContent>{t("workspace.toggleSidebar")}</TooltipContent>
-      </Tooltip>
-
       {/* Sidebar overlay (mobile) */}
       {isOpen && (
         <div
@@ -95,7 +78,7 @@ export function WorkspacePanel({
       )}
 
       {/* Sidebar panel */}
-      <WorkspacePanelShell isOpen={isOpen} onToggle={onToggle}>
+      <WorkspacePanelShell isOpen={isOpen} onToggle={onToggle} toggleLabel={t("workspace.toggleSidebar")}>
         <WorkspacePanelTopBar
           title={t("chat.workspace")}
           onClose={onToggle}
@@ -136,7 +119,7 @@ export function WorkspacePanel({
                     <TabIcon size={16} />
                     {active && <span className="whitespace-nowrap">{label}</span>}
                     {showCount && (
-                      <span className="rounded-full px-1.5 text-[10px] leading-4 bg-primary/15">
+                      <span className="rounded-full px-1.5 text-[10px] leading-4 bg-primary text-primary-foreground">
                         {count}
                       </span>
                     )}

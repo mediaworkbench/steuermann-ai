@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/apiFetch";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
@@ -104,7 +105,7 @@ export function DocumentsTab({
       setProcessingAction(docId);
       try {
         const docName = getDocumentName(docId);
-        const response = await fetch(`/api/proxy/api/workspace/documents/${docId}`, {
+        const response = await apiFetch(`/api/proxy/api/workspace/documents/${docId}`, {
           method: "DELETE",
           headers: workspaceAuthHeaders(),
         });
@@ -131,7 +132,7 @@ export function DocumentsTab({
       if (!trimmed) return;
       setProcessingAction(docId);
       try {
-        const response = await fetch(`/api/proxy/api/workspace/documents/${docId}`, {
+        const response = await apiFetch(`/api/proxy/api/workspace/documents/${docId}`, {
           method: "PATCH",
           headers: workspaceAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ filename: trimmed }),
@@ -179,7 +180,7 @@ export function DocumentsTab({
         const formData = new FormData();
         formData.append("file", file);
 
-        const response = await fetch("/api/proxy/api/workspace/documents", {
+        const response = await apiFetch("/api/proxy/api/workspace/documents", {
           method: "POST",
           headers: workspaceAuthHeaders(),
           body: formData,

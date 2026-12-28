@@ -5,11 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useI18n } from "@/hooks/useI18n";
 import { hardNavigate } from "@/lib/navigation";
 
 const MIN_LENGTH = 8;
 
 export function ChangePasswordScreen() {
+  const { t } = useI18n();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -21,15 +23,15 @@ export function ChangePasswordScreen() {
     setError(null);
 
     if (newPassword.length < MIN_LENGTH) {
-      setError(`New password must be at least ${MIN_LENGTH} characters.`);
+      setError(t("changePassword.tooShort", { count: MIN_LENGTH }));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("New passwords do not match.");
+      setError(t("changePassword.mismatch"));
       return;
     }
     if (newPassword === currentPassword) {
-      setError("New password must differ from the current password.");
+      setError(t("changePassword.unchanged"));
       return;
     }
 
@@ -43,7 +45,11 @@ export function ChangePasswordScreen() {
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
-        setError(payload?.detail || "Could not change password.");
+        setError(
+          payload?.detail === "Current password is incorrect"
+            ? t("changePassword.wrongCurrent")
+            : payload?.detail || t("changePassword.failed"),
+        );
         return;
       }
 
@@ -59,9 +65,9 @@ export function ChangePasswordScreen() {
         <div className="flex flex-col gap-6">
           <Card>
             <CardHeader>
-              <CardTitle className="text-xl">Set a new password</CardTitle>
+              <CardTitle className="text-xl">{t("changePassword.title")}</CardTitle>
               <CardDescription>
-                Your account uses a temporary password. Choose a new password to continue.
+                {t("changePassword.description")}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -69,7 +75,7 @@ export function ChangePasswordScreen() {
                 <div className="flex flex-col gap-4">
                   <div className="grid gap-2">
                     <Label htmlFor="current-password">
-                      Current (temporary) password
+                      {t("changePassword.current")}
                     </Label>
                     <Input
                       id="current-password"
@@ -81,7 +87,7 @@ export function ChangePasswordScreen() {
                     />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="new-password">New password</Label>
+                    <Label htmlFor="new-password">{t("changePassword.new")}</Label>
                     <Input
                       id="new-password"
                       type="password"
@@ -93,7 +99,7 @@ export function ChangePasswordScreen() {
                   </div>
                   <div className="grid gap-2">
                     <Label htmlFor="confirm-password">
-                      Confirm new password
+                      {t("changePassword.confirm")}
                     </Label>
                     <Input
                       id="confirm-password"
@@ -117,14 +123,14 @@ export function ChangePasswordScreen() {
                     disabled={submitting}
                     className="w-full bg-foreground text-background hover:bg-foreground/90"
                   >
-                    {submitting ? "Saving\u2026" : "Change password"}
+                    {submitting ? t("changePassword.saving") : t("changePassword.submit")}
                   </Button>
                 </div>
               </form>
             </CardContent>
           </Card>
           <div className="text-balance text-center text-xs text-muted-foreground">
-            Passwords must be at least {MIN_LENGTH} characters long.
+            {t("changePassword.hint", { count: MIN_LENGTH })}
           </div>
         </div>
       </div>

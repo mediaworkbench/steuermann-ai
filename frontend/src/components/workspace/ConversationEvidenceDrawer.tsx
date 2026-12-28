@@ -55,14 +55,14 @@ export function ConversationEvidenceDrawer({
       const latest =
         [...detail.messages]
           .reverse()
-          .map((m) => toUiMessage(m, formatTime))
+          .map((m) => toUiMessage(m, formatTime, t))
           .find((m) => m.role === "assistant") ?? null;
       setState({ status: "ready", latest });
     })();
     return () => {
       cancelled = true;
     };
-  }, [conversationId, reloadNonce, formatTime]);
+  }, [conversationId, reloadNonce, formatTime, t]);
 
   // Latest onClose via a ref: callers pass an inline arrow, and depending on it re-ran
   // the mount effect on every parent render — yanking focus back to the dialog.

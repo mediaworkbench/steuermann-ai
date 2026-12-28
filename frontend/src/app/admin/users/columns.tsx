@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import type { AdminUser } from "@/lib/api"
+import { roleLabel, statusLabel } from "@/lib/userLabels"
 
 export function createColumns(
   deps: {
@@ -23,35 +24,36 @@ export function createColumns(
     busyId: string | null
     onUpdate: (user: AdminUser, body: { role?: string; status?: string; reset_password?: boolean }, successMsg: string) => void
     onDelete: (user: AdminUser) => void
+    t: (key: string, vars?: Record<string, string | number>) => string
   }
 ): ColumnDef<DataTableFeatures, AdminUser>[] {
-  const { selfId, roles, statuses, busyId, onUpdate, onDelete } = deps
+  const { selfId, roles, statuses, busyId, onUpdate, onDelete, t } = deps
 
   return [
     {
       accessorKey: "username",
-      header: "Username",
+      header: t("adminUsers.username"),
       cell: ({ row }) => {
         const u = row.original
         const isSelf = u.user_id === selfId
         return (
           <span className="font-medium">
             {u.username}
-            {isSelf && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}
+            {isSelf && <span className="ml-2 text-xs text-muted-foreground">{t("adminUsers.you")}</span>}
           </span>
         )
       },
     },
     {
       accessorKey: "email",
-      header: "Email",
+      header: t("adminUsers.email"),
       cell: ({ row }) => (
         <span className="text-muted-foreground">{row.original.email}</span>
       ),
     },
     {
       accessorKey: "role_name",
-      header: "Role",
+      header: t("adminUsers.role"),
       cell: ({ row }) => {
         const u = row.original
         const isSelf = u.user_id === selfId
@@ -60,14 +62,14 @@ export function createColumns(
           <Select
             value={u.role_name ?? "user"}
             disabled={rowBusy || isSelf}
-            onValueChange={(v) => onUpdate(u, { role: v }, "Role updated.")}
+            onValueChange={(v) => onUpdate(u, { role: v }, t("adminUsers.roleUpdated"))}
           >
-            <SelectTrigger aria-label={`Role for ${u.username}`} className="w-full">
+            <SelectTrigger aria-label={t("adminUsers.roleFor", { name: u.username })} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {roles.map((r) => (
-                <SelectItem key={r} value={r}>{r}</SelectItem>
+                <SelectItem key={r} value={r}>{roleLabel(r, t)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -76,7 +78,7 @@ export function createColumns(
     },
     {
       accessorKey: "status",
-      header: "Status",
+      header: t("adminUsers.status"),
       cell: ({ row }) => {
         const u = row.original
         const isSelf = u.user_id === selfId
@@ -85,14 +87,14 @@ export function createColumns(
           <Select
             value={u.status}
             disabled={rowBusy || isSelf}
-            onValueChange={(v) => onUpdate(u, { status: v }, "Status updated.")}
+            onValueChange={(v) => onUpdate(u, { status: v }, t("adminUsers.statusUpdated"))}
           >
-            <SelectTrigger aria-label={`Status for ${u.username}`} className="w-full">
+            <SelectTrigger aria-label={t("adminUsers.statusFor", { name: u.username })} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {statuses.map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
+                <SelectItem key={s} value={s}>{statusLabel(s, t)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -101,17 +103,17 @@ export function createColumns(
     },
     {
       id: "flags",
-      header: "Flags",
+      header: t("adminUsers.flags"),
       cell: ({ row }) => {
         const u = row.original
         return u.must_change_password ? (
-          <Badge variant="outline">must change pw</Badge>
+          <Badge variant="outline">{t("adminUsers.mustChangePassword")}</Badge>
         ) : null
       },
     },
     {
       id: "actions",
-      header: () => <div className="text-right">Actions</div>,
+      header: () => <div className="text-right">{t("adminUsers.actions")}</div>,
       cell: ({ row }) => {
         const u = row.original
         const isSelf = u.user_id === selfId
@@ -122,15 +124,15 @@ export function createColumns(
               variant="secondary"
               size="sm"
               disabled={rowBusy}
-              onClick={() => onUpdate(u, { reset_password: true }, "Password reset.")}
+              onClick={() => onUpdate(u, { reset_password: true }, t("adminUsers.passwordReset"))}
             >
               {rowBusy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
-              <span>Reset password</span>
+              <span>{t("adminUsers.resetPassword")}</span>
             </Button>
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={`Delete ${u.username}`}
+              aria-label={t("adminUsers.deleteUser", { name: u.username })}
               disabled={rowBusy || isSelf}
               onClick={() => onDelete(u)}
             >

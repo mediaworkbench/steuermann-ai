@@ -38,7 +38,11 @@ export function LoginScreen({ nextPath }: LoginScreenProps) {
 
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
-        setError(payload?.detail || t("login.loginFailed"));
+        setError(
+          response.status === 401
+            ? t("login.invalidCredentials")
+            : payload?.detail || t("login.loginFailed"),
+        );
         return;
       }
 
@@ -118,7 +122,7 @@ export function LoginScreen({ nextPath }: LoginScreenProps) {
                       required
                     />
                     <p className="text-xs text-muted-foreground">
-                      Forgot your password? Contact your Administrator.
+                      {t("login.forgotPassword")}
                     </p>
                   </div>
                   {error && (

@@ -35,6 +35,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   DropdownMenu,
@@ -53,8 +54,9 @@ import { ExportDialog } from "./ExportDialog";
 import { useI18n } from "@/hooks/useI18n";
 import { useProfile } from "@/hooks/useProfile";
 import { useRole } from "@/context/RoleContext";
+import { useCurrentUser } from "@/context/SessionContext";
 import { useConversationContext } from "./LayoutShell";
-import { AUTH_ENABLED, SINGLE_USER_DISPLAY_NAME } from "@/lib/runtime";
+import { AUTH_ENABLED, SINGLE_USER_APP_NAME, SINGLE_USER_DISPLAY_NAME } from "@/lib/runtime";
 import type { Conversation } from "@/lib/types";
 
 const RECENT_LIMIT = 5;
@@ -74,6 +76,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const router = useRouter();
   const { t } = useI18n();
   const { isAdmin, canAccessRag } = useRole();
+  const { displayName, username } = useCurrentUser();
+  const userName = displayName || username || SINGLE_USER_DISPLAY_NAME;
+  const { setOpenMobile } = useSidebar();
   const {
     conversations,
     activeId,
@@ -86,17 +91,26 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const pinned = conversations.filter((c) => c.pinned);
   const recent = conversations.filter((c) => !c.pinned).slice(0, RECENT_LIMIT);
 
-  const handleNewChat = useCallback(async () => {
+  // On phones the sidebar covers the page, so every navigation also closes it.
+  const navigate = useCallback(
+    (path: string) => {
+      setOpenMobile(false);
+      if (pathname !== path) router.push(path);
+    },
+    [setOpenMobile, pathname, router],
+  );
+
+  const handleNewChat = useCallback(() => {
     setActiveId(null);
-    if (pathname !== "/") router.push("/");
-  }, [setActiveId, pathname, router]);
+    navigate("/");
+  }, [setActiveId, navigate]);
 
   const handleSelect = useCallback(
     (id: string) => {
       setActiveId(id);
-      if (pathname !== "/") router.push("/");
+      navigate("/");
     },
-    [setActiveId, pathname, router]
+    [setActiveId, navigate]
   );
 
   const handlePin = useCallback(
@@ -107,21 +121,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   );
 
   const profile = useProfile();
-  const appTitle = profile.appName || SINGLE_USER_DISPLAY_NAME;
+  const appTitle = profile.appName || SINGLE_USER_APP_NAME;
   const frameworkVersion = profile.frameworkVersion || "unknown";
-  const initials = getInitials(SINGLE_USER_DISPLAY_NAME);
-
-  const settingsLink = useCallback(() => {
-    router.push("/settings");
-  }, [router]);
-
-  const memoryLink = useCallback(() => {
-    router.push("/memories");
-  }, [router]);
-
-  const memoryReviewLink = useCallback(() => {
-    router.push("/settings/memory-dreaming");
-  }, [router]);
+  const initials = getInitials(userName);
 
   const handleLogout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -203,8 +205,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       size="sm"
-                      onClick={() => router.push("/chats")}
-                      className="justify-start text-sidebar-ring"
+                      onClick={() => navigate("/chats")}
+                      className="justify-start text-sidebar-foreground/70"
                     >
                       <ArrowRight />
                       {t("sidebar.seeAll")}
@@ -230,7 +232,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         tooltip={t("header.metrics")}
-                        onClick={() => router.push("/metrics")}
+                        onClick={() => navigate("/metrics")}
                         className="justify-start"
                       >
                         <BarChart3 />
@@ -242,7 +244,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         tooltip={t("header.ragExplorer")}
-                        onClick={() => router.push("/admin/rag")}
+                        onClick={() => navigate("/admin/rag")}
                         className="justify-start"
                       >
                         <Compass />
@@ -253,12 +255,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   {isAdmin && (
                     <SidebarMenuItem>
                       <SidebarMenuButton
-                        tooltip="Users"
-                        onClick={() => router.push("/admin/users")}
+                        tooltip={t("header.users")}
+                        onClick={() => navigate("/admin/users")}
                         className="justify-start"
                       >
                         <Users />
-                        <span>Users</span>
+                        <span>{t("header.users")}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   )}
@@ -266,7 +268,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         tooltip={t("adminPage.heartbeatSection")}
-                        onClick={() => router.push("/admin/heartbeat")}
+                        onClick={() => navigate("/admin/heartbeat")}
                         className="justify-start"
                       >
                         <Activity />
@@ -278,7 +280,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         tooltip={t("dreaming.adminTitle")}
-                        onClick={() => router.push("/admin/dreaming-metrics")}
+                        onClick={() => navigate("/admin/dreaming-metrics")}
                         className="justify-start"
                       >
                         <BrainCog />
@@ -290,7 +292,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         tooltip={t("header.admin")}
-                        onClick={() => router.push("/admin")}
+                        onClick={() => navigate("/admin")}
                         className="justify-start"
                       >
                         <ShieldCheck />
@@ -319,7 +321,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       </Avatar>
                       <div className="grid flex-1 text-left text-sm leading-tight">
                         <span className="truncate font-semibold">
-                          {SINGLE_USER_DISPLAY_NAME}
+                          {userName}
                         </span>
                       </div>
                     </SidebarMenuButton>
@@ -331,15 +333,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   sideOffset={4}
                   className="w-48"
                 >
-                  <DropdownMenuItem onClick={memoryLink}>
+                  <DropdownMenuItem onClick={() => navigate("/memories")}>
                     <Brain />
                     <span>{t("header.memory")}</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={memoryReviewLink}>
+                  <DropdownMenuItem onClick={() => navigate("/settings/memory-dreaming")}>
                     <BrainCog />
                     <span>{t("dreaming.userTitle")}</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={settingsLink}>
+                  <DropdownMenuItem onClick={() => navigate("/settings")}>
                     <Settings />
                     <span>{t("header.settings")}</span>
                   </DropdownMenuItem>
@@ -361,7 +363,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </SidebarMenu>
         </SidebarFooter>
       </Sidebar>
-      <SidebarRail />
+      <SidebarRail label={t("sidebar.toggle")} />
     </>
   );
 }

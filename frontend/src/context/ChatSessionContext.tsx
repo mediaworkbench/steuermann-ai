@@ -224,7 +224,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
           const lastDb = detail
             ? [...detail.messages].reverse().find((m) => m.role === "assistant")
             : undefined;
-          const ui = lastDb ? toUiMessage(lastDb, formatTime) : undefined;
+          const ui = lastDb ? toUiMessage(lastDb, formatTime, t) : undefined;
           const trace = ui?.nodeTrace;
           if (lastDb && trace?.some((n) => isPostResponseNode(n.node))) {
             setMessages((prev) =>
@@ -237,7 +237,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       };
       attempt(0);
     },
-    [formatTime, refresh],
+    [formatTime, refresh, t],
   );
 
   // ── Load messages when the active conversation changes ─────────────────
@@ -277,7 +277,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     (async () => {
       const detail = await fetchConversation(activeId);
       if (cancelled || !detail) return;
-      const loadedMessages = detail.messages.map((msg) => toUiMessage(msg, formatTime));
+      const loadedMessages = detail.messages.map((msg) => toUiMessage(msg, formatTime, t));
       // Restore the ring to the most recent inference's prompt size (live fill).
       const lastAssistantTokens =
         [...loadedMessages]
@@ -325,9 +325,9 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
             // A stopped or errored stream is a partial answer — mark it as such
             // instead of presenting the truncated text as a finished reply.
             content: stopped
-              ? streamingContent + (streamingContent ? "\n\n*(generation stopped)*" : "*(generation stopped)*")
+              ? streamingContent + (streamingContent ? "\n\n" : "") + t("chat.generationStopped")
               : interrupted
-                ? committedContent + "\n\n*(response interrupted)*"
+                ? committedContent + "\n\n" + t("chat.responseInterrupted")
                 : committedContent,
             thinking: thinkingContent || undefined,
             timestamp: formatTime(new Date()),

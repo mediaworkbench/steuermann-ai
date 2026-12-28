@@ -3,6 +3,9 @@ import { axe } from "jest-axe";
 import { ChangePasswordScreen } from "@/components/ChangePasswordScreen";
 import { hardNavigate } from "@/lib/navigation";
 
+jest.mock("@/hooks/useI18n", () => ({
+  useI18n: () => jest.requireActual("@/lib/testing/i18n").testI18n.en,
+}));
 jest.mock("@/lib/navigation", () => ({ hardNavigate: jest.fn() }));
 const mockNavigate = hardNavigate as jest.Mock;
 
@@ -30,6 +33,22 @@ describe("ChangePasswordScreen", () => {
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/do not match/i));
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test("explains a wrong current password", async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({ detail: "Current password is incorrect" }),
+    });
+    render(<ChangePasswordScreen />);
+    fireEvent.change(screen.getByLabelText(/current/i), { target: { value: "wrong-pass" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "brand-new-pass" } });
+    fireEvent.change(screen.getByLabelText(/confirm/i), { target: { value: "brand-new-pass" } });
+    fireEvent.click(screen.getByRole("button", { name: /change password/i }));
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/current password is incorrect/i));
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   test("submits and redirects on success", async () => {

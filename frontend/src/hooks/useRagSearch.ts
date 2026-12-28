@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "@/hooks/useI18n";
 import {
   fetchRagCollections,
   searchRag,
@@ -20,6 +21,7 @@ const DEFAULT_TOP_K = 10;
  * pick a target and confirm it is populated.
  */
 export function useRagSearch(defaultCollectionName?: string) {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [topK, setTopK] = useState(DEFAULT_TOP_K);
   const [collection, setCollection] = useState<string>(defaultCollectionName ?? "");
@@ -70,12 +72,12 @@ export function useRagSearch(defaultCollectionName?: string) {
       setResult(data);
     } catch (err) {
       if (seq !== seqRef.current) return;
-      setError(err instanceof Error ? err.message : "Knowledge base search failed");
+      setError(err instanceof Error ? err.message : t("ragExplorer.searchFailed"));
       setResult(null);
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
-  }, [query, topK, collection]);
+  }, [query, topK, collection, t]);
 
   return {
     // inputs

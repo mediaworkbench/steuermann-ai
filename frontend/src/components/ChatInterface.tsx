@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/apiFetch";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import { ActiveDocumentPaneSlot } from "./workspace/ActiveDocumentPane";
@@ -158,11 +159,27 @@ export function ChatInterface() {
     container.scrollTop += delta;
   }, [activeId, messages]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Set when the user sends something: the view then moves to their question even if
+  // they had scrolled up. Holds what was on screen at that moment, so the jump waits
+  // until the new message is actually rendered.
+  const ownSendRef = useRef<{ messages: typeof messages; queued: typeof queuedMessage } | null>(null);
+  const followOwnSend = useCallback(() => {
+    ownSendRef.current = { messages, queued: queuedMessage };
+  }, [messages, queuedMessage]);
+
   // Streaming / new message: auto-scroll only when already at bottom. Skips the
   // render that just anchored — isAtBottom is still stale-true at that point, so
   // without this guard it would immediately yank the view back to the bottom and
   // undo the anchor.
   useEffect(() => {
+    const sent = ownSendRef.current;
+    if (sent && (sent.messages !== messages || sent.queued !== queuedMessage)) {
+      ownSendRef.current = null;
+      justAnchoredRef.current = false;
+      // Instant: a smooth scroll would stop short when the answer grows meanwhile.
+      scrollToBottom("instant");
+      return;
+    }
     if (justAnchoredRef.current) {
       justAnchoredRef.current = false;
       return;
@@ -202,7 +219,7 @@ export function ChatInterface() {
         setWritebackSavedDocId(wb.document_id ?? null);
         setTimeout(() => setWritebackSavedDocId(null), 200);
         toast.success(t("chat.workspaceDocumentSaved"), {
-          description: `${wb.filename} updated to v${wb.version}`,
+          description: t("chat.documentUpdatedTo", { name: wb.filename, version: wb.version ?? "" }),
         });
       }
       if (finalMetadata?.workspace_document_writeback?.status === "created") {
@@ -248,11 +265,12 @@ export function ChatInterface() {
     plopAudioRef.current.load();
   }, []);
 
-  // Tab key focuses the composer from anywhere on the page
+  // Tab focuses the composer when nothing on the page has focus yet. Otherwise it
+  // moves on as usual, so every control stays reachable by keyboard.
   useEffect(() => {
     const onTabKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
-      if (document.activeElement?.closest('[role="dialog"]')) return;
+      if (e.key !== "Tab" || e.shiftKey || e.defaultPrevented) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
       e.preventDefault();
       composerApiRef.current?.focus();
     };
@@ -310,6 +328,8 @@ export function ChatInterface() {
 
   async function handleSend() {
     if (!input.trim()) return;
+    // The file must be stored first, or the question would go out without it.
+    if (uploadingAttachment) return;
     // Block new sends while the chat provider is unreachable (covers Enter-to-send;
     // the composer's send button is already disabled). Queueing during an active
     // stream is still allowed.
@@ -318,6 +338,7 @@ export function ChatInterface() {
     const userMessage = input;
     setInput("");
     setTimeout(() => composerApiRef.current?.resize(), 0);
+    followOwnSend();
     // streamBusy (not the view-gated isStreaming/loading): a reply still streaming
     // in another chat must not be aborted by sending here — queue behind it.
     if (streamBusy) {
@@ -332,19 +353,21 @@ export function ChatInterface() {
     if (!(await flushActiveDocBeforeSend())) return;
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === "user") {
+        followOwnSend();
         sendMessage(messages[i].content, { ...buildSendOptions(), replaceFromIndex: i });
         return;
       }
     }
-  }, [messages, sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy]);
+  }, [messages, sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy, followOwnSend]);
 
   const handleEditAndResend = useCallback(
     async (index: number, newContent: string) => {
       if (streamBusy) return;
       if (!(await flushActiveDocBeforeSend())) return;
+      followOwnSend();
       sendMessage(newContent, { ...buildSendOptions(), replaceFromIndex: index });
     },
-    [sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy],
+    [sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy, followOwnSend],
   );
 
   const handleFeedback = useCallback(
@@ -367,7 +390,7 @@ export function ChatInterface() {
     if (!activeId) return;
     setIsCompacting(true);
     try {
-      const res = await fetch(`/api/proxy/api/conversations/${activeId}/compact`, {
+      const res = await apiFetch(`/api/proxy/api/conversations/${activeId}/compact`, {
         method: "POST",
       });
       if (res.ok) {
@@ -386,23 +409,23 @@ export function ChatInterface() {
               : 0;
           toast.success(
             removed > 0
-              ? `Compacted ${removed} messages into a summary — the visible transcript is unchanged`
-              : "Context compacted — the visible transcript is unchanged",
+              ? t("chat.compactDoneCount", { count: removed })
+              : t("chat.compactDone"),
           );
         } else if (data.status === "skipped") {
-          toast.info("Nothing to compact — context is already small");
+          toast.info(t("chat.compactSkipped"));
         } else if (data.status === "error") {
-          toast.error("Compaction failed — conversation unchanged");
+          toast.error(t("chat.compactFailed"));
         } else {
           setContextMenuOpen(false);
         }
       } else {
-        toast.error("Compact failed");
+        toast.error(t("chat.compactFailed"));
       }
     } finally {
       setIsCompacting(false);
     }
-  }, [activeId, setContextTokens]);
+  }, [activeId, setContextTokens, t]);
 
   // Wrap the attachment upload handler to supply the options it needs.
   const handleAttachmentUpload = useCallback(
@@ -451,9 +474,11 @@ export function ChatInterface() {
         setWorkspaceSidebarOpen(true);
       }}
     >
-      <div className="flex h-full min-h-0">
+      <div className="group/chat relative flex h-full min-h-0">
         {/* ─── Main chat area ─── */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        {/* Never narrower than 20rem beside an open document: the document pane gives
+            way first, so the composer always stays usable. */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:group-has-[[data-document-pane]]/chat:min-w-80">
           <MessageList
             messages={messages}
             loading={loading}
@@ -485,6 +510,7 @@ export function ChatInterface() {
               const q = queuedMessage;
               if (!q) return;
               clearQueue();
+              followOwnSend();
               sendMessage(q.text, q.opts);
             }}
             onEditQueued={() => {

@@ -81,7 +81,7 @@ export function MessageList({
   return (
     <div
       ref={scrollContainerRef}
-      className="flex-1 overflow-y-auto space-y-8 bg-surface p-4 scroll-smooth md:p-6 lg:px-12"
+      className="flex-1 overflow-y-auto space-y-8 bg-surface p-4 scroll-smooth md:p-6 lg:px-12 max-2xl:group-has-[[data-document-pane]]/chat:px-4"
       id="chat-container"
       role="log"
       aria-live="polite"

@@ -25,7 +25,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/proxy";
 
 export async function fetchUserSettings(): Promise<UserSettings | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/settings/me`);
+    const response = await apiFetch(`${API_BASE}/api/settings/me`);
     if (!response.ok) {
       console.error(`Failed to fetch settings: ${response.status}`);
       return null;
@@ -41,7 +41,7 @@ export async function updateUserSettings(
   settings: Partial<Omit<UserSettings, "user_id" | "updated_at">>
 ): Promise<UserSettings | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/settings/me`, {
+    const response = await apiFetch(`${API_BASE}/api/settings/me`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(settings),
@@ -59,7 +59,7 @@ export async function updateUserSettings(
 
 export async function fetchAvailableModels(): Promise<string[]> {
   try {
-    const response = await fetch(`${API_BASE}/api/models`);
+    const response = await apiFetch(`${API_BASE}/api/models`);
     if (!response.ok) {
       console.error(`Failed to fetch models: ${response.status}`);
       return [];
@@ -161,7 +161,7 @@ export interface ProviderHealth {
 
 export async function fetchSystemConfig(): Promise<SystemConfig | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/system-config`);
+    const response = await apiFetch(`${API_BASE}/api/system-config`);
     if (!response.ok) {
       console.error(`Failed to fetch system config: ${response.status}`);
       return null;
@@ -181,7 +181,7 @@ export interface RoleToolsConfig {
 // Admin-only: full tool catalog + each configurable role's allowed tool ids.
 export async function fetchRoleTools(): Promise<RoleToolsConfig | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/admin/role-tools`);
+    const response = await apiFetch(`${API_BASE}/api/admin/role-tools`);
     if (!response.ok) {
       console.error(`Failed to fetch role tools: ${response.status}`);
       return null;
@@ -199,7 +199,7 @@ export async function updateRoleTools(
   allowedTools: string[]
 ): Promise<RoleToolsConfig | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/admin/role-tools/${encodeURIComponent(role)}`, {
+    const response = await apiFetch(`${API_BASE}/api/admin/role-tools/${encodeURIComponent(role)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ allowed_tools: allowedTools }),
@@ -231,7 +231,7 @@ export interface HeartbeatRateConfig {
 // Admin-only: read the effective heartbeat beat rate (minutes) and its source.
 export async function fetchHeartbeatRate(): Promise<HeartbeatRateConfig | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/admin/settings/heartbeat-rate`);
+    const response = await apiFetch(`${API_BASE}/api/admin/settings/heartbeat-rate`);
     if (!response.ok) {
       console.error(`Failed to fetch heartbeat rate: ${response.status}`);
       return null;
@@ -248,7 +248,7 @@ export async function updateHeartbeatRate(
   minutes: number
 ): Promise<HeartbeatRateConfig | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/admin/settings/heartbeat-rate`, {
+    const response = await apiFetch(`${API_BASE}/api/admin/settings/heartbeat-rate`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ heartbeat_rate_minutes: minutes }),
@@ -287,7 +287,7 @@ export interface HeartbeatTaskInfo {
 // Admin-only: the configured heartbeat tasks and each task's most recent run.
 export async function fetchHeartbeatTasks(): Promise<HeartbeatTaskInfo[] | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/admin/heartbeat/tasks`);
+    const response = await apiFetch(`${API_BASE}/api/admin/heartbeat/tasks`);
     if (!response.ok) {
       console.error(`Failed to fetch heartbeat tasks: ${response.status}`);
       return null;
@@ -307,7 +307,7 @@ export async function updateHeartbeatCooldown(
   cooldownSeconds: number,
 ): Promise<HeartbeatTaskInfo[] | null> {
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_BASE}/api/admin/heartbeat/tasks/${encodeURIComponent(taskName)}/cooldown`,
       {
         method: "PUT",
@@ -341,7 +341,7 @@ export async function fetchHeartbeatRuns(opts?: {
     if (opts?.user) params.set("user", opts.user);
     params.set("hours", String(opts?.hours ?? 24));
     params.set("limit", String(opts?.limit ?? 500));
-    const response = await fetch(`${API_BASE}/api/admin/heartbeat/runs?${params.toString()}`);
+    const response = await apiFetch(`${API_BASE}/api/admin/heartbeat/runs?${params.toString()}`);
     if (!response.ok) {
       console.error(`Failed to fetch heartbeat runs: ${response.status}`);
       return null;
@@ -355,7 +355,7 @@ export async function fetchHeartbeatRuns(opts?: {
 }
 
 export async function triggerReingestAllDocuments(): Promise<ReingestAllResult> {
-  const response = await fetch(`${API_BASE}/api/ingestion/reingest-all`, {
+  const response = await apiFetch(`${API_BASE}/api/ingestion/reingest-all`, {
     method: "POST",
   });
 
@@ -393,7 +393,7 @@ export interface UserResetOptions {
 export async function resetMyData(
   options: UserResetOptions,
 ): Promise<{ status: string; errors: string[] }> {
-  const response = await fetch(`${API_BASE}/api/user/reset-my-data`, {
+  const response = await apiFetch(`${API_BASE}/api/user/reset-my-data`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(options),
@@ -408,7 +408,7 @@ export async function resetMyData(
 }
 
 export async function resetAllDatabases(options: ResetOptions): Promise<{ status: string; errors: string[] }> {
-  const response = await fetch(`${API_BASE}/api/admin/reset-all-databases`, {
+  const response = await apiFetch(`${API_BASE}/api/admin/reset-all-databases`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(options),
@@ -424,7 +424,7 @@ export async function resetAllDatabases(options: ResetOptions): Promise<{ status
 
 export async function fetchLLMCapabilities(): Promise<LLMCapabilitiesResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/llm/capabilities`);
+    const response = await apiFetch(`${API_BASE}/api/llm/capabilities`);
     if (!response.ok) {
       console.error(`Failed to fetch LLM capabilities: ${response.status}`);
       return null;
@@ -438,7 +438,9 @@ export async function fetchLLMCapabilities(): Promise<LLMCapabilitiesResponse | 
 
 export async function fetchProviderHealth(): Promise<ProviderHealth | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/llm/health`, { cache: "no-store" });
+    const response = await apiFetch(`${API_BASE}/api/llm/health`, { cache: "no-store" });
+    // Signed out: this says nothing about the provider, so don't report it offline.
+    if (response.status === 401) return { status: "online", providers: [] };
     if (!response.ok) {
       console.error(`Failed to fetch provider health: ${response.status}`);
       return null;
@@ -454,7 +456,7 @@ export async function fetchProviderHealth(): Promise<ProviderHealth | null> {
 // Best-effort: callers should not block on the result.
 export async function triggerLLMReprobe(): Promise<void> {
   try {
-    await fetch(`${API_BASE}/api/llm/reprobe`, { method: "POST" });
+    await apiFetch(`${API_BASE}/api/llm/reprobe`, { method: "POST" });
   } catch (error) {
     console.error("Error triggering LLM reprobe:", error);
   }
@@ -462,7 +464,7 @@ export async function triggerLLMReprobe(): Promise<void> {
 
 export async function fetchMetrics() {
   try {
-    const response = await fetch(`${API_BASE}/api/metrics`);
+    const response = await apiFetch(`${API_BASE}/api/metrics`);
     if (!response.ok) {
       console.error(`Failed to fetch metrics: ${response.status}`);
       return null;
@@ -492,7 +494,7 @@ export interface MetricsData {
 
 export async function fetchMetricsData(): Promise<MetricsData | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/metrics`);
+    const response = await apiFetch(`${API_BASE}/api/metrics`);
     if (!response.ok) {
       console.error(`Failed to fetch metrics: ${response.status}`);
       return null;
@@ -603,7 +605,7 @@ export interface MemoryTrendsResponse {
 
 export async function fetchUsageTrends(days: number = 30): Promise<UsageTrendsResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/analytics/usage-trends?days=${days}`);
+    const response = await apiFetch(`${API_BASE}/api/analytics/usage-trends?days=${days}`);
     if (!response.ok) {
       console.error(`Failed to fetch usage trends: ${response.status}`);
       return null;
@@ -617,7 +619,7 @@ export async function fetchUsageTrends(days: number = 30): Promise<UsageTrendsRe
 
 export async function fetchTokenConsumption(days: number = 30): Promise<TokenConsumptionResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/analytics/token-consumption?days=${days}`);
+    const response = await apiFetch(`${API_BASE}/api/analytics/token-consumption?days=${days}`);
     if (!response.ok) {
       console.error(`Failed to fetch token consumption: ${response.status}`);
       return null;
@@ -631,7 +633,7 @@ export async function fetchTokenConsumption(days: number = 30): Promise<TokenCon
 
 export async function fetchLatencyAnalysis(days: number = 30): Promise<LatencyAnalysisResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/analytics/latency-analysis?days=${days}`);
+    const response = await apiFetch(`${API_BASE}/api/analytics/latency-analysis?days=${days}`);
     if (!response.ok) {
       console.error(`Failed to fetch latency analysis: ${response.status}`);
       return null;
@@ -645,7 +647,7 @@ export async function fetchLatencyAnalysis(days: number = 30): Promise<LatencyAn
 
 export async function fetchMemoryTrends(days: number = 30): Promise<MemoryTrendsResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/analytics/memory-trends?days=${days}`);
+    const response = await apiFetch(`${API_BASE}/api/analytics/memory-trends?days=${days}`);
     if (!response.ok) {
       console.error(`Failed to fetch memory trends: ${response.status}`);
       return null;
@@ -659,7 +661,7 @@ export async function fetchMemoryTrends(days: number = 30): Promise<MemoryTrends
 
 export async function fetchMemoryRetrievalQuality(): Promise<MemoryRetrievalQualityData | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/analytics/memory-retrieval-quality`);
+    const response = await apiFetch(`${API_BASE}/api/analytics/memory-retrieval-quality`);
     if (!response.ok) {
       console.error(`Failed to fetch memory retrieval quality: ${response.status}`);
       return null;
@@ -673,7 +675,7 @@ export async function fetchMemoryRetrievalQuality(): Promise<MemoryRetrievalQual
 
 export async function fetchMessageQuality(days: number = 30): Promise<MessageQualityResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/analytics/message-quality?days=${days}`);
+    const response = await apiFetch(`${API_BASE}/api/analytics/message-quality?days=${days}`);
     if (!response.ok) {
       console.error(`Failed to fetch message quality: ${response.status}`);
       return null;
@@ -686,6 +688,7 @@ export async function fetchMessageQuality(days: number = 30): Promise<MessageQua
 }
 // ── Conversations API ─────────────────────────────────────────────────
 
+import { apiFetch } from "@/lib/apiFetch";
 import type {
   Conversation,
   ConversationAttachment,
@@ -699,7 +702,7 @@ export async function createConversation(
   language: string = "en",
 ): Promise<Conversation | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/conversations`, {
+    const response = await apiFetch(`${API_BASE}/api/conversations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, language }),
@@ -726,7 +729,7 @@ export async function fetchConversations(
       offset: String(offset),
     });
     if (q && q.trim()) params.set("q", q.trim());
-    const response = await fetch(`${API_BASE}/api/conversations?${params}`);
+    const response = await apiFetch(`${API_BASE}/api/conversations?${params}`);
     if (!response.ok) {
       console.error(`Failed to fetch conversations: ${response.status}`);
       return null;
@@ -742,7 +745,7 @@ export async function fetchConversation(
   conversationId: string,
 ): Promise<ConversationDetailResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/conversations/${conversationId}`);
+    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}`);
     if (!response.ok) {
       console.error(`Failed to fetch conversation: ${response.status}`);
       return null;
@@ -759,7 +762,7 @@ export async function updateConversation(
   updates: { title?: string; pinned?: boolean; language?: string; title_manual?: boolean },
 ): Promise<Conversation | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/conversations/${conversationId}`, {
+    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(updates),
@@ -777,7 +780,7 @@ export async function updateConversation(
 
 export async function deleteConversation(conversationId: string): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/api/conversations/${conversationId}`, {
+    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}`, {
       method: "DELETE",
     });
     return response.status === 204;
@@ -793,7 +796,7 @@ export async function setMessageFeedback(
   feedback: "up" | "down" | null,
 ): Promise<PersistedMessage | null> {
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_BASE}/api/conversations/${conversationId}/messages/${messageId}/feedback`,
       {
         method: "PATCH",
@@ -811,7 +814,7 @@ export async function setMessageFeedback(
 
 export async function rateMemory(memoryId: string, rating: number): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/api/memories/${memoryId}/rate`, {
+    const response = await apiFetch(`${API_BASE}/api/memories/${memoryId}/rate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ rating }),
@@ -832,7 +835,7 @@ export async function fetchMemories(
       limit: String(limit),
       offset: String(offset),
     });
-    const response = await fetch(`${API_BASE}/api/memories?${params}`);
+    const response = await apiFetch(`${API_BASE}/api/memories?${params}`);
     if (!response.ok) {
       console.error(`Failed to fetch memories: ${response.status}`);
       return null;
@@ -846,7 +849,7 @@ export async function fetchMemories(
 
 export async function fetchMemoryStats(): Promise<import("@/lib/types").MemoryStats | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/memories/stats`);
+    const response = await apiFetch(`${API_BASE}/api/memories/stats`);
     if (!response.ok) {
       console.error(`Failed to fetch memory stats: ${response.status}`);
       return null;
@@ -860,7 +863,7 @@ export async function fetchMemoryStats(): Promise<import("@/lib/types").MemorySt
 
 export async function deleteMemory(memoryId: string): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/api/memories/${memoryId}`, {
+    const response = await apiFetch(`${API_BASE}/api/memories/${memoryId}`, {
       method: "DELETE",
     });
     return response.ok;
@@ -876,7 +879,7 @@ export async function exportConversation(
   format: "json" | "markdown" = "json",
 ): Promise<string | Record<string, unknown> | null> {
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_BASE}/api/conversations/${conversationId}/export?fmt=${format}`,
     );
     if (!response.ok) return null;
@@ -892,7 +895,7 @@ export async function fetchConversationAttachments(
   conversationId: string,
 ): Promise<ConversationAttachment[]> {
   try {
-    const response = await fetch(`${API_BASE}/api/conversations/${conversationId}/attachments`);
+    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}/attachments`);
     if (!response.ok) return [];
     const data = await response.json();
     return (data.attachments || []) as ConversationAttachment[];
@@ -910,7 +913,7 @@ export async function uploadConversationAttachment(
     const formData = new FormData();
     formData.append("file", file);
 
-    const response = await fetch(`${API_BASE}/api/conversations/${conversationId}/attachments`, {
+    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}/attachments`, {
       method: "POST",
       body: formData,
     });
@@ -932,7 +935,7 @@ export async function deleteConversationAttachment(
   attachmentId: string,
 ): Promise<boolean> {
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_BASE}/api/conversations/${conversationId}/attachments/${attachmentId}`,
       { method: "DELETE" },
     );
@@ -948,7 +951,7 @@ export async function attachWorkspaceDocumentToConversation(
   documentId: string,
 ): Promise<ConversationAttachment | null> {
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       `${API_BASE}/api/conversations/${conversationId}/attachments/from-workspace`,
       {
         method: "POST",
@@ -971,7 +974,7 @@ export async function attachWorkspaceDocumentToConversation(
 
 export async function clearAllWorkspaceDocuments(): Promise<number> {
   try {
-    const response = await fetch(`${API_BASE}/api/workspace/documents`, {
+    const response = await apiFetch(`${API_BASE}/api/workspace/documents`, {
       method: "DELETE",
     });
     if (!response.ok) return 0;
@@ -1030,7 +1033,7 @@ export async function searchRag(params: RagSearchParams): Promise<RagSearchRespo
   if (params.topK != null) search.set("top_k", String(params.topK));
   if (params.collection) search.set("collection", params.collection);
 
-  const response = await fetch(`${API_BASE}/api/rag/search?${search}`);
+  const response = await apiFetch(`${API_BASE}/api/rag/search?${search}`);
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     throw new Error(payload?.detail || `Knowledge base search failed: ${response.status}`);
@@ -1041,7 +1044,7 @@ export async function searchRag(params: RagSearchParams): Promise<RagSearchRespo
 /** List Qdrant collections with point counts. Returns null on failure. */
 export async function fetchRagCollections(): Promise<RagCollectionsResponse | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/rag/collections`);
+    const response = await apiFetch(`${API_BASE}/api/rag/collections`);
     if (!response.ok) {
       console.error(`Failed to fetch RAG collections: ${response.status}`);
       return null;
@@ -1079,7 +1082,7 @@ export async function fetchUsers(
 ): Promise<{ users: AdminUser[]; total: number } | null> {
   try {
     const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-    const response = await fetch(`${API_BASE}/api/admin/users?${params}`);
+    const response = await apiFetch(`${API_BASE}/api/admin/users?${params}`);
     if (!response.ok) {
       console.error(`Failed to fetch users: ${response.status}`);
       return null;
@@ -1094,7 +1097,7 @@ export async function fetchUsers(
 /** List the fixed roles. Returns [] on failure. */
 export async function fetchRoles(): Promise<AdminRole[]> {
   try {
-    const response = await fetch(`${API_BASE}/api/admin/roles`);
+    const response = await apiFetch(`${API_BASE}/api/admin/roles`);
     if (!response.ok) return [];
     const data = await response.json();
     return (data.roles || []) as AdminRole[];
@@ -1115,7 +1118,7 @@ export async function createUser(body: {
   email: string;
   role: string;
 }): Promise<{ user: AdminUser; temporary_password: string }> {
-  const response = await fetch(`${API_BASE}/api/admin/users`, {
+  const response = await apiFetch(`${API_BASE}/api/admin/users`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -1129,7 +1132,7 @@ export async function updateUser(
   userId: string,
   body: { role?: string; status?: string; reset_password?: boolean },
 ): Promise<{ user: AdminUser; temporary_password?: string }> {
-  const response = await fetch(`${API_BASE}/api/admin/users/${encodeURIComponent(userId)}`, {
+  const response = await apiFetch(`${API_BASE}/api/admin/users/${encodeURIComponent(userId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -1140,7 +1143,7 @@ export async function updateUser(
 
 /** Delete a user. Throws Error(detail) on failure (e.g. last-admin / self guardrails). */
 export async function deleteUser(userId: string): Promise<void> {
-  const response = await fetch(`${API_BASE}/api/admin/users/${encodeURIComponent(userId)}`, {
+  const response = await apiFetch(`${API_BASE}/api/admin/users/${encodeURIComponent(userId)}`, {
     method: "DELETE",
   });
   if (!response.ok && response.status !== 204) {
@@ -1197,7 +1200,7 @@ export interface DreamingMetrics {
 }
 
 export async function fetchDreamConflicts(): Promise<DreamConflict[]> {
-  const response = await fetch(`${API_BASE}/api/memory/dreaming/conflicts`);
+  const response = await apiFetch(`${API_BASE}/api/memory/dreaming/conflicts`);
   if (!response.ok) throw new Error(await _detail(response, "Failed to load conflicts"));
   return ((await response.json()) as { conflicts: DreamConflict[] }).conflicts ?? [];
 }
@@ -1206,7 +1209,7 @@ export async function resolveDreamConflict(
   conflictId: string,
   choice: DreamConflictChoice,
 ): Promise<void> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE}/api/memory/dreaming/conflicts/${encodeURIComponent(conflictId)}/resolve`,
     {
       method: "POST",
@@ -1218,7 +1221,7 @@ export async function resolveDreamConflict(
 }
 
 export async function fetchDreamProcedural(): Promise<DreamProceduralRule[]> {
-  const response = await fetch(`${API_BASE}/api/memory/dreaming/procedural`);
+  const response = await apiFetch(`${API_BASE}/api/memory/dreaming/procedural`);
   if (!response.ok) throw new Error(await _detail(response, "Failed to load rules"));
   return ((await response.json()) as { rules: DreamProceduralRule[] }).rules ?? [];
 }
@@ -1227,7 +1230,7 @@ export async function decideDreamRule(
   ruleKey: string,
   decision: "approve" | "reject",
 ): Promise<void> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE}/api/memory/dreaming/procedural/${encodeURIComponent(ruleKey)}/${decision}`,
     { method: "POST" },
   );
@@ -1235,13 +1238,13 @@ export async function decideDreamRule(
 }
 
 export async function fetchDreamAudit(): Promise<DreamAuditItem[]> {
-  const response = await fetch(`${API_BASE}/api/memory/dreaming/audit`);
+  const response = await apiFetch(`${API_BASE}/api/memory/dreaming/audit`);
   if (!response.ok) throw new Error(await _detail(response, "Failed to load undo feed"));
   return ((await response.json()) as { reversible: DreamAuditItem[] }).reversible ?? [];
 }
 
 export async function undoDreamAction(auditId: string): Promise<void> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE}/api/memory/dreaming/audit/${encodeURIComponent(auditId)}/undo`,
     { method: "POST" },
   );
@@ -1250,7 +1253,7 @@ export async function undoDreamAction(auditId: string): Promise<void> {
 
 export async function fetchDreamingMetrics(): Promise<DreamingMetrics | null> {
   try {
-    const response = await fetch(`${API_BASE}/api/admin/dreaming-metrics`);
+    const response = await apiFetch(`${API_BASE}/api/admin/dreaming-metrics`);
     if (!response.ok) {
       console.error(`Failed to fetch dreaming metrics: ${response.status}`);
       return null;

@@ -2,6 +2,12 @@ export type Locale = "en" | "de";
 
 export type Messages = {
   common: {
+    copy: string;
+    copyCode: string;
+    showMore: string;
+    showLess: string;
+    withWarnings: string;
+    unknownError: string;
     loading: string;
     save: string;
     saving: string;
@@ -19,6 +25,7 @@ export type Messages = {
     resetCheckboxLabel: string;
   };
   header: {
+    users: string;
     metrics: string;
     chats: string;
     memory: string;
@@ -39,6 +46,9 @@ export type Messages = {
     messageCountOther: string;
   };
   ragExplorer: {
+    score: string;
+    file: string;
+    searchFailed: string;
     title: string;
     subtitle: string;
     searchPlaceholder: string;
@@ -59,6 +69,11 @@ export type Messages = {
     showLess: string;
   };
   sidebar: {
+    toggle: string;
+    conversationDeleted: string;
+    conversationDeleteFailed: string;
+    conversationsDeletedOne: string;
+    conversationsDeletedOther: string;
     closeNavigation: string;
     startNewChat: string;
     newChat: string;
@@ -108,6 +123,8 @@ export type Messages = {
     evidenceLatestHint: string;
   };
   login: {
+    forgotPassword: string;
+    invalidCredentials: string;
     loginFailed: string;
     developmentMode: string;
     authDisabled: string;
@@ -291,6 +308,43 @@ export type Messages = {
     myDataResetConfirmMessage: string;
   };
   chat: {
+    you: string;
+    editMessage: string;
+    goodResponse: string;
+    poorResponse: string;
+    selectModel: string;
+    voiceInputUnavailable: string;
+    knowledgeBase: string;
+    memory: string;
+    latest: string;
+    scrollToBottom: string;
+    newMessagesOne: string;
+    newMessagesOther: string;
+    generationStopped: string;
+    responseInterrupted: string;
+    documentUpdatedTo: string;
+    contextDetails: string;
+    contextWindow: string;
+    contextTokens: string;
+    contextMax: string;
+    contextUnknown: string;
+    contextBreakdown: string;
+    contextSystem: string;
+    contextHistory: string;
+    contextYourMessage: string;
+    contextFiles: string;
+    contextMessages: string;
+    contextUser: string;
+    contextAssistant: string;
+    contextRingUnknown: string;
+    contextRingEmpty: string;
+    contextRingUsed: string;
+    compact: string;
+    compacting: string;
+    compactDone: string;
+    compactDoneCount: string;
+    compactSkipped: string;
+    compactFailed: string;
     noMessagesYet: string;
     startConversationHint: string;
     aiAgent: string;
@@ -298,6 +352,8 @@ export type Messages = {
     insertReference: string;
     deleteAttachment: string;
     uploadingAttachment: string;
+    reasoning: string;
+    reasoningActive: string;
     message: string;
     typeYourMessage: string;
     sendMessage: string;
@@ -738,6 +794,72 @@ export type Messages = {
     vision: string;
     auxiliary: string;
   };
+  adminUsers: {
+    title: string;
+    subtitle: string;
+    createTitle: string;
+    createDescription: string;
+    username: string;
+    email: string;
+    role: string;
+    status: string;
+    flags: string;
+    actions: string;
+    usernamePlaceholder: string;
+    selectRole: string;
+    create: string;
+    listTitle: string;
+    listDescription: string;
+    loading: string;
+    empty: string;
+    loadFailed: string;
+    fieldsRequired: string;
+    createFailed: string;
+    updateFailed: string;
+    deleteFailed: string;
+    deleted: string;
+    roleUpdated: string;
+    statusUpdated: string;
+    passwordReset: string;
+    you: string;
+    roleFor: string;
+    statusFor: string;
+    mustChangePassword: string;
+    resetPassword: string;
+    deleteUser: string;
+    tempPasswordTitle: string;
+    tempPasswordDescription: string;
+    copyPassword: string;
+    copied: string;
+    done: string;
+    deleteTitle: string;
+    deleteConfirm: string;
+    roleUser: string;
+    roleResearcher: string;
+    roleAdministrator: string;
+    statusActive: string;
+    statusInactive: string;
+    statusSuspended: string;
+  };
+  changePassword: {
+    title: string;
+    description: string;
+    current: string;
+    new: string;
+    confirm: string;
+    submit: string;
+    saving: string;
+    hint: string;
+    tooShort: string;
+    mismatch: string;
+    unchanged: string;
+    wrongCurrent: string;
+    failed: string;
+  };
+  loadErrors: {
+    metrics: string;
+    analytics: string;
+  };
   roleTools: {
     title: string;
     description: string;
@@ -754,6 +876,12 @@ export type Messages = {
 export const messages: Record<Locale, Messages> = {
   en: {
     common: {
+      copy: "Copy",
+      copyCode: "Copy code",
+      showMore: "Show more",
+      showLess: "Show less",
+      withWarnings: "with warnings",
+      unknownError: "Unknown error",
       loading: "Loading...",
       save: "Save",
       saving: "Saving...",
@@ -771,6 +899,7 @@ export const messages: Record<Locale, Messages> = {
       resetCheckboxLabel: "I understand this will permanently delete all data",
     },
     header: {
+      users: "Users",
       metrics: "Metrics",
       chats: "Chats",
       memory: "Memory",
@@ -791,6 +920,9 @@ export const messages: Record<Locale, Messages> = {
       messageCountOther: "{count} msgs",
     },
     ragExplorer: {
+      score: "Score",
+      file: "File",
+      searchFailed: "Knowledge base search failed",
       title: "RAG Knowledge Explorer",
       subtitle:
         "Search the knowledge base by keyword and review the matching documents for evaluation.",
@@ -812,6 +944,11 @@ export const messages: Record<Locale, Messages> = {
       showLess: "Show less",
     },
     sidebar: {
+      toggle: "Toggle sidebar",
+      conversationDeleted: "Conversation deleted",
+      conversationDeleteFailed: "Failed to delete conversation",
+      conversationsDeletedOne: "Deleted 1 conversation",
+      conversationsDeletedOther: "Deleted {count} conversations",
       closeNavigation: "Close navigation",
       startNewChat: "Start a new chat",
       newChat: "New Chat",
@@ -861,6 +998,8 @@ export const messages: Record<Locale, Messages> = {
       evidenceLatestHint: "Evidence from this conversation's latest answer.",
     },
     login: {
+      invalidCredentials: "Invalid username or password",
+      forgotPassword: "Forgot your password? Contact your Administrator.",
       loginFailed: "Login failed",
       developmentMode: "Development Mode",
       authDisabled: "Authentication is currently disabled.",
@@ -1045,6 +1184,43 @@ export const messages: Record<Locale, Messages> = {
       myDataResetConfirmMessage: "This will permanently delete your selected personal data. This action cannot be undone.",
     },
     chat: {
+      you: "You",
+      editMessage: "Edit message",
+      goodResponse: "Good response",
+      poorResponse: "Poor response",
+      selectModel: "Select model",
+      voiceInputUnavailable: "Voice input (not available)",
+      knowledgeBase: "Knowledge base",
+      memory: "Memory",
+      latest: "Latest",
+      scrollToBottom: "Scroll to bottom",
+      newMessagesOne: "1 new message. Scroll to bottom.",
+      newMessagesOther: "{count} new messages. Scroll to bottom.",
+      generationStopped: "*(generation stopped)*",
+      responseInterrupted: "*(response interrupted)*",
+      documentUpdatedTo: "{name} updated to v{version}",
+      contextDetails: "Context window details",
+      contextWindow: "Context window",
+      contextTokens: "{count} tokens",
+      contextMax: "of {count} max",
+      contextUnknown: "context window size unknown",
+      contextBreakdown: "Breakdown (estimate)",
+      contextSystem: "Instructions + tools + RAG",
+      contextHistory: "Conversation history",
+      contextYourMessage: "Your message",
+      contextFiles: "Attachments + documents",
+      contextMessages: "Messages",
+      contextUser: "User",
+      contextAssistant: "Assistant",
+      contextRingUnknown: "Context: {count} tokens (window size unknown)",
+      contextRingEmpty: "Context window: no tokens used yet",
+      contextRingUsed: "Context window: {percent}% used ({count} / {max} tokens)",
+      compact: "Compact context",
+      compacting: "Compacting…",
+      compactDone: "Context compacted — the visible transcript is unchanged",
+      compactDoneCount: "Compacted {count} messages into a summary — the visible transcript is unchanged",
+      compactSkipped: "Nothing to compact — context is already small",
+      compactFailed: "Compaction failed — conversation unchanged",
       noMessagesYet: "No messages yet",
       startConversationHint: "Start a conversation or pick a template below",
       aiAgent: "AI Agent",
@@ -1052,6 +1228,8 @@ export const messages: Record<Locale, Messages> = {
       insertReference: "Insert reference into message",
       deleteAttachment: "Delete attachment",
       uploadingAttachment: "Uploading attachment...",
+      reasoning: "Reasoning",
+      reasoningActive: "Reasoning…",
       message: "Message",
       typeYourMessage: "Type your message...",
       sendMessage: "Send message",
@@ -1492,6 +1670,72 @@ export const messages: Record<Locale, Messages> = {
       vision: "Vision tools",
       auxiliary: "Auxiliary tools",
     },
+    adminUsers: {
+      title: "User management",
+      subtitle: "Create, edit, and remove user accounts and assign roles.",
+      createTitle: "Create user",
+      createDescription: "A temporary password is generated and shown once. The user must change it on first login.",
+      username: "Username",
+      email: "Email",
+      role: "Role",
+      status: "Status",
+      flags: "Flags",
+      actions: "Actions",
+      usernamePlaceholder: "e.g., jdoe",
+      selectRole: "Select role",
+      create: "Create",
+      listTitle: "Users",
+      listDescription: "Assign roles, change status, reset passwords, or remove users.",
+      loading: "Loading users…",
+      empty: "No users found.",
+      loadFailed: "Failed to load users.",
+      fieldsRequired: "Username and email are required.",
+      createFailed: "Failed to create user.",
+      updateFailed: "Update failed.",
+      deleteFailed: "Delete failed.",
+      deleted: "Deleted {name}.",
+      roleUpdated: "Role updated.",
+      statusUpdated: "Status updated.",
+      passwordReset: "Password reset.",
+      you: "(you)",
+      roleFor: "Role for {name}",
+      statusFor: "Status for {name}",
+      mustChangePassword: "must change password",
+      resetPassword: "Reset password",
+      deleteUser: "Delete {name}",
+      tempPasswordTitle: "Temporary password",
+      tempPasswordDescription: "Share this with {name}. It is shown only once; they must change it on first login.",
+      copyPassword: "Copy password",
+      copied: "Copied to clipboard.",
+      done: "Done",
+      deleteTitle: "Delete user",
+      deleteConfirm: "Permanently delete {name}? This cannot be undone.",
+      roleUser: "User",
+      roleResearcher: "Researcher",
+      roleAdministrator: "Administrator",
+      statusActive: "Active",
+      statusInactive: "Inactive",
+      statusSuspended: "Suspended",
+    },
+    changePassword: {
+      title: "Set a new password",
+      description: "Your account uses a temporary password. Choose a new password to continue.",
+      current: "Current (temporary) password",
+      new: "New password",
+      confirm: "Confirm new password",
+      submit: "Change password",
+      saving: "Saving…",
+      hint: "Passwords must be at least {count} characters long.",
+      tooShort: "New password must be at least {count} characters.",
+      mismatch: "New passwords do not match.",
+      unchanged: "New password must differ from the current password.",
+      wrongCurrent: "Current password is incorrect.",
+      failed: "Could not change password.",
+    },
+    loadErrors: {
+      metrics: "Failed to load metrics",
+      analytics: "Failed to load some analytics data",
+    },
     roleTools: {
       title: "Role tool access",
       description: "Choose which tools each role may use. Users can still turn allowed tools on or off individually. Administrators always have access to every tool.",
@@ -1506,6 +1750,12 @@ export const messages: Record<Locale, Messages> = {
   },
   de: {
     common: {
+      copy: "Kopieren",
+      copyCode: "Code kopieren",
+      showMore: "Mehr anzeigen",
+      showLess: "Weniger anzeigen",
+      withWarnings: "mit Warnungen",
+      unknownError: "Unbekannter Fehler",
       loading: "Wird geladen...",
       save: "Speichern",
       saving: "Wird gespeichert...",
@@ -1523,6 +1773,7 @@ export const messages: Record<Locale, Messages> = {
       resetCheckboxLabel: "Ich verstehe, dass alle Daten dauerhaft gelöscht werden",
     },
     header: {
+      users: "Benutzer",
       metrics: "Metrik",
       chats: "Chats",
       memory: "Speicher",
@@ -1543,6 +1794,9 @@ export const messages: Record<Locale, Messages> = {
       messageCountOther: "{count} Nachrichten",
     },
     ragExplorer: {
+      score: "Relevanz",
+      file: "Datei",
+      searchFailed: "Suche in der Wissensdatenbank fehlgeschlagen",
       title: "RAG-Wissensexplorer",
       subtitle:
         "Durchsuche die Wissensbasis nach Stichwörtern und prüfe die passenden Dokumente zur Evaluierung.",
@@ -1564,6 +1818,11 @@ export const messages: Record<Locale, Messages> = {
       showLess: "Weniger anzeigen",
     },
     sidebar: {
+      toggle: "Seitenleiste ein-/ausblenden",
+      conversationDeleted: "Unterhaltung gelöscht",
+      conversationDeleteFailed: "Unterhaltung konnte nicht gelöscht werden",
+      conversationsDeletedOne: "1 Unterhaltung gelöscht",
+      conversationsDeletedOther: "{count} Unterhaltungen gelöscht",
       closeNavigation: "Navigation schließen",
       startNewChat: "Neuen Chat starten",
       newChat: "Neuer Chat",
@@ -1613,6 +1872,8 @@ export const messages: Record<Locale, Messages> = {
       evidenceLatestHint: "Belege aus der letzten Antwort dieser Unterhaltung.",
     },
     login: {
+      invalidCredentials: "Benutzername oder Passwort ist falsch",
+      forgotPassword: "Passwort vergessen? Wende dich an deinen Administrator.",
       loginFailed: "Anmeldung fehlgeschlagen",
       developmentMode: "Entwicklungsmodus",
       authDisabled: "Authentifizierung ist derzeit deaktiviert.",
@@ -1797,6 +2058,43 @@ export const messages: Record<Locale, Messages> = {
       myDataResetConfirmMessage: "Dies löscht dauerhaft deine ausgewählten persönlichen Daten. Diese Aktion kann nicht rückgängig gemacht werden.",
     },
     chat: {
+      you: "Du",
+      editMessage: "Nachricht bearbeiten",
+      goodResponse: "Gute Antwort",
+      poorResponse: "Schlechte Antwort",
+      selectModel: "Modell auswählen",
+      voiceInputUnavailable: "Spracheingabe (nicht verfügbar)",
+      knowledgeBase: "Wissensdatenbank",
+      memory: "Gedächtnis",
+      latest: "Neueste",
+      scrollToBottom: "Nach unten scrollen",
+      newMessagesOne: "1 neue Nachricht. Nach unten scrollen.",
+      newMessagesOther: "{count} neue Nachrichten. Nach unten scrollen.",
+      generationStopped: "*(Antwort gestoppt)*",
+      responseInterrupted: "*(Antwort unterbrochen)*",
+      documentUpdatedTo: "{name} auf v{version} aktualisiert",
+      contextDetails: "Details zum Kontextfenster",
+      contextWindow: "Kontextfenster",
+      contextTokens: "{count} Tokens",
+      contextMax: "von max. {count}",
+      contextUnknown: "Größe des Kontextfensters unbekannt",
+      contextBreakdown: "Aufteilung (geschätzt)",
+      contextSystem: "Anweisungen + Werkzeuge + RAG",
+      contextHistory: "Gesprächsverlauf",
+      contextYourMessage: "Deine Nachricht",
+      contextFiles: "Anhänge + Dokumente",
+      contextMessages: "Nachrichten",
+      contextUser: "Nutzer",
+      contextAssistant: "Assistent",
+      contextRingUnknown: "Kontext: {count} Tokens (Fenstergröße unbekannt)",
+      contextRingEmpty: "Kontextfenster: noch keine Tokens verwendet",
+      contextRingUsed: "Kontextfenster: {percent} % belegt ({count} / {max} Tokens)",
+      compact: "Kontext verdichten",
+      compacting: "Wird verdichtet…",
+      compactDone: "Kontext verdichtet – der sichtbare Verlauf bleibt unverändert",
+      compactDoneCount: "{count} Nachrichten zu einer Zusammenfassung verdichtet – der sichtbare Verlauf bleibt unverändert",
+      compactSkipped: "Nichts zu verdichten – der Kontext ist bereits klein",
+      compactFailed: "Verdichten fehlgeschlagen – Unterhaltung unverändert",
       noMessagesYet: "Noch keine Nachrichten",
       startConversationHint: "Starte eine Unterhaltung oder wähle unten eine Vorlage",
       aiAgent: "KI-Agent",
@@ -1804,6 +2102,8 @@ export const messages: Record<Locale, Messages> = {
       insertReference: "Referenz in Nachricht einfügen",
       deleteAttachment: "Anhang löschen",
       uploadingAttachment: "Anhang wird hochgeladen...",
+      reasoning: "Gedankengang",
+      reasoningActive: "Denkt nach…",
       message: "Nachricht",
       typeYourMessage: "Deine Nachricht eingeben...",
       sendMessage: "Nachricht senden",
@@ -2243,6 +2543,72 @@ export const messages: Record<Locale, Messages> = {
       text: "Text-Werkzeuge",
       vision: "Vision-Werkzeuge",
       auxiliary: "Hilfs-Werkzeuge",
+    },
+    adminUsers: {
+      title: "Benutzerverwaltung",
+      subtitle: "Benutzerkonten anlegen, bearbeiten und entfernen sowie Rollen zuweisen.",
+      createTitle: "Benutzer anlegen",
+      createDescription: "Ein temporäres Passwort wird erzeugt und einmal angezeigt. Der Benutzer muss es bei der ersten Anmeldung ändern.",
+      username: "Benutzername",
+      email: "E-Mail",
+      role: "Rolle",
+      status: "Status",
+      flags: "Hinweise",
+      actions: "Aktionen",
+      usernamePlaceholder: "z. B. mmuster",
+      selectRole: "Rolle auswählen",
+      create: "Anlegen",
+      listTitle: "Benutzer",
+      listDescription: "Rollen zuweisen, Status ändern, Passwörter zurücksetzen oder Benutzer entfernen.",
+      loading: "Benutzer werden geladen…",
+      empty: "Keine Benutzer gefunden.",
+      loadFailed: "Benutzer konnten nicht geladen werden.",
+      fieldsRequired: "Benutzername und E-Mail sind erforderlich.",
+      createFailed: "Benutzer konnte nicht angelegt werden.",
+      updateFailed: "Änderung fehlgeschlagen.",
+      deleteFailed: "Löschen fehlgeschlagen.",
+      deleted: "{name} gelöscht.",
+      roleUpdated: "Rolle geändert.",
+      statusUpdated: "Status geändert.",
+      passwordReset: "Passwort zurückgesetzt.",
+      you: "(du)",
+      roleFor: "Rolle für {name}",
+      statusFor: "Status für {name}",
+      mustChangePassword: "Passwort muss geändert werden",
+      resetPassword: "Passwort zurücksetzen",
+      deleteUser: "{name} löschen",
+      tempPasswordTitle: "Temporäres Passwort",
+      tempPasswordDescription: "Gib es an {name} weiter. Es wird nur einmal angezeigt und muss bei der ersten Anmeldung geändert werden.",
+      copyPassword: "Passwort kopieren",
+      copied: "In die Zwischenablage kopiert.",
+      done: "Fertig",
+      deleteTitle: "Benutzer löschen",
+      deleteConfirm: "{name} endgültig löschen? Das kann nicht rückgängig gemacht werden.",
+      roleUser: "Nutzer",
+      roleResearcher: "Forscher",
+      roleAdministrator: "Administrator",
+      statusActive: "Aktiv",
+      statusInactive: "Inaktiv",
+      statusSuspended: "Gesperrt",
+    },
+    changePassword: {
+      title: "Neues Passwort festlegen",
+      description: "Dein Konto verwendet ein temporäres Passwort. Wähle ein neues Passwort, um fortzufahren.",
+      current: "Aktuelles (temporäres) Passwort",
+      new: "Neues Passwort",
+      confirm: "Neues Passwort bestätigen",
+      submit: "Passwort ändern",
+      saving: "Wird gespeichert…",
+      hint: "Passwörter müssen mindestens {count} Zeichen lang sein.",
+      tooShort: "Das neue Passwort muss mindestens {count} Zeichen lang sein.",
+      mismatch: "Die neuen Passwörter stimmen nicht überein.",
+      unchanged: "Das neue Passwort muss sich vom aktuellen unterscheiden.",
+      wrongCurrent: "Das aktuelle Passwort ist falsch.",
+      failed: "Passwort konnte nicht geändert werden.",
+    },
+    loadErrors: {
+      metrics: "Metriken konnten nicht geladen werden",
+      analytics: "Einige Analysedaten konnten nicht geladen werden",
     },
     roleTools: {
       title: "Werkzeugzugriff nach Rolle",

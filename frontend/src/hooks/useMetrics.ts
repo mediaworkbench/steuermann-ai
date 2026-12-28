@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useI18n } from "@/hooks/useI18n";
 import { MetricsData, fetchMetricsData } from "@/lib/api";
 
 interface UseMetricsReturn {
@@ -11,6 +12,7 @@ interface UseMetricsReturn {
 }
 
 export function useMetrics(autoRefresh: boolean = true, refreshInterval: number = 10000): UseMetricsReturn {
+  const { t } = useI18n();
   const [metrics, setMetrics] = useState<MetricsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -23,14 +25,14 @@ export function useMetrics(autoRefresh: boolean = true, refreshInterval: number 
       if (data) {
         setMetrics(data);
       } else {
-        setError("Failed to load metrics");
+        setError(t("loadErrors.metrics"));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(err instanceof Error ? err.message : t("common.unknownError"));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     refetch();

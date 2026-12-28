@@ -83,7 +83,7 @@ export function WorkspaceEvidenceTabs({
                   <TabIcon size={16} />
                   <span className="whitespace-nowrap">{label}</span>
                   {count > 0 && (
-                    <span className="rounded-full px-1.5 text-[10px] leading-4 bg-primary/15">
+                    <span className="rounded-full px-1.5 text-[10px] leading-4 bg-primary text-primary-foreground">
                       {count}
                     </span>
                   )}

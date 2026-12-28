@@ -36,7 +36,7 @@ export default function RagExplorerPage() {
   } = useRagSearch(defaultCollection);
 
   const items = result?.items ?? [];
-  const columns = useMemo(() => createColumns(result?.query ?? ""), [result?.query]);
+  const columns = useMemo(() => createColumns(result?.query ?? "", t), [result?.query, t]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-background">

@@ -4,7 +4,9 @@ import { AdminUsersPanel } from "@/components/AdminUsersPanel";
 import * as api from "@/lib/api";
 
 jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
-jest.mock("@/hooks/useI18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
+jest.mock("@/hooks/useI18n", () => ({
+  useI18n: () => jest.requireActual("@/lib/testing/i18n").testI18n.en,
+}));
 jest.mock("@/context/SessionContext", () => ({
   useCurrentUser: () => ({ userId: "self-id", username: "boss" }),
 }));

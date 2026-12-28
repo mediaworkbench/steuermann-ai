@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { toast } from "sonner";
+import { useI18n } from "@/hooks/useI18n";
 import type { Conversation } from "@/lib/types";
 import {
   createConversation,
@@ -17,6 +18,7 @@ import {
 const SIDEBAR_LIMIT = 50;
 
 export function useConversations() {
+  const { t: translate } = useI18n();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -136,13 +138,13 @@ export function useConversations() {
           setActiveConvCache(null);
         }
         bump();
-        toast.success("Conversation deleted");
+        toast.success(translate("sidebar.conversationDeleted"));
       } else {
-        toast.error("Failed to delete conversation");
+        toast.error(translate("sidebar.conversationDeleteFailed"));
       }
       return ok;
     },
-    [activeId, bump],
+    [activeId, bump, translate],
   );
 
   // ── Rename (convenience wrapper) ──────────────────────────────────
@@ -168,9 +170,13 @@ export function useConversations() {
         setActiveConvCache(null);
       }
       bump();
-      toast.success(`Deleted ${ids.length} conversation${ids.length > 1 ? "s" : ""}`);
+      toast.success(
+        ids.length === 1
+          ? translate("sidebar.conversationsDeletedOne")
+          : translate("sidebar.conversationsDeletedOther", { count: ids.length }),
+      );
     },
-    [activeId, bump],
+    [activeId, bump, translate],
   );
 
   // ── Bulk pin / unpin ──────────────────────────────────────────────

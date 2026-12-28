@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/apiFetch";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { fetchSystemConfig, fetchUserSettings, updateUserSettings } from "@/lib/api";
 import type { SystemConfig } from "@/lib/api";
@@ -87,7 +88,7 @@ export function useComposerSettings(): UseComposerSettingsResult {
     setRagEnabled(next);
     setRagConfig(updated);
     const apiBase = process.env.NEXT_PUBLIC_API_BASE || "/api/proxy";
-    await fetch(`${apiBase}/api/settings/me`, {
+    await apiFetch(`${apiBase}/api/settings/me`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ rag_config: updated }),
@@ -100,7 +101,7 @@ export function useComposerSettings(): UseComposerSettingsResult {
     const updated = { ...analyticsPreferencesRef.current, memory_enabled: next };
     analyticsPreferencesRef.current = updated;
     const apiBase = process.env.NEXT_PUBLIC_API_BASE || "/api/proxy";
-    await fetch(`${apiBase}/api/settings/me`, {
+    await apiFetch(`${apiBase}/api/settings/me`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ analytics_preferences: updated }),

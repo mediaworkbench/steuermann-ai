@@ -62,7 +62,7 @@ export function ToolsMenu({
             ? "text-primary hover:bg-primary/10"
             : "text-muted-foreground hover:bg-surface-muted hover:text-foreground"
         }`}
-        aria-label="Tools"
+        aria-label={t("chat.toolsMenuTitle")}
       >
         <Wrench size={20} />
       </Button>

@@ -20,7 +20,9 @@ const DEFAULT_WIDTH = 460;
 /**
  * First-class editing pane for the active workspace document, shown between the
  * chat column and the workspace panel when a document is open for editing. Owns
- * a horizontal resize on its left edge. On mobile it is a full-screen overlay.
+ * a horizontal resize on its left edge. Below `lg` there is no room beside the chat,
+ * so it is a full-screen overlay. The `data-document-pane` marker lets the chat column
+ * and the workspace panel adapt while it is open.
  * Closing via the X calls closeEditor(), which clears editorDocId and causes the
  * parent to unmount this pane.
  */
@@ -59,16 +61,17 @@ export function ActiveDocumentPane({ isLoading = false }: ActiveDocumentPaneProp
 
   return (
     <div
-      className="fixed inset-0 z-30 flex min-h-0 w-full flex-col border-l border-border bg-surface md:relative md:inset-auto md:z-auto md:w-(--pane-w) md:shrink-0"
+      data-document-pane=""
+      className="fixed inset-0 z-30 flex min-h-0 w-full flex-col border-l border-border bg-surface lg:relative lg:inset-auto lg:z-auto lg:w-(--pane-w) lg:min-w-0"
       style={{ "--pane-w": `${width}px` } as React.CSSProperties}
       role="region"
       aria-label={t("workspace.splitViewTitle")}
     >
-      {/* Left-edge resize handle (desktop only) */}
+      {/* Left-edge resize handle (split view only) */}
       <div
         aria-hidden="true"
         onMouseDown={onResizeStart}
-        className="absolute left-0 top-0 bottom-0 z-10 hidden w-1.5 -translate-x-1/2 cursor-col-resize md:block"
+        className="absolute left-0 top-0 bottom-0 z-10 hidden w-1.5 -translate-x-1/2 cursor-col-resize lg:block"
       >
         <div className="mx-auto h-full w-0.5 bg-border hover:bg-border-strong" />
       </div>

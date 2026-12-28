@@ -43,7 +43,7 @@ export function Header({ chatTitle = "AI Agent", activeConversation }: HeaderPro
                  justify-between px-4 md:px-8 shrink-0 sticky top-0 z-20"
     >
       <div className="flex items-center gap-3">
-        <SidebarTrigger className="-ml-2" />
+        <SidebarTrigger className="-ml-2" aria-label={t("sidebar.toggle")} />
         <Link href="/" className="header-title-slot flex flex-col hover:opacity-80 transition-opacity">
           <h2 className="text-foreground font-bold text-base leading-tight truncate max-w-50 md:max-w-none">
             {chatTitle}

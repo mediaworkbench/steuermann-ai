@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Brain, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/hooks/useI18n";
 
 interface ReasoningBoxProps {
   content: string;
@@ -9,6 +10,7 @@ interface ReasoningBoxProps {
 }
 
 export function ReasoningBox({ content, isStreaming = false }: ReasoningBoxProps) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
 
   if (!content && !isStreaming) return null;
@@ -34,7 +36,7 @@ export function ReasoningBox({ content, isStreaming = false }: ReasoningBoxProps
         )}
         <Brain size={13} className="shrink-0 text-primary/80" />
         <span className="font-medium">
-          {isStreaming ? "Reasoning…" : "Reasoning"}
+          {isStreaming ? t("chat.reasoningActive") : t("chat.reasoning")}
         </span>
       </Button>
       <div className={`reasoning-body ${expanded ? "open" : ""}`}>

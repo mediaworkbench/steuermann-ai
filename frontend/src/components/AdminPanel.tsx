@@ -208,7 +208,7 @@ export function AdminPanel({ settings, loading, onSave }: AdminPanelProps) {
     try {
       const result = await resetAllDatabases(resetOptions);
       if (result.errors?.length) {
-        toast.warning(`${t("settingsPanel.resetSuccess")} (with warnings)`, {
+        toast.warning(`${t("settingsPanel.resetSuccess")} (${t("common.withWarnings")})`, {
           description: result.errors.join("; "),
         });
       } else {

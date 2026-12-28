@@ -12,9 +12,9 @@ export default function AdminUsersPage() {
       <div className="mx-auto w-full px-4 py-6 md:px-8 md:py-8 space-y-8 lg:px-12">
         <div className="flex items-start justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-3xl font-bold text-foreground">User management</h1>
+            <h1 className="text-3xl font-bold text-foreground">{t("adminUsers.title")}</h1>
             <p className="mt-1 text-muted-foreground">
-              Create, edit, and remove user accounts and assign roles.
+              {t("adminUsers.subtitle")}
             </p>
           </div>
         </div>

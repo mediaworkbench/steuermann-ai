@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useI18n } from "@/hooks/useI18n";
 import {
   fetchUsageTrends,
   fetchTokenConsumption,
@@ -38,6 +39,7 @@ interface UseAnalyticsReturn {
 }
 
 export function useAnalytics(options?: UseAnalyticsOptions): UseAnalyticsReturn {
+  const { t } = useI18n();
   const {
     days = 30,
     autoRefresh = false,
@@ -80,14 +82,14 @@ export function useAnalytics(options?: UseAnalyticsOptions): UseAnalyticsReturn 
       if (msgQuality) setMessageQuality(msgQuality);
 
       if (!trends || !tokens || !latency || !memory) {
-        setError("Failed to load some analytics data");
+        setError(t("loadErrors.analytics"));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unknown error");
+      setError(err instanceof Error ? err.message : t("common.unknownError"));
     } finally {
       setLoading(false);
     }
-  }, [days]);
+  }, [days, t]);
 
   useEffect(() => {
     refetch();

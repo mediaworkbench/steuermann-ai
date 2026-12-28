@@ -9,12 +9,14 @@ import { Highlight, themes } from "prism-react-renderer";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { useI18n } from "@/hooks/useI18n";
 import { useTheme } from "@/hooks/useTheme";
 import { linkFootnotes, normalizeMath } from "@/lib/markdown";
 import type { Source } from "@/lib/types";
 
 /** Syntax-highlighted, copyable code block (prism-react-renderer, synchronous). */
 function CodeBlock({ code, language }: { code: string; language: string }) {
+  const { t } = useI18n();
   const { effectiveTheme } = useTheme();
   const [copied, setCopied] = useState(false);
   const theme = effectiveTheme === "dark" ? themes.oneDark : themes.oneLight;
@@ -45,12 +47,12 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
                   ? "text-primary"
                   : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
               }`}
-              aria-label="Copy code"
+              aria-label={t("common.copyCode")}
             >
               {copied ? <Check size={14} /> : <Copy size={14} />}
             </Button>
           } />
-          <TooltipContent>Copy code</TooltipContent>
+          <TooltipContent>{t("common.copyCode")}</TooltipContent>
         </Tooltip>
       </div>
       <Highlight code={code} language={language} theme={theme}>

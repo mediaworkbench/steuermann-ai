@@ -5,7 +5,7 @@ import { useSettings } from "@/hooks/useSettings";
 import { useI18n } from "@/hooks/useI18n";
 import { useRole } from "@/context/RoleContext";
 import { useCurrentUser } from "@/context/SessionContext";
-
+import { roleLabel } from "@/lib/userLabels";
 
 export default function SettingsPage() {
   const { t } = useI18n();
@@ -21,7 +21,7 @@ export default function SettingsPage() {
           <h1 className="text-3xl font-bold text-foreground">{t("settingsPage.title")}</h1>
           <p className="mt-1 text-muted-foreground">
             {displayName || username}
-            <span className="ml-2 text-sm font-normal capitalize opacity-60">· {role}</span>
+            <span className="ml-2 text-sm font-normal capitalize opacity-60">· {roleLabel(role, t)}</span>
           </p>
         </div>
       </div>
@@ -41,7 +41,7 @@ export default function SettingsPage() {
 
       {process.env.NODE_ENV === "development" && settings && (
         <details className="mt-8 bg-card p-4 rounded-lg text-sm">
-          <summary className="cursor-pointer font-semibold text-accent">{t("settingsPage.debugCurrentSettings")}</summary>
+          <summary className="cursor-pointer font-semibold text-primary">{t("settingsPage.debugCurrentSettings")}</summary>
           <pre className="mt-2 overflow-auto max-h-[400px] text-xs">{JSON.stringify(settings, null, 2)}</pre>
         </details>
       )}

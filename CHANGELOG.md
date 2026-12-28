@@ -2,6 +2,15 @@
 
 ## [0.5.1] — components updates
 
+- fix: files attached to a new chat no longer disappear before the first message is sent, and sending waits until an upload is finished.
+- fix: the send button is always within reach, on phones and next to an open document with the workspace panel; the floating folder button that covered the message box on phones is gone.
+- fix: when a session has ended, or after signing out and going back, the login page appears instead of "LLM provider offline"; after signing in you return to the page you were on.
+- fix: your own message scrolls into view when you send it while reading further up.
+- fix: on phones, the sidebar closes after picking a chat or page, and the context window details are no longer cut off.
+- fix: the sidebar shows the name of the signed-in account.
+- fix: links, badges and buttons are readable in dark mode; many had too little contrast.
+- fix: the Tab key moves through the page instead of always jumping to the message box and skips the closed workspace panel; the knowledge base and memory buttons are named for screen readers.
+- improvement: user management, password change, login errors and the remaining chat labels are available in German.
 - feature: the assistant can write into new workspace files ("write your last answer into a markdown file", "save this as notes.csv"); the file opens in the editor, and follow-up requests edit it.
 - fix: asking to save something as a new file no longer overwrites a document used earlier in the conversation, and an answer cut off by the model's output limit is never saved into a document.
 - fix: knowledge-base query rewriting now works with reasoning models; it used to spend its whole token budget on thinking and silently search with the original question.

@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/apiFetch";
 import { useState, useCallback } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/hooks/useI18n";
@@ -44,7 +45,7 @@ export function useVersionHistory({
     setPreviewVersionId(null);
     setPreviewContent("");
     try {
-      const res = await fetch(`/api/proxy/api/workspace/documents/${docId}/versions`, {
+      const res = await apiFetch(`/api/proxy/api/workspace/documents/${docId}/versions`, {
         headers: workspaceAuthHeaders(),
       });
       if (!res.ok) throw new Error(res.statusText);
@@ -65,7 +66,7 @@ export function useVersionHistory({
         return;
       }
       try {
-        const res = await fetch(`/api/proxy/api/workspace/documents/${docId}/versions/${version}`, {
+        const res = await apiFetch(`/api/proxy/api/workspace/documents/${docId}/versions/${version}`, {
           headers: workspaceAuthHeaders(),
         });
         if (!res.ok) throw new Error(res.statusText);
@@ -83,7 +84,7 @@ export function useVersionHistory({
     async (docId: string, version: number) => {
       setProcessingAction(`restore-${docId}-${version}`);
       try {
-        const res = await fetch(
+        const res = await apiFetch(
           `/api/proxy/api/workspace/documents/${docId}/versions/${version}/restore`,
           { method: "POST", headers: workspaceAuthHeaders() },
         );

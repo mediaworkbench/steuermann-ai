@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import {
   deleteConversationAttachment,
@@ -30,7 +30,13 @@ export function useConversationAttachments(
   activeId: string | null,
 ): UseConversationAttachmentsResult {
   const { t } = useI18n();
-  const [attachments, setAttachments] = useState<ConversationAttachment[]>([]);
+  const [allAttachments, setAttachments] = useState<ConversationAttachment[]>([]);
+  // Only this conversation's files: an upload that finishes after a switch, or the
+  // previous chat's list during loading, must not be sent with the wrong chat.
+  const attachments = useMemo(
+    () => allAttachments.filter((a) => a.conversation_id === activeId),
+    [allAttachments, activeId],
+  );
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
 
   // Re-fetch attachments whenever the active conversation changes.
@@ -43,7 +49,14 @@ export function useConversationAttachments(
     (async () => {
       const data = await fetchConversationAttachments(activeId);
       if (cancelled) return;
-      setAttachments(data);
+      // Keep files added while this request was running. The first upload of a new chat
+      // creates the conversation, so this list can be read before the file is stored.
+      setAttachments((prev) => [
+        ...data,
+        ...prev.filter(
+          (a) => a.conversation_id === activeId && !data.some((item) => item.id === a.id),
+        ),
+      ]);
     })();
     return () => {
       cancelled = true;

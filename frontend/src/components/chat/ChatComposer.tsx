@@ -145,7 +145,7 @@ export function ChatComposer({
   useEdgeEffect(isStreaming, { onFalling: () => textareaRef.current?.focus() });
 
   return (
-    <div className="shrink-0 border-t border-border bg-surface p-4 md:px-6 md:pb-4 lg:px-12">
+    <div className="shrink-0 border-t border-border bg-surface p-4 md:px-6 md:pb-4 lg:px-12 max-2xl:group-has-[[data-document-pane]]/chat:px-4">
       <div className="max-w-5xl mx-auto">
 
         {/* Attachment chips */}
@@ -228,8 +228,9 @@ export function ChatComposer({
             rows={1}
           />
 
-          {/* Bottom toolbar */}
-          <div className="flex items-center gap-1 border-t border-border px-3 py-2">
+          {/* Bottom toolbar — wraps to a second row in a narrow chat column (phone, or
+              beside an open document) so the send button is always visible. */}
+          <div className="relative flex flex-wrap items-center gap-1 border-t border-border px-3 py-2">
 
             {/* Left group: +, tools, RAG, workspace toggle */}
             <div className="flex items-center gap-0.5">
@@ -261,6 +262,8 @@ export function ChatComposer({
                       type="button"
                       onClick={onRagToggle}
                       disabled={isStreaming}
+                      aria-label={t("chat.knowledgeBase")}
+                      aria-pressed={ragEnabled}
                       variant="ghost"
                       size="sm"
                       className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 ${
@@ -286,6 +289,8 @@ export function ChatComposer({
                       type="button"
                       onClick={onMemoryToggle}
                       disabled={isStreaming}
+                      aria-label={t("chat.memory")}
+                      aria-pressed={memoryEnabled}
                       variant="ghost"
                       size="sm"
                       className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 ${
@@ -330,11 +335,8 @@ export function ChatComposer({
               </Tooltip>
             </div>
 
-            {/* Spacer */}
-            <div className="flex-1" />
-
             {/* Right group: context ring, model, mic, send */}
-            <div className="flex items-center gap-1.5">
+            <div className="ml-auto flex min-w-0 items-center gap-1.5">
               <ContextWindowMenu
                 open={contextMenuOpen}
                 onToggle={onContextMenuToggle}
@@ -353,10 +355,10 @@ export function ChatComposer({
               {/* Model selector */}
               <Select value={selectedChatModel} onValueChange={onModelChange}>
                 <SelectTrigger
-                  aria-label="Select model"
+                  aria-label={t("chat.selectModel")}
                   className="max-w-35 rounded-lg px-2.5 py-2 text-xs text-foreground h-auto"
                 >
-                  <SelectValue placeholder="Select model" />
+                  <SelectValue placeholder={t("chat.selectModel")} />
                 </SelectTrigger>
                 <SelectContent>
                   {availableChatModels.map((model) => (
@@ -371,10 +373,10 @@ export function ChatComposer({
               <Button
                 type="button"
                 disabled
-                aria-label="Voice input (not available)"
+                aria-label={t("chat.voiceInputUnavailable")}
                 variant="ghost"
                 size="sm"
-                className="cursor-not-allowed rounded-lg p-1.5 text-muted-foreground"
+                className="hidden cursor-not-allowed rounded-lg p-1.5 text-muted-foreground sm:inline-flex max-2xl:group-has-[[data-document-pane]]/chat:hidden"
               >
                 <Mic size={20} />
               </Button>
@@ -385,7 +387,7 @@ export function ChatComposer({
                   <Button
                     type="button"
                     onClick={onCancel}
-                    aria-label={t("chat.stopGenerating") ?? "Stop generating"}
+                    aria-label={t("chat.stopGenerating")}
                     variant="destructive"
                     size="sm"
                     className="h-8 w-8 rounded-lg p-0"
@@ -418,7 +420,7 @@ export function ChatComposer({
                 <Button
                   type="button"
                   onClick={onSend}
-                  disabled={!input.trim() || providerOffline}
+                  disabled={!input.trim() || providerOffline || uploadingAttachment}
                   aria-label={providerOffline ? t("providerHealth.composerHint") : t("chat.sendMessage")}
                   title={providerOffline ? t("providerHealth.composerHint") : undefined}
                   variant="primary"
@@ -437,14 +439,16 @@ export function ChatComposer({
           ref={fileInputRef}
           type="file"
           accept=".txt,.md,text/plain,text/markdown"
-          className="sr-only"
+          aria-label={t("chat.addFile")}
+          className="hidden"
           onChange={onAttachmentUpload}
         />
         <input
           ref={imageInputRef}
           type="file"
           accept=".jpg,.jpeg,.png,.gif,.webp,image/jpeg,image/png,image/gif,image/webp"
-          className="sr-only"
+          aria-label={t("chat.addImage")}
+          className="hidden"
           onChange={onAttachmentUpload}
         />
       </div>

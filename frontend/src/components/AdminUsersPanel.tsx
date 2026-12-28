@@ -26,6 +26,8 @@ import {
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable } from "@/components/ui/data-table";
 import { useCurrentUser } from "@/context/SessionContext";
+import { useI18n } from "@/hooks/useI18n";
+import { roleLabel } from "@/lib/userLabels";
 import { createColumns } from "@/app/admin/users/columns";
 import {
   type AdminRole,
@@ -46,6 +48,7 @@ interface TempPassword {
 }
 
 export function AdminUsersPanel() {
+  const { t } = useI18n();
   const { userId: selfId } = useCurrentUser();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<string[]>(DEFAULT_ROLES);
@@ -68,13 +71,13 @@ export function AdminUsersPanel() {
     if (data) {
       setUsers(data.users);
     } else {
-      setError("Failed to load users.");
+      setError(t("adminUsers.loadFailed"));
     }
     if (roleList.length) {
       setRoles(roleList.map((r: AdminRole) => r.role_name));
     }
     setLoading(false);
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     load();
@@ -84,7 +87,7 @@ export function AdminUsersPanel() {
     const username = newUsername.trim();
     const email = newEmail.trim();
     if (!username || !email) {
-      toast.error("Username and email are required.");
+      toast.error(t("adminUsers.fieldsRequired"));
       return;
     }
     setCreating(true);
@@ -96,11 +99,11 @@ export function AdminUsersPanel() {
       setNewRole("user");
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create user.");
+      toast.error(err instanceof Error ? err.message : t("adminUsers.createFailed"));
     } finally {
       setCreating(false);
     }
-  }, [newUsername, newEmail, newRole, load]);
+  }, [newUsername, newEmail, newRole, load, t]);
 
   const runUpdate = useCallback(
     async (user: AdminUser, body: { role?: string; status?: string; reset_password?: boolean }, successMsg: string) => {
@@ -113,12 +116,12 @@ export function AdminUsersPanel() {
         toast.success(successMsg);
         await load();
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "Update failed.");
+        toast.error(err instanceof Error ? err.message : t("adminUsers.updateFailed"));
       } finally {
         setBusyId(null);
       }
     },
-    [load],
+    [load, t],
   );
 
   const confirmDelete = useCallback(async () => {
@@ -128,14 +131,14 @@ export function AdminUsersPanel() {
     setBusyId(target.user_id);
     try {
       await deleteUser(target.user_id);
-      toast.success(`Deleted ${target.username}.`);
+      toast.success(t("adminUsers.deleted", { name: target.username }));
       await load();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Delete failed.");
+      toast.error(err instanceof Error ? err.message : t("adminUsers.deleteFailed"));
     } finally {
       setBusyId(null);
     }
-  }, [deleteTarget, load]);
+  }, [deleteTarget, load, t]);
 
   const columns = useMemo(
     () => createColumns({
@@ -145,8 +148,9 @@ export function AdminUsersPanel() {
       busyId,
       onUpdate: runUpdate,
       onDelete: setDeleteTarget,
+      t,
     }),
-    [selfId, roles, busyId, runUpdate],
+    [selfId, roles, busyId, runUpdate, t],
   );
 
   return (
@@ -154,24 +158,24 @@ export function AdminUsersPanel() {
       {/* Create user */}
       <Card>
         <CardHeader>
-          <CardTitle>Create user</CardTitle>
+          <CardTitle>{t("adminUsers.createTitle")}</CardTitle>
           <CardDescription>
-            A temporary password is generated and shown once. The user must change it on first login.
+            {t("adminUsers.createDescription")}
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
             <div>
-              <Label htmlFor="new-username" className="mb-2 block">Username</Label>
+              <Label htmlFor="new-username" className="mb-2 block">{t("adminUsers.username")}</Label>
               <Input
                 id="new-username"
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
-                placeholder="e.g., jdoe"
+                placeholder={t("adminUsers.usernamePlaceholder")}
               />
             </div>
             <div>
-              <Label htmlFor="new-email" className="mb-2 block">Email</Label>
+              <Label htmlFor="new-email" className="mb-2 block">{t("adminUsers.email")}</Label>
               <Input
                 id="new-email"
                 type="email"
@@ -181,21 +185,21 @@ export function AdminUsersPanel() {
               />
             </div>
             <div>
-              <Label htmlFor="new-role" className="mb-2 block">Role</Label>
+              <Label htmlFor="new-role" className="mb-2 block">{t("adminUsers.role")}</Label>
               <Select value={newRole} onValueChange={setNewRole}>
                 <SelectTrigger id="new-role" className="w-full">
-                  <SelectValue placeholder="Select role" />
+                  <SelectValue placeholder={t("adminUsers.selectRole")} />
                 </SelectTrigger>
                 <SelectContent>
                   {roles.map((r) => (
-                    <SelectItem key={r} value={r}>{r}</SelectItem>
+                    <SelectItem key={r} value={r}>{roleLabel(r, t)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <Button variant="primary" onClick={handleCreate} disabled={creating}>
               {creating ? <Loader2 className="size-4 animate-spin" /> : <UserPlus className="size-4" />}
-              <span>Create</span>
+              <span>{t("adminUsers.create")}</span>
             </Button>
           </div>
         </CardContent>
@@ -204,18 +208,18 @@ export function AdminUsersPanel() {
       {/* User list */}
       <Card>
         <CardHeader>
-          <CardTitle>Users</CardTitle>
-          <CardDescription>Assign roles, change status, reset passwords, or remove users.</CardDescription>
+          <CardTitle>{t("adminUsers.listTitle")}</CardTitle>
+          <CardDescription>{t("adminUsers.listDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
-          {loading && <p className="text-sm text-muted-foreground">Loading users…</p>}
+          {loading && <p className="text-sm text-muted-foreground">{t("adminUsers.loading")}</p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {!loading && !error && (
             <DataTable
               columns={columns}
               data={users}
               loading={false}
-              emptyText="No users found."
+              emptyText={t("adminUsers.empty")}
               disablePagination
             />
           )}
@@ -229,10 +233,9 @@ export function AdminUsersPanel() {
             <AlertDialogMedia>
               <KeyRound className="size-6 text-primary" />
             </AlertDialogMedia>
-            <AlertDialogTitle>Temporary password</AlertDialogTitle>
+            <AlertDialogTitle>{t("adminUsers.tempPasswordTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              Share this with <span className="font-medium">{tempPassword?.username}</span>. It is shown only
-              once; they must change it on first login.
+              {t("adminUsers.tempPasswordDescription", { name: tempPassword?.username ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="flex items-center gap-2 px-2">
@@ -242,11 +245,11 @@ export function AdminUsersPanel() {
             <Button
               variant="secondary"
               size="icon"
-              aria-label="Copy password"
+              aria-label={t("adminUsers.copyPassword")}
               onClick={() => {
                 if (tempPassword) {
                   navigator.clipboard?.writeText(tempPassword.password);
-                  toast.success("Copied to clipboard.");
+                  toast.success(t("adminUsers.copied"));
                 }
               }}
             >
@@ -255,7 +258,7 @@ export function AdminUsersPanel() {
           </div>
           <AlertDialogFooter>
             <Button variant="primary" size="md" onClick={() => setTempPassword(null)}>
-              Done
+              {t("adminUsers.done")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -265,9 +268,9 @@ export function AdminUsersPanel() {
       <ConfirmDialog
         isOpen={deleteTarget !== null}
         variant="danger"
-        title="Delete user"
-        message={`Permanently delete ${deleteTarget?.username ?? "this user"}? This cannot be undone.`}
-        confirmLabel="Delete"
+        title={t("adminUsers.deleteTitle")}
+        message={t("adminUsers.deleteConfirm", { name: deleteTarget?.username ?? "" })}
+        confirmLabel={t("common.delete")}
         onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />

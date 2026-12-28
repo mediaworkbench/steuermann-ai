@@ -113,14 +113,15 @@ export function AssistantMessage({
                           ? "bg-primary/10 text-primary"
                           : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
                       } disabled:opacity-40`}
-                    aria-label="Thumbs up"
+                    aria-label={t("chat.goodResponse")}
+                    aria-pressed={message.feedback === "up"}
                   >
                     <ThumbsUp size={15} />
                   </Button>
                 }
               />
               <TooltipContent>
-                {t("chat.feedbackSaved")}
+                {t("chat.goodResponse")}
               </TooltipContent>
             </Tooltip>
             <Tooltip>
@@ -138,14 +139,15 @@ export function AssistantMessage({
                           ? "bg-destructive/10 text-destructive"
                           : "text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                       } disabled:opacity-40`}
-                    aria-label="Thumbs down"
+                    aria-label={t("chat.poorResponse")}
+                    aria-pressed={message.feedback === "down"}
                   >
                     <ThumbsDown size={15} />
                   </Button>
                 }
               />
               <TooltipContent>
-                Poor response
+                {t("chat.poorResponse")}
               </TooltipContent>
             </Tooltip>
           </div>

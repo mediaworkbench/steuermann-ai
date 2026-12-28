@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/apiFetch";
 import { useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { uploadConversationAttachment } from "@/lib/api";
@@ -81,7 +82,7 @@ export function useDocumentEditor({
     async (docId: string) => {
       setProcessingAction(docId);
       try {
-        const response = await fetch(`/api/proxy/api/workspace/documents/${docId}`, {
+        const response = await apiFetch(`/api/proxy/api/workspace/documents/${docId}`, {
           method: "GET",
           headers: workspaceAuthHeaders({ "Content-Type": "application/json" }),
         });
@@ -163,7 +164,7 @@ export function useDocumentEditor({
         formData.append("expected_version", String(editorDocVersion));
       }
 
-      const response = await fetch(`/api/proxy/api/workspace/documents/${editorDocId}`, {
+      const response = await apiFetch(`/api/proxy/api/workspace/documents/${editorDocId}`, {
         method: "PUT",
         headers: workspaceAuthHeaders(),
         body: formData,

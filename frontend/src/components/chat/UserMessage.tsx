@@ -57,7 +57,7 @@ export function UserMessage({ message, index, onEdit, loading }: UserMessageProp
               {message.timestamp}
             </span>
           )}
-          <span className="text-sm font-bold text-primary">You</span>
+          <span className="text-sm font-bold text-primary">{t("chat.you")}</span>
         </div>
 
         {editing ? (
@@ -157,7 +157,7 @@ export function UserMessage({ message, index, onEdit, loading }: UserMessageProp
                       size="sm"
                       className="p-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10
                                  transition-colors disabled:opacity-40 cursor-pointer"
-                      aria-label="Edit message"
+                      aria-label={t("chat.editMessage")}
                     >
                       <Pencil size={14} />
                     </Button>

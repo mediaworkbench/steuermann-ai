@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import type { UserRole } from "@/lib/auth/session";
+import { UNAUTHORIZED_EVENT } from "@/lib/apiFetch";
 import { hardNavigate } from "@/lib/navigation";
 
 const VALID_ROLES: readonly UserRole[] = ["user", "researcher", "administrator"];
@@ -34,6 +35,13 @@ const EMPTY: CurrentUser = {
   mustChangePassword: false,
 };
 
+/** Go to the login page, returning to the current page afterwards. */
+function redirectToLogin() {
+  const { pathname, search } = window.location;
+  const next = `${pathname}${search}`;
+  hardNavigate(next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`);
+}
+
 const SessionContext = createContext<SessionContextValue>({
   ...EMPTY,
   loading: true,
@@ -53,11 +61,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    let redirecting = false;
+    let checking = false;
 
-    // `initial` gates the redirect-on-logout: on first load an unauthenticated result is
-    // expected (the middleware sends those to /login), but a *later* refetch that comes back
-    // empty means the session was revoked (suspended/deleted) → log the user out.
+    // No user while auth is on means the session ended: signed out, expired or revoked.
+    // Outside the login page that always leads to the login page — also on first load,
+    // because Back after signing out shows a cached page the middleware never saw.
     async function refresh(initial: boolean) {
+      if (checking || redirecting) return;
+      checking = true;
       try {
         const res = await fetch("/api/auth/session", { cache: "no-store" });
         const data = (await res.json()) as {
@@ -75,14 +87,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             role: normalizeRole(u.role),
             mustChangePassword: Boolean(u.mustChangePassword),
           });
-        } else if (!initial && data?.enabled) {
-          // Session was revoked mid-use — the route cleared the cookie; bounce to login.
-          hardNavigate("/login");
+        } else if (data?.enabled && !window.location.pathname.startsWith("/login")) {
+          redirecting = true;
+          redirectToLogin();
         }
       } catch {
         /* leave state as-is; middleware handles unauthenticated page loads */
       } finally {
-        if (!cancelled && initial) setLoading(false);
+        checking = false;
+        // Keep the shell hidden while the browser is on its way to the login page.
+        if (!cancelled && initial && !redirecting) setLoading(false);
       }
     }
 
@@ -93,11 +107,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh(false);
     };
+    // The browser may restore the whole page from memory on Back, without a new load.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh(false);
+    };
+    const onUnauthorized = () => refresh(false);
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
 
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     };
   }, []);
 

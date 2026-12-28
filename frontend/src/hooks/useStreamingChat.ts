@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/apiFetch";
 import { useCallback, useRef, useState } from "react";
 import type { ChatResponse, NodeTraceEntry } from "@/lib/types";
 
@@ -163,7 +164,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
       const apiBase = process.env.NEXT_PUBLIC_API_BASE || "/api/proxy";
 
       try {
-        const response = await fetch(`${apiBase}/api/chat/stream`, {
+        const response = await apiFetch(`${apiBase}/api/chat/stream`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

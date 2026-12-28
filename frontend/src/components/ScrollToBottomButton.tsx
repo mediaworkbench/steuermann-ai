@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { ChevronDown } from "lucide-react";
+import { useI18n } from "@/hooks/useI18n";
 
 interface ScrollToBottomButtonProps {
   visible: boolean;
@@ -8,10 +9,13 @@ interface ScrollToBottomButtonProps {
 }
 
 export function ScrollToBottomButton({ visible, unreadCount, onClick }: ScrollToBottomButtonProps) {
+  const { t } = useI18n();
   const label =
-    unreadCount > 0
-      ? `${unreadCount} new message${unreadCount > 1 ? "s" : ""}. Scroll to bottom.`
-      : "Scroll to bottom";
+    unreadCount === 0
+      ? t("chat.scrollToBottom")
+      : unreadCount === 1
+        ? t("chat.newMessagesOne")
+        : t("chat.newMessagesOther", { count: unreadCount });
 
   return (
     <div
@@ -37,7 +41,7 @@ export function ScrollToBottomButton({ visible, unreadCount, onClick }: ScrollTo
           </span>
         )}
         <ChevronDown size={18} aria-hidden="true" />
-        <span className="text-xs font-medium">Latest</span>
+        <span className="text-xs font-medium">{t("chat.latest")}</span>
       </Button>
     </div>
   );
