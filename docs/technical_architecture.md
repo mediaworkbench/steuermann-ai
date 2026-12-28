@@ -801,7 +801,7 @@ Each tool declares its type (`langchain_tool` or `mcp_server`), dependencies, pe
 
 The heartbeat is a *virtual cron* — the foundation for proactive agent behavior. A single global "beat" fires every *N* minutes; each beat **enqueues** work — once per `global` task, once per active user for `per_user` tasks — and a worker pool runs each through a four-phase tick: **observe → reason → act → log**. Today the phases are no-op hooks (no external API calls or agent invocation); the scheduling, fan-out, persistence, and observability scaffolding is in place so future work plugs into the phases directly.
 
-**Placement.** The scheduler (`universal_agentic_framework/heartbeat/scheduler.py`, `HeartbeatScheduler`) is embedded in the LangGraph service and started in `server.py`'s lifespan when the active profile sets `heartbeat.enabled`. It uses an in-memory `AsyncIOScheduler` (same pattern as `CacheScheduler`); the schedule is rebuilt deterministically from config + the admin rate on every startup, so no durable jobstore is needed (a heartbeat must not "catch up" missed beats).
+**Placement.** The scheduler (`universal_agentic_framework/heartbeat/scheduler.py`, `HeartbeatScheduler`) is embedded in the LangGraph service and started in `server.py`'s lifespan when the active profile sets `heartbeat.enabled`. It uses an in-memory `AsyncIOScheduler`; the schedule is rebuilt deterministically from config + the admin rate on every startup, so no durable jobstore is needed (a heartbeat must not "catch up" missed beats).
 
 **Two jobs.**
 

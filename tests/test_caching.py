@@ -9,6 +9,7 @@ from universal_agentic_framework.caching import (
     RedisCacheBackend,
     MemoryCacheBackend,
 )
+from universal_agentic_framework.caching.eviction import CacheEntry
 
 
 class TestMemoryCacheBackend:
@@ -272,3 +273,76 @@ def test_redis_backend_keeps_one_client_per_event_loop(monkeypatch):
 
     asyncio.run(_main())
     assert len(created) == 2
+
+
+@pytest.mark.asyncio
+async def test_memory_backend_cleanup_removes_only_expired_entries():
+    """Test cleanup removes expired entries."""
+    backend = MemoryCacheBackend(max_size=100)
+    
+    # Add some entries with different expiry times
+    import time
+    current_time = time.time()
+    
+    # Add expired entries by creating CacheEntry objects with past expiry times
+    backend.cache["expired1"] = CacheEntry(
+        key="expired1",
+        value="value1",
+        expiry=current_time - 10,  # Expired 10 seconds ago
+        inserted_at=current_time - 20,
+        last_accessed=current_time - 20,
+        access_count=0
+    )
+    backend.cache["expired2"] = CacheEntry(
+        key="expired2",
+        value="value2",
+        expiry=current_time - 5,  # Expired 5 seconds ago
+        inserted_at=current_time - 15,
+        last_accessed=current_time - 15,
+        access_count=0
+    )
+    
+    # Valid entry
+    await backend.set("valid1", "value3", ttl_seconds=3600)
+    
+    # Cleanup
+    removed = await backend.cleanup()
+    
+    # Check expired entries are gone
+    assert await backend.get("expired1") is None
+    assert await backend.get("expired2") is None
+    assert await backend.get("valid1") == "value3"
+    assert removed == 2
+
+
+@pytest.mark.asyncio
+async def test_memory_backend_cleanup_method():
+    """Test MemoryCacheBackend cleanup method."""
+    backend = MemoryCacheBackend()
+    import time
+    current_time = time.time()
+    
+    # Add entries - set expired ones with CacheEntry objects
+    backend.cache["key1"] = CacheEntry(
+        key="key1",
+        value="value1",
+        expiry=current_time - 10,
+        inserted_at=current_time - 20,
+        last_accessed=current_time - 20,
+        access_count=0
+    )
+    await backend.set("key2", "value2", ttl_seconds=3600)
+    backend.cache["key3"] = CacheEntry(
+        key="key3",
+        value="value3",
+        expiry=current_time - 5,
+        inserted_at=current_time - 15,
+        last_accessed=current_time - 15,
+        access_count=0
+    )
+    
+    # Cleanup
+    removed = await backend.cleanup()
+    
+    assert removed == 2
+    assert await backend.get("key2") == "value2"

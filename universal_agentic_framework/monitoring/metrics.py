@@ -131,12 +131,6 @@ CACHE_OPERATION_DURATION = Histogram(
     buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5),
 )
 
-CACHE_SIZE_BYTES = Gauge(
-    "cache_size_bytes",
-    "Approximate cache size in bytes",
-    ["cache_type", "profile_name"],
-)
-
 # ── Attachment handling metrics ─────────────────────────────────────────
 
 ATTACHMENTS_INJECTED_TOTAL = Counter(
@@ -453,46 +447,3 @@ def track_cache_operation(
             profile_name=profile_name,
             operation=operation
         ).observe(duration)
-
-
-def update_cache_size(
-    cache_type: str,
-    size_bytes: int,
-    profile_name: str = "default"
-) -> None:
-    """Update cache size gauge.
-    
-    Args:
-        cache_type: Type of cache
-        size_bytes: Size in bytes
-        profile_name: Name of the profile
-    """
-    CACHE_SIZE_BYTES.labels(cache_type=cache_type, profile_name=profile_name).set(size_bytes)
-
-
-def track_cache_cleanup(
-    removed_count: int,
-    duration_seconds: float,
-    cache_size_before: int,
-    cache_size_after: int,
-    profile_name: str = "default"
-) -> None:
-    """Track cache cleanup operation.
-    
-    Args:
-        removed_count: Number of entries removed
-        duration_seconds: Cleanup duration in seconds
-        cache_size_before: Cache size before cleanup
-        cache_size_after: Cache size after cleanup
-        profile_name: Name of the profile
-    """
-    # You can add custom metrics here if needed
-    # For now, we'll log the cleanup stats
-    import logging
-    logger = logging.getLogger(__name__)
-    logger.info(
-        f"Cache cleanup completed: removed={removed_count}, "
-        f"duration={duration_seconds:.2f}s, "
-        f"size_before={cache_size_before}, size_after={cache_size_after}, "
-        f"profile={profile_name}"
-    )
