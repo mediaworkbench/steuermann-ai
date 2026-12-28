@@ -103,6 +103,7 @@ from universal_agentic_framework.orchestration.helpers import (
     build_attachment_context_block,
     build_workspace_document_context_block,
     build_tool_files_context,
+    with_workspace_images,
     build_context_manifest,
     allocate_token_budgets,
     context_item_need,
@@ -112,6 +113,7 @@ from universal_agentic_framework.orchestration.helpers import (
     intent_boost_applies,
     apply_intent_override_floor,
     intent_override_signalled,
+    image_tool_requested,
     apply_top_k_scored_tools,
     apply_web_search_max_results,
     infer_extract_webpage_url,
@@ -582,7 +584,7 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
 
             image_attachment_present = any(
                 str(a.get("mime_type", "")).startswith("image/")
-                for a in (state.get("attachments") or [])
+                for a in with_workspace_images(state.get("attachments"), state.get("workspace_documents"))
             )
             csv_workspace_doc_present = any(
                 is_data_file_doc(d) for d in (state.get("workspace_documents") or [])
@@ -650,7 +652,8 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
             # Apply top-K
             scored_tools = apply_top_k_scored_tools(scored_tools, top_k)
 
-            # Override-protected tools: those whose explicit intent fired (weather/map/web/csv).
+            # Override-protected tools: those whose explicit intent fired (weather/map/web/csv)
+            # and the image tools that fit a turn with an image.
             # The intent-override floor only lifts *low* scores; it does not stop a
             # high-scoring tool from being swept away when another boosted tool (e.g.
             # datetime on "how warm is it *today*") lands in a near-tie. Protecting them
@@ -659,6 +662,9 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
                 getattr(tool, "name", "unknown")
                 for tool, _ in scored_tools
                 if intent_override_signalled(getattr(tool, "name", "unknown"), intents)
+                or image_tool_requested(
+                    getattr(tool, "name", "unknown"), intents, image_present=image_attachment_present
+                )
             }
 
             def _keep_protected(tools: List[Tuple[Any, float]]) -> List[Tuple[Any, float]]:
@@ -1689,8 +1695,8 @@ def node_generate_response(state: GraphState) -> GraphState:
     # labelled EXCERPT. Their content travels once, in a human turn placed right before
     # the user's question (see turn_context_blocks below) — the system prompt only gets
     # a manifest naming each file and whether it is complete.
-    attachments = state.get("attachments") or []
     workspace_documents = state.get("workspace_documents") or []
+    attachments = with_workspace_images(state.get("attachments"), workspace_documents)
     writeback_doc = (
         state.get("workspace_writeback_document") if state.get("workspace_writeback_requested") else None
     )

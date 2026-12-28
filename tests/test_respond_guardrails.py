@@ -164,3 +164,23 @@ def test_fallback_polite_message_when_nothing_usable():
     assert "rephrase" in out.lower()
     out_de = format_tool_based_fallback("", tool_results={}, lang="de")
     assert "neu" in out_de.lower()
+
+
+def test_synthesis_retry_without_any_results_forbids_guessing():
+    """A leaked call to a tool that never ran leaves nothing to synthesize from."""
+    model = _Model()
+    retry_synthesis_if_empty(
+        "", model=model, lang="en", user_msg="Read the text in this image",
+        knowledge_context=[], context_text="", tool_results={}, collected_sources=[],
+    )
+    prompt = model.messages[0].content
+    assert "never guess" in prompt
+    assert "Synthesize" not in prompt
+
+
+def test_attachment_refusal_is_accepted_when_only_images_are_attached():
+    model = _Model()
+    text = "I cannot see the attachment."
+    state = {"attachment_context": [{"original_name": "i.png", "mime_type": "image/png"}]}
+    assert retry_on_attachment_refusal(text, model=model, state=state, system_prompt="s", payload=[None]) == text
+    assert model.calls == 0

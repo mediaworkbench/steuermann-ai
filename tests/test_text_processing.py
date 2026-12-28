@@ -417,3 +417,40 @@ class TestDataFileToolPaths:
         assert "[JSON data: export.json]" in result
         assert "/tmp/ws/e.json" in result
         assert "csv_analyze_tool" in result
+
+
+def test_image_paths_go_to_tool_prompts_only():
+    from universal_agentic_framework.orchestration.helpers.text_processing import (
+        build_attachment_context_block,
+        build_tool_files_context,
+    )
+
+    image = {"id": "i1", "original_name": "scan.png", "mime_type": "image/png", "stored_path": "/data/scan.png"}
+
+    tool_prompt = build_tool_files_context([image], [])
+    assert "[Image: scan.png]\nPath: /data/scan.png" in tool_prompt
+    assert "call the image tool" in tool_prompt
+
+    # The answering model has no tools: no path, no invitation to call one, no guessing.
+    answer_block, _ = build_attachment_context_block([image])
+    assert "[Image: scan.png]" in answer_block
+    assert "/data/scan.png" not in answer_block
+    assert "call" not in answer_block
+    assert "Never guess" in answer_block
+
+
+def test_workspace_images_join_the_attachments_once():
+    from universal_agentic_framework.orchestration.helpers.text_processing import (
+        build_tool_files_context,
+        with_workspace_images,
+    )
+
+    attached = {"id": "a", "original_name": "a.png", "mime_type": "image/png", "stored_path": "/d/a.png"}
+    docs = [
+        {"id": "a", "filename": "a.png", "mime_type": "image/png", "stored_path": "/d/a.png"},
+        {"id": "b", "filename": "b.png", "mime_type": "image/png", "stored_path": "/d/b.png"},
+        {"id": "c", "filename": "c.md", "mime_type": "text/markdown", "stored_path": "/d/c.md"},
+    ]
+    assert [a["original_name"] for a in with_workspace_images([attached], docs)] == ["a.png", "b.png"]
+    assert with_workspace_images(None, None) == []
+    assert "[Image: b.png]\nPath: /d/b.png" in build_tool_files_context([], docs)

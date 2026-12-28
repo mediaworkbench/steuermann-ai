@@ -15,7 +15,16 @@ def test_strip_control_tokens_removes_blocks_tags_and_placeholder():
     assert strip_control_tokens(raw) == "Hello  there"
 
 
+def test_strip_control_tokens_removes_one_sided_tool_call():
+    call = '<|tool_call>call:analyze_image_tool{image_source:<|"|>/data/i.png<|"|>}<tool_call|>'
+    assert strip_control_tokens(call) == ""
+    assert strip_control_tokens(f"Sure. {call} Done.") == "Sure.  Done."
+    assert strip_control_tokens("Sure. <|tool_call>call:ocr_tool{image_sou") == "Sure."  # cut off
+    assert strip_control_tokens("<|channel>Hi<channel|>") == "Hi"
+
+
 def test_strip_control_tokens_noop_on_clean_text():
+    assert strip_control_tokens("a <| b, x |> f, <T|>") == "a <| b, x |> f, <T|>"
     assert strip_control_tokens("just a normal answer") == "just a normal answer"
     assert strip_control_tokens("") == ""
     assert strip_control_tokens(None) is None

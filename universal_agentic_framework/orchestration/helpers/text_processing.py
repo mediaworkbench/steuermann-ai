@@ -300,13 +300,14 @@ def build_attachment_context_block(
     *,
     total_budget_tokens: int = 1200,
     per_attachment_budget_tokens: Optional[int] = None,
+    for_tools: bool = False,
 ) -> Tuple[str, List[Dict[str, Any]]]:
     """Render uploaded attachments as clearly labeled user context.
 
     Text attachments are rendered with their content, excerpted (head + tail) when
     ``total_budget_tokens`` — split across attachments by need — can't hold them whole.
-    Image attachments are listed with their stored file paths so the chat model can call
-    analyze_image_tool to process them.
+    Images: a tool-calling prompt (``for_tools``) lists their stored paths; the answering
+    model, which has no tools, is told instead that it can't see them.
     """
     if not attachments:
         return "", []
@@ -365,7 +366,9 @@ def build_attachment_context_block(
             stored_path = str(attachment.get("stored_path") or "").strip()
             if not stored_path:
                 continue
-            image_parts.append(f"[Image: {original_name}]\nPath: {stored_path}")
+            image_parts.append(
+                f"[Image: {original_name}]\nPath: {stored_path}" if for_tools else f"[Image: {original_name}]"
+            )
             normalized_context.append(
                 {
                     "id": attachment.get("id"),
@@ -377,10 +380,13 @@ def build_attachment_context_block(
                 }
             )
         if image_parts:
-            image_header = (
-                "=== USER IMAGE ATTACHMENTS ===\n"
-                "The following image files were uploaded by the user.\n"
-                "To analyze them, call analyze_image_tool with image_source set to the path shown.\n"
+            image_header = "=== USER IMAGE ATTACHMENTS ===\nThe following image files were uploaded by the user.\n" + (
+                "To read or analyze one, call the image tool that fits the request with image_source set to "
+                "the path shown.\n"
+                if for_tools
+                else "You cannot see them yourself: what they show is known only from TOOL RESULTS or earlier "
+                "answers in this conversation. Never guess or make up what an image contains. If a detail the "
+                "user asks for isn't there, say that you could not read it from the image.\n"
             )
             blocks.append(image_header + "\n\n".join(image_parts) + "\n=== END USER IMAGE ATTACHMENTS ===\n")
 
@@ -527,17 +533,33 @@ def build_workspace_tool_paths(workspace_documents: List[Dict[str, Any]]) -> str
     return "\n".join(lines)
 
 
+def with_workspace_images(
+    attachments: Optional[List[Dict[str, Any]]],
+    workspace_documents: Optional[List[Dict[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """The turn's attachments plus its workspace images (e.g. one named in the message),
+    which are otherwise lost: the workspace document block only renders text."""
+    merged = list(attachments or [])
+    known = {a.get("id") for a in merged}
+    for doc in workspace_documents or []:
+        if str(doc.get("mime_type") or "").startswith("image/") and doc.get("id") not in known:
+            merged.append({**doc, "original_name": doc.get("filename")})
+    return merged
+
+
 def build_tool_files_context(
     attachments: Optional[List[Dict[str, Any]]],
     workspace_documents: Optional[List[Dict[str, Any]]],
 ) -> str:
     """This turn's files for a tool-calling system prompt: attachments (images with their
-    stored path) plus data-file workspace documents with theirs.
+    stored path), workspace images and data-file workspace documents with theirs.
 
     Shared by the native, structured and react nodes: without it the model has no valid
     path to pass to a file tool. Returns "" or a section led by a blank line.
     """
-    attachment_block, _ = build_attachment_context_block(attachments or [])
+    attachment_block, _ = build_attachment_context_block(
+        with_workspace_images(attachments, workspace_documents), for_tools=True
+    )
     sections = [attachment_block, build_workspace_tool_paths(workspace_documents or [])]
     return "".join(f"\n\n{section}" for section in sections if section)
 

@@ -9,8 +9,14 @@ from __future__ import annotations
 import re
 from typing import List, Set, Tuple
 
-_CONTROL_BLOCK_RE = re.compile(r"<\|tool_call_start\|>.*?<\|tool_call_end\|>", re.DOTALL)
-_CONTROL_TAG_RE = re.compile(r"<\|[^|>]+\|>")
+# Second form: Gemma's one-sided markers, ``<|tool_call>call:name{…}<tool_call|>`` (a call cut
+# off by the token cap runs to the end of the text).
+_CONTROL_BLOCK_RE = re.compile(
+    r"<\|tool_call_start\|>.*?<\|tool_call_end\|>|<\|tool_call>.*?(?:<tool_call\|>|\Z)", re.DOTALL
+)
+_CONTROL_TAG_RE = re.compile(
+    r"<\|[^|>\s]+\|>|<\|(?:tool|tool_call|tool_response|turn|channel)>|<(?:tool|tool_call|tool_response|turn|channel)\|>"
+)
 _TOOL_RESULT_PLACEHOLDER_RE = re.compile(r"^\s*\[Tool Result\]\s*$", re.MULTILINE)
 # A URL ends at whitespace or at the markdown/quoting around it (`…`, "…", <…>, […](…), table
 # pipes); balanced parentheses belong to it ("…/Bundeskanzler_(Deutschland)").
@@ -41,7 +47,7 @@ def strip_reasoning_blocks(text: str) -> str:
 def strip_control_tokens(text: str) -> str:
     """Remove leaked tool-call/control tokens and stray placeholders, then strip whitespace.
 
-    Handles ``<|tool_call_start|>…<|tool_call_end|>`` blocks, bare ``<|…|>`` control tags, and
+    Handles ``<|tool_call_start|>…<|tool_call_end|>`` and ``<|tool_call>…<tool_call|>`` blocks, bare ``<|…|>`` control tags, and
     the ``[Tool Result]`` placeholder some models emit when confused by tool headers. Safe to
     apply to any model output (a no-op when none are present).
     """

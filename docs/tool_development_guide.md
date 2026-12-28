@@ -421,6 +421,8 @@ elif tool_name == "ocr_tool" and (image_in_query or image_attachment) and mentio
     similarity += intent_boost
 ```
 
+Every image tool that gets the boost also passes the score and spread gates, so a near-tie between two of them never leaves the model without an image tool.
+
 Each specialised tool only gets the boost when the image signal **plus** the tool-specific keyword signal are both present. `analyze_image_tool` therefore acts as the default fallback for image queries with no other keyword signal.
 
 **Vision model gating:**

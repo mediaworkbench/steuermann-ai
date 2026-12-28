@@ -80,6 +80,24 @@ def intent_boost_applies(
     return bool(rule(intents, image_attachment_present, csv_workspace_doc_present))
 
 
+_IMAGE_TOOLS = frozenset({
+    "analyze_image_tool", "ocr_tool", "analyze_document_tool", "analyze_chart_tool",
+    "image_metadata_tool", "read_barcodes_tool",
+})
+
+
+def image_tool_requested(tool_name: str, intents: Dict[str, Any], *, image_present: bool) -> bool:
+    """True for an image tool that fits a turn with an image (attached, or linked in the message).
+
+    The image tools' scores lie close together ("read the text in this image" fits both
+    ``ocr_tool`` and ``analyze_image_tool``), so the spread gate would drop them all, and a
+    model without a tool can't see the image and makes its content up.
+    """
+    return tool_name in _IMAGE_TOOLS and intent_boost_applies(
+        tool_name, intents, image_attachment_present=image_present, csv_workspace_doc_present=False
+    )
+
+
 def intent_override_signalled(tool_name: str, intents: Dict[str, Any]) -> bool:
     """Return True if ``tool_name`` is floor-eligible and its override intent is set.
 

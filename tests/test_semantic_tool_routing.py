@@ -1292,3 +1292,35 @@ def test_prefilter_does_not_protect_csv_tool_without_a_data_file(
     assert _prefilter_with_scores(
         mock_config, mock_embedding_provider, mock_score_similarity, scores, "What is the highest mountain?", []
     ) == []
+
+
+_IMAGE = {"id": "i1", "mime_type": "image/png", "stored_path": "/data/i.png"}
+
+
+@pytest.mark.parametrize("files, expected", [
+    ({"attachments": [{**_IMAGE, "original_name": "i.png"}]}, {"ocr_tool", "analyze_image_tool"}),
+    ({"workspace_documents": [{**_IMAGE, "filename": "i.png"}]}, {"ocr_tool", "analyze_image_tool"}),
+    ({}, set()),
+])
+@patch("universal_agentic_framework.orchestration.graph_builder.score_tool_similarity")
+@patch("universal_agentic_framework.orchestration.graph_builder._get_routing_embedding_provider")
+@patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
+def test_prefilter_offers_image_tools_in_near_tie_only_with_an_image(
+    mock_config, mock_embedding_provider, mock_score_similarity, files, expected,
+):
+    """"Read the text in this image" fits two image tools; their near-tie must not drop both."""
+    set_mock_config(mock_config, similarity_threshold=0.55, top_k=5)
+    fake_provider = Mock()
+    fake_provider.encode.return_value = np.array([0.1, 0.2, 0.3])
+    mock_embedding_provider.return_value = (fake_provider, "fake-embedding")
+    scores = {"ocr_tool": 0.72, "analyze_image_tool": 0.66, "read_barcodes_tool": 0.6, "calculator_tool": 0.6}
+    mock_score_similarity.side_effect = lambda **kw: scores[kw["tool_name"]]
+
+    result = node_prefilter_tools({
+        "messages": [{"role": "user", "content": "Read the text in this image"}],
+        "loaded_tools": [FakeTool(name, f"description for {name}") for name in scores],
+        "language": "en",
+        **files,
+    })
+
+    assert {c["name"] for c in result["candidate_tools"]} == expected

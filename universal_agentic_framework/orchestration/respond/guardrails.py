@@ -74,6 +74,12 @@ def retry_synthesis_if_empty(
         ),
     }
     synth_instr = _synth_default.get(lang, _synth_default["en"])
+    if not (tool_results or knowledge_context):
+        # Nothing to synthesize: e.g. the reply was only a leaked call to a tool that never ran.
+        synth_instr = (
+            "Answer the user's message. If it is about a file, an image or current information, you "
+            "have none of that content here: say so briefly and never guess or make it up."
+        )
 
     retry_parts = [
         "You are a helpful AI assistant. Do NOT emit tool calls or control tokens. "
@@ -146,7 +152,12 @@ def retry_on_attachment_refusal(
     ``payload`` is the message list the respond call sent; the retry swaps only its system
     message, so the file turn (which carries the content) is resent unchanged.
     """
-    file_context = [*(state.get("attachment_context") or []), *(state.get("workspace_document_context") or [])]
+    # Images don't count: their content isn't in the prompt, so "I can't see it" can be right.
+    file_context = [
+        item
+        for item in [*(state.get("attachment_context") or []), *(state.get("workspace_document_context") or [])]
+        if not str(item.get("mime_type") or "").startswith("image/")
+    ]
     if not (response_text and file_context):
         return response_text
     if not _ATTACHMENT_REFUSAL_RE.search(response_text):

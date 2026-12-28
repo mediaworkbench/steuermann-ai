@@ -25,6 +25,7 @@ from .text_processing import (
     build_attachment_context_block,
     build_workspace_document_context_block,
     build_tool_files_context,
+    with_workspace_images,
     build_workspace_tool_paths,
     build_context_manifest,
     allocate_token_budgets,
@@ -42,6 +43,7 @@ from .tool_scoring import (
     intent_boost_applies,
     apply_intent_override_floor,
     intent_override_signalled,
+    image_tool_requested,
 )
 
 # Tool preparation
@@ -103,6 +105,7 @@ __all__ = [
     "build_attachment_context_block",
     "build_workspace_document_context_block",
     "build_tool_files_context",
+    "with_workspace_images",
     "build_workspace_tool_paths",
     "build_context_manifest",
     "allocate_token_budgets",
@@ -116,6 +119,7 @@ __all__ = [
     "intent_boost_applies",
     "apply_intent_override_floor",
     "intent_override_signalled",
+    "image_tool_requested",
     # Tool preparation
     "apply_top_k_scored_tools",
     # Layer 2 tool-call argument preparation

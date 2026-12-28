@@ -20,10 +20,12 @@ logger = structlog.get_logger()
 
 _SYSTEM_PROMPT = (
     "You are a document data extractor. Analyze this document image and return a JSON object "
-    "with the following fields: document_type (string), vendor (string), date (string), "
+    "with the following fields: document_type (string), "
+    "document_number (string, e.g. the invoice, receipt or contract number), "
+    "vendor (string), date (string), "
     "total (string), currency (string), "
     "line_items (array of objects with fields: description, quantity, unit_price, amount), "
-    "notes (string). "
+    "notes (string: any other details visible in the document that fit no field above). "
     "Use null for fields not present in the document. "
     "Return ONLY the JSON object, no prose, no markdown fences."
 )

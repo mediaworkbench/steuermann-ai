@@ -9,6 +9,7 @@ import pytest
 from tests.vision_mocks import as_astream, as_stream
 from universal_agentic_framework.tools.analyze_document.tool import (
     AnalyzeDocumentInput,
+    _SYSTEM_PROMPT,
     AnalyzeDocumentTool,
 )
 
@@ -57,6 +58,10 @@ class TestBuildUserPrompt:
         tool = AnalyzeDocumentTool()
         prompt = tool._build_user_prompt("invoice")
         assert "invoice" in prompt.lower()
+
+    def test_document_number_is_requested(self):
+        # Without its own field the model dropped the invoice number.
+        assert "document_number" in _SYSTEM_PROMPT
 
     def test_unknown_type_treated_as_auto(self):
         tool = AnalyzeDocumentTool()
