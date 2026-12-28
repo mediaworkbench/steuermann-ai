@@ -8,7 +8,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, Iterator, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 import psycopg2
 from psycopg2 import extras, pool
@@ -3195,6 +3195,12 @@ def _normalize_attachment_row(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         "created_at": created.isoformat() if isinstance(created, datetime) else str(created) if created else None,
         "expires_at": expires.isoformat() if isinstance(expires, datetime) else str(expires) if expires else None,
     }
+
+
+def _normalize_version_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    created = row.get("created_at")
+    row["created_at"] = created.isoformat() if isinstance(created, datetime) else str(created) if created else None
+    return row
 
 
 def _normalize_workspace_document_row(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:

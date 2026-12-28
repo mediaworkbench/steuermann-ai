@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, cast
 
-from backend.db import WorkspaceDocumentStore, WorkspaceVersionConflictError, _normalize_workspace_document_row
+from backend.db import (
+    DatabaseConfig,
+    DatabasePool,
+    WorkspaceDocumentStore,
+    WorkspaceVersionConflictError,
+    _normalize_workspace_document_row,
+)
 
 
 class FakeCursor:
@@ -296,3 +304,45 @@ def test_delete_document_returns_true_when_row_updated() -> None:
     assert deleted is True
     assert connection.committed is True
     assert "DELETE FROM workspace_documents" in cursor.executed[0][0]
+
+
+# --------------------------------------------------------------------------- #
+# Version history against a real database — skipped when Postgres is unreachable
+# --------------------------------------------------------------------------- #
+def test_version_history_round_trip(isolated_db_dsn) -> None:
+    pool = DatabasePool(DatabaseConfig(dsn=isolated_db_dsn, minconn=1, maxconn=2))
+    try:
+        store = WorkspaceDocumentStore(pool)
+        document_id, user_id = str(uuid.uuid4()), f"ver-test-{uuid.uuid4().hex[:8]}"
+        store.create_document(
+            document_id=document_id, user_id=user_id, filename="notes.md", mime_type="text/markdown",
+            size_bytes=3, stored_path="x", sha256="a", content_text="one",
+        )
+        store.update_document_content(
+            document_id=document_id, user_id=user_id, content_text="two", size_bytes=3, sha256="b",
+            expected_version=1, source="user",
+        )
+
+        versions = store.list_document_versions(document_id=document_id, user_id=user_id)
+        assert [v["version"] for v in versions] == [1]
+        assert isinstance(versions[0]["created_at"], str)
+        old = store.get_document_version(document_id=document_id, user_id=user_id, version=1)
+        assert old is not None and old["content_text"] == "one" and isinstance(old["created_at"], str)
+
+        assert store.get_document_version(document_id=document_id, user_id=user_id, version=9) is None
+        assert store.list_document_versions(document_id=document_id, user_id="someone-else") == []
+    finally:
+        with pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM workspace_documents WHERE id = %s;", (document_id,))
+            conn.commit()
+        pool.close()
+
+
+def test_version_rows_are_returned_with_text_timestamps() -> None:
+    row = {"id": "v", "document_id": "d", "version": 1, "created_at": datetime(2026, 1, 2, tzinfo=timezone.utc)}
+    cursor = FakeCursor(fetchone_result=dict(row), fetchall_result=[dict(row)])
+    store = WorkspaceDocumentStore(cast(Any, FakeDbPool(FakeConnection(cursor))))
+    assert store.list_document_versions(document_id="d", user_id="u")[0]["created_at"].startswith("2026-01-02")
+    one = store.get_document_version(document_id="d", user_id="u", version=1)
+    assert one is not None and one["created_at"].startswith("2026-01-02")
