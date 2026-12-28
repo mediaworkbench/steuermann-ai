@@ -321,7 +321,7 @@ service to `docker-compose.yml` with a receiver configuration.
 | --- | --- | --- |
 | `LangGraphTargetDown` | LangGraph unreachable for 2+ minutes | critical |
 | `HighErrorRate` | Error rate >10% over 5 minutes | warning |
-| `P95LatencyHigh` | p95 latency >5s for 5 minutes | warning |
+| `P95LatencyHigh` | p95 latency >60s for 5 minutes (local models routinely take 10–30s) | warning |
 | `NoSuccessfulRequests` | All requests fail for 10 minutes | critical |
 | `DailyTokenUsageHigh` | >1M tokens in 24 hours | warning |
 | `MemoryLoadErrorRateHigh` | Memory load error rate >10% over 5 minutes | warning |

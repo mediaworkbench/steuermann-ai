@@ -17,7 +17,9 @@ GRAPH_REQUEST_DURATION = Histogram(
     "langgraph_request_duration_seconds",
     "Duration of graph request processing",
     ["profile_name"],
-    buckets=(0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0),
+    # Must reach past the P95LatencyHigh threshold (60s, monitoring/alerts.yml):
+    # histogram_quantile never returns more than the largest finite bucket.
+    buckets=(0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0),
 )
 
 # Token usage metrics
