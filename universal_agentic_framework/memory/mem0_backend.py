@@ -160,11 +160,8 @@ class Mem0MemoryBackend(MemoryBackend):
             config["embedder"]["config"]["openai_base_url"] = embedding_remote_endpoint
 
         config["embedder"]["config"]["api_key"] = embedding_api_key or "not-needed"
-        if llm_provider != "lmstudio":
-            config["llm"]["config"]["api_key"] = effective_api_key
-
-            if custom_instructions:
-                config["custom_instructions"] = custom_instructions
+        if custom_instructions:
+            config["custom_instructions"] = custom_instructions
 
         if self._client_override is not None:
             self._memory = self._client_override

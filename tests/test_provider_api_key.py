@@ -1,4 +1,4 @@
-"""Requests for the provider's model list and memory extraction carry the provider's key."""
+"""Requests for the provider's model list and memory extraction carry the provider's settings."""
 from __future__ import annotations
 
 import asyncio
@@ -50,7 +50,7 @@ def test_context_window_detection():
 
 
 @pytest.mark.parametrize("llm_provider", ["lmstudio", "openai"])
-def test_memory_extraction(monkeypatch, llm_provider):
+def test_memory_extraction_gets_key_and_instructions(monkeypatch, llm_provider):
     captured = {}
     memory = SimpleNamespace(from_config=lambda config: captured.update(config) or object())
     monkeypatch.setitem(sys.modules, "mem0", SimpleNamespace(Memory=memory))
@@ -68,7 +68,9 @@ def test_memory_extraction(monkeypatch, llm_provider):
         llm_max_tokens=None,
         llm_api_key="secret",
         llm_provider=llm_provider,
+        custom_instructions="One fact per memory.",
         enable_co_occurrence_tracking=False,
     )
 
     assert captured["llm"]["config"]["api_key"] == "secret"
+    assert captured["custom_instructions"] == "One fact per memory."
