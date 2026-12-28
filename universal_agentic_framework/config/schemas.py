@@ -249,6 +249,11 @@ class LLMSettings(BaseModel):
             return None
         return str(endpoint)
 
+    def get_embedding_api_key(self) -> Optional[str]:
+        """The embedding role's own key. Never falls back to another role's: the embedding
+        server may be a different one, which must not see that key."""
+        return self.roles.embedding.api_key
+
 
 class DatabaseSettings(BaseModel):
     url: str

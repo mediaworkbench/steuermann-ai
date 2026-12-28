@@ -1,7 +1,7 @@
 """Command-line interface for document ingestion."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import logging
 import os
 from pathlib import Path
@@ -37,6 +37,7 @@ class RuntimeIngestionDefaults:
     embedding_dimension: int
     qdrant_host: str
     qdrant_port: int
+    embedding_api_key: str | None = field(default=None, repr=False)
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -88,6 +89,7 @@ def resolve_runtime_ingestion_defaults() -> RuntimeIngestionDefaults:
         embedding_dimension=int(core_config.memory.embeddings.dimension),
         qdrant_host=os.getenv("QDRANT_HOST", "localhost"),
         qdrant_port=int(os.getenv("QDRANT_PORT", "6333")),
+        embedding_api_key=core_config.llm.get_embedding_api_key(),
     )
 
 
@@ -115,6 +117,7 @@ def _build_runtime_ingestion_config(
         embedding_batch_size=defaults.embedding_batch_size,
         embedding_provider_type=defaults.embedding_provider_type,
         embedding_remote_endpoint=defaults.embedding_remote_endpoint,
+        embedding_api_key=defaults.embedding_api_key,
         qdrant_host=defaults.qdrant_host,
         qdrant_port=defaults.qdrant_port,
     )
@@ -199,6 +202,7 @@ def create_service_from_config(config_dict: Dict[str, Any], *, validate_only: bo
         embedding_batch_size=embedding_config.get("batch_size", 32),
         embedding_provider_type=embedding_provider_type,
         embedding_remote_endpoint=embedding_remote_endpoint,
+        embedding_api_key=_resolve_env_placeholder(embedding_config.get("api_key")),
         qdrant_host=source_config.get("qdrant_host", "localhost"),
         qdrant_port=source_config.get("qdrant_port", 6333),
         metadata=collection.get("metadata", {})

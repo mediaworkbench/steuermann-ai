@@ -49,13 +49,14 @@ class EmbeddingProvider(ABC):
 class RemoteEmbeddingProvider(EmbeddingProvider):
     """Remote OpenAI-compatible embedding provider (LM Studio, OpenAI, etc.)."""
 
-    def __init__(self, endpoint: str, model_name: str, dimension: int):
+    def __init__(self, endpoint: str, model_name: str, dimension: int, api_key: Optional[str] = None):
         """Initialize remote embedding provider.
 
         Args:
             endpoint: OpenAI-compatible endpoint (e.g., http://localhost:8000/v1)
             model_name: Model name as recognized by the endpoint
             dimension: Expected embedding dimension
+            api_key: Sent as bearer token when the endpoint requires one
 
         Raises:
             ValueError: If endpoint contains an unresolved environment variable placeholder.
@@ -70,7 +71,8 @@ class RemoteEmbeddingProvider(EmbeddingProvider):
         requested_model_name = model_name
         self.model_name = normalize_embedding_model_name(model_name)
         self.dimension = dimension
-        self.client = httpx.Client(timeout=30.0)
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else None
+        self.client = httpx.Client(timeout=30.0, headers=headers)
         if requested_model_name != self.model_name:
             logger.info(
                 "Normalized embedding model ID for remote provider: %s -> %s",
@@ -167,6 +169,7 @@ def build_embedding_provider(
     dimension: int,
     provider_type: str = "remote",
     remote_endpoint: Optional[str] = None,
+    api_key: Optional[str] = None,
 ) -> EmbeddingProvider:
     """Factory function to build the appropriate embedding provider.
 
@@ -175,6 +178,7 @@ def build_embedding_provider(
         dimension: Expected embedding dimension
         provider_type: Must be "remote"
         remote_endpoint: Required endpoint for the remote provider
+        api_key: Key for the endpoint, if it requires one
 
     Returns:
         EmbeddingProvider instance
@@ -186,4 +190,4 @@ def build_embedding_provider(
         raise ValueError(f"Unsupported provider type: {provider_type}. Only 'remote' is supported")
     if not remote_endpoint:
         raise ValueError("remote_endpoint required for remote provider")
-    return RemoteEmbeddingProvider(remote_endpoint, model_name, dimension)
+    return RemoteEmbeddingProvider(remote_endpoint, model_name, dimension, api_key=api_key)

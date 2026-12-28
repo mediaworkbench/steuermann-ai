@@ -1485,6 +1485,26 @@ def test_setup_init_embedding_endpoint_written(
     )
     assert local_core["llm"]["roles"]["embedding"]["api_base"] == "$EMBEDDING_SERVER"
     assert local_core["memory"]["embeddings"]["remote_endpoint"] == "$EMBEDDING_SERVER"
+    # A different server must not be sent the provider's key.
+    assert "api_key" not in local_core["llm"]["roles"]["embedding"]
+
+
+def test_setup_init_embedding_key_only_for_the_providers_own_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    core = {"llm": {"roles": {"embedding": {"api_key": "$OLD_KEY"}}}}
+    role = {"provider_id": "lmstudio", "api_base": "$BASE", "api_key": "$KEY", "model": "m"}
+
+    def embedding(api_key):
+        cfg = {"endpoint": "http://emb", "model": "e", "dimension": 8, "api_key": api_key}
+        applied = setup_init._apply_llm_config(
+            core, {"chat": role, "vision": role, "auxiliary": role, "embedding": cfg}
+        )
+        return applied["llm"]["roles"]["embedding"]
+
+    assert embedding("$KEY")["api_key"] == "$KEY"
+    assert "api_key" not in embedding(None)
 
 
 # 16. _read_env_file_values correctly handles double-quoted values with inline comments.

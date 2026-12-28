@@ -224,9 +224,12 @@ def test_mem0_embedder_model_is_passed_verbatim(monkeypatch):
             **_COMMON_KWARGS,
             "embedding_model": "text-embedding-granite-embedding-278m-multilingual",
             "embedding_remote_endpoint": "http://host.docker.internal:1234/v1",
+            "embedding_api_key": "embedding-key",
             "client": None,
         }
     )
+
+    assert captured["config"]["embedder"]["config"]["api_key"] == "embedding-key"
 
     assert captured["config"]["embedder"]["config"]["model"] == (
         "text-embedding-granite-embedding-278m-multilingual"

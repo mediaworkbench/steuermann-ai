@@ -587,7 +587,13 @@ def prompt_provider_config(
         "chat": role(chat_model),
         "vision": role(vision_model),
         "auxiliary": role(aux_model),
-        "embedding": {"endpoint": emb_endpoint, "model": emb_model, "dimension": emb_dimension},
+        "embedding": {
+            "endpoint": emb_endpoint,
+            "model": emb_model,
+            "dimension": emb_dimension,
+            # Another server must not see the provider's key.
+            "api_key": api_key_ref if emb_endpoint.rstrip("/") == endpoint.rstrip("/") else None,
+        },
     }
 
 
@@ -657,6 +663,10 @@ def _apply_llm_config(current_core: dict[str, Any], role_cfg: dict[str, Any]) ->
     # Authoritative embedding fields (read by the Mem0 backend / embedding factory):
     steuermann._set_dot_path(data, "llm.roles.embedding.provider_id", provider)
     steuermann._set_dot_path(data, "llm.roles.embedding.api_base", "$EMBEDDING_SERVER")
+    if emb.get("api_key"):
+        steuermann._set_dot_path(data, "llm.roles.embedding.api_key", emb["api_key"])
+    else:
+        steuermann._unset_dot_path(data, "llm.roles.embedding.api_key")
     steuermann._set_dot_path(data, "llm.roles.embedding.model", emb["model"])
     steuermann._set_dot_path(data, "memory.embeddings.dimension", int(emb["dimension"]))
     # Cosmetic-only mirrors (kept consistent; not consumed by Mem0):
@@ -850,10 +860,10 @@ def cmd_setup_init(args: argparse.Namespace) -> int:
 
     # 10. Summary ------------------------------------------------------------
     notes: list[str] = []
-    if endpoint != role_cfg["embedding"]["endpoint"]:
+    if role_cfg["embedding"]["api_key"] is None:
         notes.append(
-            "LLM provider host differs from the embedding host: the Mem0 embedder reuses the "
-            "auxiliary provider's API key against EMBEDDING_SERVER (local servers ignore it)."
+            "The embedding host differs from the LLM provider host, so no API key is sent to it. "
+            "If it requires one, set llm.roles.embedding.api_key in the profile's core.yaml."
         )
     if pg_preserved:
         notes.append("Preserved the existing POSTGRES_PASSWORD from .env (avoids breaking an initialized DB volume).")

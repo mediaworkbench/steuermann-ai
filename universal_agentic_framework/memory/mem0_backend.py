@@ -84,6 +84,7 @@ class Mem0MemoryBackend(MemoryBackend):
         co_occurrence_related_top_k_per_memory: int = 5,
         client: Optional[Any] = None,
         embedder: Optional[Any] = None,
+        embedding_api_key: Optional[str] = None,
     ) -> None:
         self.collection_name = f"{collection_prefix}_memory"
         self.search_limit = max(1, int(search_limit))
@@ -157,7 +158,7 @@ class Mem0MemoryBackend(MemoryBackend):
         if embedding_remote_endpoint:
             config["embedder"]["config"]["openai_base_url"] = embedding_remote_endpoint
 
-        config["embedder"]["config"]["api_key"] = effective_api_key
+        config["embedder"]["config"]["api_key"] = embedding_api_key or "not-needed"
         if llm_provider != "lmstudio":
             config["llm"]["config"]["api_key"] = effective_api_key
 

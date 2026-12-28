@@ -73,6 +73,7 @@ class IngestionConfig:
     embedding_batch_size: int = 32
     embedding_provider_type: str = "remote"
     embedding_remote_endpoint: Optional[str] = None
+    embedding_api_key: Optional[str] = field(default=None, repr=False)
     
     # Qdrant configuration
     qdrant_host: str = "localhost"
@@ -138,6 +139,7 @@ class IngestionService:
             dimension=config.embedding_dimension,
             provider_type=config.embedding_provider_type,
             remote_endpoint=config.embedding_remote_endpoint,
+            api_key=config.embedding_api_key,
         )
         
         # Initialize Qdrant client

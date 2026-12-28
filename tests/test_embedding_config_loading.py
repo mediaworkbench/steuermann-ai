@@ -172,3 +172,71 @@ class TestEmbeddingConfigOverrides:
         )
 
         assert provider.model_name == "text-embedding-granite-embedding-278m-multilingual"
+
+
+@pytest.fixture
+def requests_seen(monkeypatch):
+    """Answers embedding requests like a server that requires a key; yields what it received."""
+    import httpx
+
+    seen = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("authorization"))
+        if seen[-1] != "Bearer secret":
+            return httpx.Response(401)
+        return httpx.Response(200, json={"data": [{"embedding": [0.1, 0.2]}]})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(answer), **kw))
+    return seen
+
+
+def test_embedding_requests_carry_the_key(requests_seen):
+    import httpx
+
+    def build(api_key):
+        return build_embedding_provider(
+            model_name="m", dimension=2, remote_endpoint="http://embeddings/v1", api_key=api_key
+        )
+
+    assert build("secret").encode("hello") == [0.1, 0.2]
+    with pytest.raises(httpx.HTTPStatusError):
+        build(None).encode("hello")
+    assert requests_seen == ["Bearer secret", None]
+
+
+def test_every_caller_uses_the_key_of_the_embedding_role(monkeypatch):
+    """Tool selection and search, ingestion, and memory must not use another role's key."""
+    from universal_agentic_framework.cli import ingest
+    from universal_agentic_framework.memory import factory
+    from universal_agentic_framework.orchestration.helpers import embedding_provider
+
+    monkeypatch.setenv("PROFILE_ID", "starter")
+    config = load_core_config()
+    config.llm.roles.embedding.api_key = "embedding-key"
+    config.llm.roles.chat.api_key = "chat-key"
+    config.llm.roles.auxiliary.api_key = "chat-key"
+
+    built = {}
+    embedding_provider.clear_embedding_cache()
+    try:
+        embedding_provider.get_routing_embedding_provider(
+            config, build_provider_func=lambda **kw: built.update(kw) or object()
+        )
+    finally:
+        embedding_provider.clear_embedding_cache()
+    assert built["api_key"] == "embedding-key"
+
+    monkeypatch.setattr(ingest, "load_core_config", lambda: config)
+    ingestion_config = ingest._build_runtime_ingestion_config(
+        source_override="/data", collection_override=None, language_override=None, collection_description=""
+    )
+    assert ingestion_config.embedding_api_key == "embedding-key"
+    assert "embedding-key" not in repr(ingestion_config)
+
+    memory = {}
+    monkeypatch.setattr(factory, "_backend_cache", {})
+    monkeypatch.setattr(factory, "Mem0MemoryBackend", lambda **kw: memory.update(kw) or object())
+    factory.build_memory_backend(config)
+    assert memory["embedding_api_key"] == "embedding-key"

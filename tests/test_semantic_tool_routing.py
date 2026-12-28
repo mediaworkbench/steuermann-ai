@@ -201,6 +201,7 @@ def set_mock_config(
             ] if role_name in {"chat", "vision", "auxiliary"} else [],
             get_embedding_provider_type=lambda: "remote",
             get_embedding_remote_endpoint=lambda: "http://localhost:11434/v1",
+            get_embedding_api_key=lambda: None,
         ),
     )
 

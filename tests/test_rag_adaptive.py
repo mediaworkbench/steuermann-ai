@@ -39,6 +39,7 @@ def _make_core_config(rag_enabled=True):
             get_role_model_name=lambda _role, _lang: "test/model",
             get_embedding_provider_type=lambda: "remote",
             get_embedding_remote_endpoint=lambda: "http://localhost:11434/v1",
+            get_embedding_api_key=lambda: None,
         ),
     )
 

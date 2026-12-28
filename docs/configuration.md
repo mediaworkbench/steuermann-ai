@@ -228,6 +228,7 @@ memory:
 **Embedding provider notes:**
 
 - `provider: "remote"` uses an OpenAI-compatible embeddings endpoint (for example LM Studio).
+- If the endpoint requires a key, set `llm.roles.embedding.api_key` (for example `$OPENAI_API_KEY`). The keys of the other roles are never sent to it.
 - Keep `dimension` synchronized with the selected model, otherwise Qdrant collection compatibility issues occur.
 - If migrating dimensions (for example `384 -> 768`), recreate existing vector collections.
 - Profile overlays may override `memory.embeddings.*` in `config/profiles/<profile_id>/core.yaml`, so embedding model selection can be profile-specific.

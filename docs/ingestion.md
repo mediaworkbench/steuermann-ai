@@ -197,6 +197,7 @@ Profile-owned ingestion settings (in `config/profiles/<profile_id>/core.yaml`):
 
 - Ingestion and runtime retrieval should use the same embedding model family and dimensions.
 - Set `EMBEDDING_SERVER` and ensure it is reachable from containers (embedding mode is remote-only).
+- If the embedding server requires a key, set `llm.roles.embedding.api_key` in the profile (or `embedding.api_key` in a separate ingestion config file).
 - If embedding dimensions change, recreate the affected Qdrant collections before re-ingesting.
 
 **After a reset:**

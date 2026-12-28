@@ -6,6 +6,7 @@
 - fix: services that start at the same time no longer block each other in the database, which could switch off learned preferences until the next restart.
 - fix: uploads in Docker are limited to the documented 10 MB instead of 512 KB when no limit is set, and `WORKSPACE_MAX_FILE_BYTES` now takes effect.
 - fix: the provider key from the setup wizard also reaches the API and ingestion services, not only the assistant.
+- fix: embedding servers that require a key now work: set `api_key` for the `embedding` role. The key of the chat provider is no longer sent to a different embedding server.
 - improvement: default passwords are reported in the log at start-up in development mode, too.
 - fix: the assistant can read WebP pictures, upside-down phone photos and pictures with a transparent background; they gave an error, a jumbled text or "no text found".
 - fix: a tool in the settings is switched off with the first click; tools that had never been changed needed two.

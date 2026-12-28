@@ -6,7 +6,7 @@ from typing import Any, Callable, Optional, Tuple
 
 # Module-level cache for embedding provider (to avoid reinitialization)
 _embedding_provider_cache: Optional[Any] = None
-_embedding_provider_config_key: Optional[str] = None
+_embedding_provider_config_key: Optional[tuple] = None
 # Serializes provider construction. Under GRAPH.ainvoke the sync prefilter/RAG nodes run
 # in executor threads, so two concurrent first requests could otherwise both see an empty
 # cache and build (and load the model) twice.
@@ -43,7 +43,9 @@ def get_routing_embedding_provider(
     embedding_provider_type = config.llm.get_embedding_provider_type()
     embedding_remote_endpoint = config.llm.get_embedding_remote_endpoint()
 
-    config_key = f"{embedding_model_name}:{embedding_provider_type}:{embedding_remote_endpoint}"
+    embedding_api_key = config.llm.get_embedding_api_key()
+
+    config_key = (embedding_model_name, embedding_provider_type, embedding_remote_endpoint, embedding_api_key)
 
     # Fast path: cache hit, no lock contention on the hot per-request path.
     if _embedding_provider_cache is not None and _embedding_provider_config_key == config_key:
@@ -62,6 +64,7 @@ def get_routing_embedding_provider(
                 dimension=embedding_dimension,
                 provider_type=embedding_provider_type,
                 remote_endpoint=embedding_remote_endpoint,
+                api_key=embedding_api_key,
             )
             _embedding_provider_config_key = config_key
 
