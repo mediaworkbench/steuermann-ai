@@ -2,6 +2,11 @@
 
 ## [0.5.1] — components updates
 
+- fix: memory and the knowledge base keep working after an administrator resets them; both failed until the next restart. Documents in the knowledge base folder are read in again on their own.
+- fix: services that start at the same time no longer block each other in the database, which could switch off learned preferences until the next restart.
+- fix: uploads in Docker are limited to the documented 10 MB instead of 512 KB when no limit is set, and `WORKSPACE_MAX_FILE_BYTES` now takes effect.
+- fix: the provider key from the setup wizard also reaches the API and ingestion services, not only the assistant.
+- improvement: default passwords are reported in the log at start-up in development mode, too.
 - fix: the assistant can read WebP pictures, upside-down phone photos and pictures with a transparent background; they gave an error, a jumbled text or "no text found".
 - fix: a tool in the settings is switched off with the first click; tools that had never been changed needed two.
 - fix: questions about learned memories can always be answered, even if the memory was deleted or replaced in the meantime.

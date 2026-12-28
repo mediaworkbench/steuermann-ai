@@ -36,12 +36,12 @@ class DatabasePool:
         # so a burst of concurrent requests waits briefly for a free connection instead.
         self._slots = threading.BoundedSemaphore(config.maxconn)
         self._acquire_timeout = config.acquire_timeout_seconds
-        # Keep schema compatible when DatabasePool is instantiated directly in tests/tools.
         try:
-            _ensure_core_tables(self)
+            with _schema_lock(config.dsn):
+                _ensure_core_tables(self)
         except Exception:
-            # Avoid making pool construction brittle; explicit init_db_pool still performs setup.
-            pass
+            self.close()
+            raise
 
     @contextmanager
     def connection(self) -> Iterator[psycopg2.extensions.connection]:
@@ -65,9 +65,41 @@ class DatabasePool:
     def close(self) -> None:
         self._pool.closeall()
 
+    @property
+    def closed(self) -> bool:
+        return self._pool.closed
+
+
+# Any constant works; every process that sets up the schema must use the same one.
+_SCHEMA_LOCK_KEY = 7_203_114_501
+
+
+@contextmanager
+def _schema_lock(dsn: str) -> Iterator[None]:
+    """Let one thread or process at a time set up the schema.
+
+    Simultaneous ``CREATE INDEX`` / ``ALTER TABLE`` runs deadlock, and Postgres then
+    cancels one of them. The lock ends with its own connection, so it can't be left behind.
+    """
+    conn = psycopg2.connect(dsn)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_lock(%s);", (_SCHEMA_LOCK_KEY,))
+        yield
+    finally:
+        conn.close()
+
+
+_shared_pools: Dict[str, DatabasePool] = {}
+_shared_pools_lock = threading.Lock()
+
 
 def init_db_pool() -> DatabasePool:
-    """Initialize database pool from environment variables."""
+    """Return this process's pool for the database configured in the environment.
+
+    The first call connects and sets up the schema; later calls share that pool. A failed
+    call leaves nothing behind, so the next one tries again.
+    """
     # DB connection from environment (set by docker-compose)
     db_url = os.getenv(
         "DATABASE_URL",
@@ -86,15 +118,19 @@ def init_db_pool() -> DatabasePool:
     except (ValueError, TypeError):
         acquire_timeout = 30.0
 
-    db_config = DatabaseConfig(
-        dsn=db_url,
-        minconn=1,
-        maxconn=pool_size,
-        acquire_timeout_seconds=acquire_timeout,
-    )
-    db_pool = DatabasePool(db_config)
-    _ensure_core_tables(db_pool)
-    return db_pool
+    with _shared_pools_lock:
+        db_pool = _shared_pools.get(db_url)
+        if db_pool is None or db_pool.closed:
+            db_pool = DatabasePool(
+                DatabaseConfig(
+                    dsn=db_url,
+                    minconn=1,
+                    maxconn=pool_size,
+                    acquire_timeout_seconds=acquire_timeout,
+                )
+            )
+            _shared_pools[db_url] = db_pool
+        return db_pool
 
 
 def _ensure_core_tables(db_pool: DatabasePool) -> None:
@@ -316,7 +352,6 @@ def _ensure_analytics_tables(db_pool: DatabasePool) -> None:
 class SettingsStore:
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_settings_table(self._db_pool)
 
     def get_user_settings(self, user_id: str) -> Optional[Dict[str, Any]]:
         statement = """
@@ -409,7 +444,6 @@ class RoleToolPermissionStore:
 
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_role_tool_permissions_table(self._db_pool)
 
     @staticmethod
     def _coerce_tool_list(value: Any) -> List[str]:
@@ -461,7 +495,6 @@ class RoleToolPermissionStore:
 class LLMCapabilityProbeStore:
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_llm_probe_table(self._db_pool)
 
     def get_probe_result(self, profile_id: str, provider_id: str, model_name: str) -> Optional[Dict[str, Any]]:
         statement = """
@@ -1223,7 +1256,6 @@ class CoOccurrenceEdgeStore:
 
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_co_occurrence_tables(self._db_pool)
 
     def record_co_occurrence_pair(
         self,
@@ -1371,7 +1403,6 @@ class GlobalSettingsStore:
 
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_global_settings_table(self._db_pool)
 
     def get_setting(self, key: str) -> Optional[Any]:
         """Return the stored JSON value for ``key``, or ``None`` if unset."""
@@ -1455,7 +1486,6 @@ class HeartbeatRunStore:
 
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_heartbeat_tables(self._db_pool)
 
     def record_run(
         self,
@@ -1643,7 +1673,6 @@ class ProceduralOverrideStore:
 
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_procedural_overrides_table(self._db_pool)
 
     def upsert_proposal(
         self,
@@ -1872,7 +1901,6 @@ class MemoryConflictStore:
 
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_memory_conflicts_table(self._db_pool)
 
     def open_conflict(
         self,
@@ -2064,7 +2092,6 @@ class MemoryAuditLogStore:
 
     def __init__(self, db_pool: DatabasePool) -> None:
         self._db_pool = db_pool
-        _ensure_memory_audit_log_table(self._db_pool)
 
     def record(
         self,

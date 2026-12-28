@@ -1,6 +1,5 @@
 """Tool-calling mode validation and resolution helpers."""
 
-from functools import lru_cache
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Tuple
@@ -13,12 +12,19 @@ from universal_agentic_framework.monitoring.logging import get_logger
 logger = get_logger(__name__)
 
 
-@lru_cache(maxsize=1)
+_probe_store: Any = None
+
+
 def _get_probe_store() -> Any:
+    """Shared probe store; a failure is not remembered, so the next turn tries again."""
+    global _probe_store
+    if _probe_store is not None:
+        return _probe_store
     try:
         from backend.db import LLMCapabilityProbeStore, init_db_pool
 
-        return LLMCapabilityProbeStore(init_db_pool())
+        _probe_store = LLMCapabilityProbeStore(init_db_pool())
+        return _probe_store
     except Exception as exc:  # noqa: BLE001
         logger.warning(
             "Probe store unavailable for runtime tool-calling feedback",

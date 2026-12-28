@@ -25,24 +25,21 @@ _PROCEDURAL_CACHE_PREFIX = "procedural:"
 _PROCEDURAL_CACHE_TTL = 300  # seconds
 
 _procedural_store: Any = None
-_procedural_store_built = False
 _redis_client: Any = None
 _redis_checked = False
 
 
 def _get_store() -> Any:
-    """Lazily build a single ProceduralOverrideStore (best-effort)."""
-    global _procedural_store, _procedural_store_built
-    if _procedural_store_built:
+    """Lazily build a single ProceduralOverrideStore (best-effort; a failure is retried next turn)."""
+    global _procedural_store
+    if _procedural_store is not None:
         return _procedural_store
-    _procedural_store_built = True
     try:
         from backend.db import ProceduralOverrideStore, init_db_pool
 
         _procedural_store = ProceduralOverrideStore(init_db_pool())
     except Exception as exc:  # noqa: BLE001 — degrade to no overrides
         logger.warning("procedural_store_unavailable", error=str(exc))
-        _procedural_store = None
     return _procedural_store
 
 

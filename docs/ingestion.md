@@ -199,6 +199,10 @@ Profile-owned ingestion settings (in `config/profiles/<profile_id>/core.yaml`):
 - Set `EMBEDDING_SERVER` and ensure it is reachable from containers (embedding mode is remote-only).
 - If embedding dimensions change, recreate the affected Qdrant collections before re-ingesting.
 
+**After a reset:**
+
+- When the knowledge base is emptied (for example by the administrator reset), the watcher notices it within 30 seconds and reads all documents in its folder in again.
+
 **Language Handling:**
 
 - All languages are accepted regardless of detection result

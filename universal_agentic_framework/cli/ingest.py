@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import dataclass
+import logging
 import os
 from pathlib import Path
 import sys
@@ -261,6 +262,8 @@ def cmd_ingest(args):
 def cmd_watch(args):
     """Watch a directory and keep the collection in step with it."""
     configure_logging()
+    # One line per request would fill the log: every pass asks Qdrant whether all is well.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     
     logger.info("Starting watch mode", source=args.source, config=args.config)
     

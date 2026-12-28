@@ -176,7 +176,7 @@ class TestValidateSecrets:
             "POSTGRES_PASSWORD": "framework",
             "CHAT_ACCESS_TOKEN": "change-me",
         }):
-            with caplog.at_level(logging.DEBUG, logger="backend.secrets"):
+            with caplog.at_level(logging.WARNING, logger="backend.secrets"):
                 validate_secrets()
         assert any("acceptable in development" in r.message for r in caplog.records)
 

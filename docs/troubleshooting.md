@@ -119,7 +119,7 @@ docker compose logs qdrant
 | --- | --- |
 | `CHECKPOINTER_POSTGRES_DSN` not set | Set in `.env`; without it, the `PostgresSaver` cannot start and session state is lost |
 | No `conversation_id` in request | Ephemeral requests (no `conversation_id`) don't write checkpoint rows; pass a `conversation_id` via the UI or API |
-| Qdrant collection not initialised | On first run, Mem0 creates the collection automatically; if Qdrant was restarted with data loss, send one chat message to trigger re-creation |
+| Qdrant collection not initialised | On first run, Mem0 creates the collection automatically; if Qdrant lost its data, restart `langgraph` and `fastapi` to create it again |
 | `memory.mem0.infer_enabled` is false | Memory extraction runs only when `infer_enabled: true` in the profile overlay |
 | Embedding dimension mismatch | If you changed the embedding model, recreate Qdrant collections; dimension mismatch causes silent write failures |
 

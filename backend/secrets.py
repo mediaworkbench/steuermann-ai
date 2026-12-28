@@ -46,4 +46,4 @@ def validate_secrets() -> None:
         logger.error(message)
         raise RuntimeError(message)
 
-    logger.debug(message)
+    logger.warning(message)

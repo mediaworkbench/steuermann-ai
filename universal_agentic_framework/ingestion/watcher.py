@@ -32,6 +32,7 @@ class DirectorySync:
         self.interval = interval
         self.settle = settle
         self._known: Dict[Path, FileSignature] = {}
+        self._had_entries = False
         self._wake = threading.Event()
 
     def dispatch(self, event) -> None:
@@ -51,6 +52,7 @@ class DirectorySync:
             stats["removed"] = self.service.remove_missing_files()
         else:
             logger.warning("No documents in the source directory; keeping existing entries")
+        self._had_entries = self.service.has_entries()
         return stats
 
     def run_forever(self) -> None:
@@ -68,6 +70,12 @@ class DirectorySync:
             logger.warning("Source directory unavailable; keeping existing entries")
             return
 
+        if not self.service.has_entries() and self._had_entries:
+            self._had_entries = False
+            if self._known:
+                logger.warning("The knowledge base was emptied; ingesting all documents again")
+                self._known.clear()
+
         current = self._scan()
         changed = [path for path, sig in current.items() if self._known.get(path) != sig]
         if changed:
@@ -84,6 +92,10 @@ class DirectorySync:
             if self.service.is_missing(path):
                 if self.service.delete_file_from_collection(path)["status"] == "success":
                     del self._known[path]
+
+        # Never reset here: entries that vanished during this pass must count as lost in the next.
+        if changed and not self._had_entries:
+            self._had_entries = self.service.has_entries()
 
     def _ingest(self, path: Path, signature: FileSignature) -> None:
         try:

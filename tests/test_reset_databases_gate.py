@@ -12,8 +12,9 @@ from typing import Any, Dict, Optional
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from qdrant_client import QdrantClient, models
 
-from backend.routers.settings import router as settings_router
+from backend.routers.settings import _empty_vector_collections, router as settings_router
 from backend.single_user import require_api_access
 
 
@@ -178,3 +179,16 @@ def test_reset_my_data_purges_dreaming_state_and_checkpoints(monkeypatch, tmp_pa
     assert checkpoint_params == [(["conv-1", "conv-2"],)]
     assert invalidated == ["u-1"]
     assert purged_memories == ["u-1"]
+
+
+def test_reset_empties_collections_but_keeps_them():
+    """Memory and ingestion only create their collection at start; deleting it broke both."""
+    client = QdrantClient(":memory:")
+    for name, size in (("memory", 4), ("old_model", 3)):
+        client.create_collection(name, vectors_config=models.VectorParams(size=size, distance=models.Distance.COSINE))
+        client.upsert(name, [models.PointStruct(id=1, vector=[0.5] * size, payload={"user_id": "u"})])
+
+    assert sorted(_empty_vector_collections(client, dimension=4)) == ["memory", "old_model"]
+
+    assert client.count("memory").count == 0
+    assert not client.collection_exists("old_model")

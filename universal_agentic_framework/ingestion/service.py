@@ -367,13 +367,38 @@ class IngestionService:
             logger.info("Collection exists", collection=self.config.collection_name)
         except Exception:
             logger.info("Creating collection", collection=self.config.collection_name)
-            self.qdrant.create_collection(
-                collection_name=self.config.collection_name,
-                vectors_config=VectorParams(
-                    size=self.config.embedding_dimension,
-                    distance=Distance.COSINE,
-                ),
-            )
+            try:
+                self.qdrant.create_collection(
+                    collection_name=self.config.collection_name,
+                    vectors_config=VectorParams(
+                        size=self.config.embedding_dimension,
+                        distance=Distance.COSINE,
+                    ),
+                )
+            except Exception:
+                # The watcher and a re-index may both notice that it is missing.
+                if not self.qdrant.collection_exists(self.config.collection_name):
+                    raise
+
+    def has_entries(self) -> bool:
+        """Whether the collection holds anything from this source directory (creates a
+        missing collection)."""
+        if not self.qdrant.collection_exists(self.config.collection_name):
+            self._ensure_collection()
+            return False
+        points, _ = self.qdrant.scroll(
+            collection_name=self.config.collection_name,
+            scroll_filter=self._own_entries(),
+            limit=1,
+            with_payload=False,
+            with_vectors=False,
+        )
+        return bool(points)
+
+    def _own_entries(self) -> models.Filter:
+        return models.Filter(
+            must=[models.FieldCondition(key="source_root", match=models.MatchValue(value=self._source_root()))]
+        )
     
     def ingest_directory(
         self,
@@ -801,15 +826,12 @@ class IngestionService:
 
     def remove_missing_files(self) -> int:
         """Delete the entries of files that no longer exist in this source directory."""
-        own = models.Filter(
-            must=[models.FieldCondition(key="source_root", match=models.MatchValue(value=self._source_root()))]
-        )
         keys: set[str] = set()
         offset = None
         while True:
             points, offset = self.qdrant.scroll(
                 collection_name=self.config.collection_name,
-                scroll_filter=own,
+                scroll_filter=self._own_entries(),
                 limit=1000,
                 offset=offset,
                 with_payload=["file_path"],

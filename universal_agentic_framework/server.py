@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -629,25 +628,16 @@ def _spawn_background(coro: Any) -> asyncio.Task[Any]:
     return task
 
 
-_conversation_store = None  # lazy ConversationStore for post-response trace write-back
-_conversation_store_lock = threading.Lock()  # guards the lazy init (runs in worker threads)
 
 
 def _persist_post_response_trace(turn_id: str, node_trace: list[dict[str, Any]]) -> bool:
     """Write the complete node trace back to a turn's assistant message (sync DB call).
 
-    Lazily builds a ConversationStore against the shared Postgres pool — same pattern as
-    the co-occurrence durable store. Run via ``asyncio.to_thread`` so the psycopg call
-    never blocks the event loop. The lock prevents two concurrent first-time drains from
-    each building a pool (``init_db_pool`` is not memoized).
+    Run via ``asyncio.to_thread`` so the psycopg call never blocks the event loop.
     """
-    global _conversation_store
-    if _conversation_store is None:
-        with _conversation_store_lock:
-            if _conversation_store is None:
-                from backend.db import ConversationStore, init_db_pool
-                _conversation_store = ConversationStore(init_db_pool())
-    return _conversation_store.update_assistant_node_trace_by_turn(turn_id, node_trace)
+    from backend.db import ConversationStore, init_db_pool
+
+    return ConversationStore(init_db_pool()).update_assistant_node_trace_by_turn(turn_id, node_trace)
 
 
 @app.post("/stream")

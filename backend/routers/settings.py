@@ -1290,6 +1290,25 @@ _LLM_PROBE_TABLES = [
 ]
 
 
+def _empty_vector_collections(client: Any, dimension: int) -> list[str]:
+    """Remove every point but keep the collections, which running services expect to exist.
+
+    A collection left over from an embedding model with another vector size is of no use any
+    more and is deleted; the next start creates it with the right size.
+    """
+    from qdrant_client import models
+
+    names = []
+    for name in [c.name for c in client.get_collections().collections]:
+        size = getattr(client.get_collection(name).config.params.vectors, "size", dimension)
+        if size == dimension:
+            client.delete(name, points_selector=models.FilterSelector(filter=models.Filter()), wait=True)
+        else:
+            client.delete_collection(name)
+        names.append(name)
+    return names
+
+
 @router.post("/admin/reset-all-databases")
 def reset_all_databases(
     request: Request,
@@ -1299,8 +1318,9 @@ def reset_all_databases(
     """Purge selected data categories across all users.
 
     Accepts an optional JSON body with boolean flags per category — all True by
-    default so a no-body call still purges everything. The schema is preserved
-    so the service continues running without a restart.
+    default so a no-body call still purges everything. Tables and vector collections
+    are emptied, not dropped, so the services continue running without a restart; the
+    ingestion watcher then reads the documents in its folder in again.
     """
     if options is None:
         options = ResetOptions()
@@ -1308,7 +1328,7 @@ def reset_all_databases(
 
     results: Dict[str, Any] = {
         "postgres": {"status": "ok", "tables_truncated": []},
-        "qdrant": {"status": "ok", "collections_deleted": []},
+        "qdrant": {"status": "ok", "collections_emptied": []},
         "workspace_files": {"status": "ok", "bytes_freed": 0},
     }
     errors: list[str] = []
@@ -1353,10 +1373,9 @@ def reset_all_databases(
             qdrant_host = os.getenv("QDRANT_HOST", "qdrant")
             qdrant_port = int(os.getenv("QDRANT_PORT", "6333"))
             qc = QdrantClient(host=qdrant_host, port=qdrant_port, timeout=10)
-            collections = [c.name for c in qc.get_collections().collections]
-            for name in collections:
-                qc.delete_collection(name)
-                results["qdrant"]["collections_deleted"].append(name)
+            results["qdrant"]["collections_emptied"] = _empty_vector_collections(
+                qc, int(load_core_config().memory.embeddings.dimension)
+            )
         except Exception as exc:
             errors.append(f"qdrant: {exc}")
             results["qdrant"]["status"] = "error"

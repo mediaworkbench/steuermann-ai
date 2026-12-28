@@ -196,6 +196,48 @@ def test_missing_or_empty_directory_never_empties_the_knowledge_base(tmp_path, m
     assert set(_entries(service)) == {"a.md"}
 
 
+@pytest.mark.parametrize("collection_deleted", [True, False])
+def test_reads_everything_again_after_the_knowledge_base_was_emptied(tmp_path, make_service, collection_deleted):
+    (tmp_path / "a.md").write_text(GREEN)
+    service = make_service(tmp_path)
+    sync = _watch(service)
+
+    service.qdrant.delete_collection("corpus")
+    if not collection_deleted:
+        service._ensure_collection()
+    (tmp_path / "b.md").write_text(VIOLET)
+    sync.sync_once()
+
+    assert _entries(service) == {"a.md": GREEN, "b.md": VIOLET}
+
+
+def test_notices_that_the_knowledge_base_was_emptied_during_a_pass(tmp_path, make_service):
+    (tmp_path / "a.md").write_text(GREEN)
+    service = make_service(tmp_path)
+    sync = _watch(service)
+    (tmp_path / "b.md").write_text(VIOLET)
+
+    def emptied_right_after(path, signature, ingest=sync._ingest):
+        ingest(path, signature)
+        service.clear_collection()
+
+    with patch.object(sync, "_ingest", emptied_right_after):
+        sync.sync_once()
+    sync.sync_once()
+
+    assert _entries(service) == {"a.md": GREEN, "b.md": VIOLET}
+
+
+def test_documents_without_text_are_not_read_again_on_every_pass(tmp_path, make_service):
+    (tmp_path / "blank.md").write_text("  ")
+    service = make_service(tmp_path)
+    sync = _watch(service)
+    sync.sync_once()
+    with patch.object(service, "ingest_file") as ingest:
+        sync.sync_once()
+    ingest.assert_not_called()
+
+
 def test_unreadable_file_is_not_treated_as_missing(tmp_path):
     with patch.object(Path, "stat", side_effect=PermissionError):
         assert IngestionService.is_missing(tmp_path / "a.md") is False
