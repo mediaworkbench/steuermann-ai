@@ -148,8 +148,9 @@ async def test_postgres_checkpointer_persists_across_turns():
 
 
 class _FakeCursor:
-    def __init__(self, recorder):
+    def __init__(self, recorder, row=(True,)):
         self._recorder = recorder
+        self._row = row
         self.rowcount = 0
 
     async def __aenter__(self):
@@ -163,13 +164,17 @@ class _FakeCursor:
         # Simulate one poisoned row removed on the repair DELETE.
         self.rowcount = 1 if "= '4'" in sql else 0
 
+    async def fetchone(self):
+        return self._row
+
 
 class _FakeConn:
-    def __init__(self, recorder):
+    def __init__(self, recorder, row=(True,)):
         self._recorder = recorder
+        self._row = row
 
     def cursor(self):
-        return _FakeCursor(self._recorder)
+        return _FakeCursor(self._recorder, self._row)
 
     async def commit(self):
         self._recorder.append("COMMIT")
@@ -182,11 +187,12 @@ class _FakeConn:
 
 
 class _FakePoolConn:
-    def __init__(self, recorder):
+    def __init__(self, recorder, row=(True,)):
         self._recorder = recorder
+        self._row = row
 
     def connection(self):
-        return _FakeConn(self._recorder)
+        return _FakeConn(self._recorder, self._row)
 
 
 @pytest.mark.asyncio
@@ -227,3 +233,33 @@ async def test_prune_removes_superseded_blob_versions_after_keep_latest():
     # and must only drop OLDER versions (never a newer in-flight blob).
     assert superseded_idx > keep_latest_idx
     assert "channel_versions" in sql_statements[superseded_idx]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("table_exists", [True, False])
+async def test_prune_removes_old_threads_without_conversation(table_exists):
+    from universal_agentic_framework.orchestration.checkpointing import _prune_async
+
+    recorder: list[str] = []
+    await _prune_async(SimpleNamespace(conn=_FakePoolConn(recorder, row=(table_exists,))))
+
+    orphan_deletes = [s for s in recorder if "NOT EXISTS (SELECT 1 FROM conversations" in s]
+    # Skipped when the checkpointer has its own database, where every thread would match.
+    assert len(orphan_deletes) == (1 if table_exists else 0)
+    if table_exists:
+        assert "interval '1 hour'" in orphan_deletes[0]  # spares requests still running
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("row, deleted", [((1,), []), (None, ["c1"])])
+async def test_thread_is_deleted_only_when_conversation_is_gone(row, deleted):
+    from universal_agentic_framework.orchestration.checkpointing import delete_thread_if_conversation_gone
+
+    removed: list[str] = []
+
+    async def adelete_thread(thread_id):
+        removed.append(thread_id)
+
+    checkpointer = SimpleNamespace(conn=_FakePoolConn([], row=row), adelete_thread=adelete_thread)
+    assert await delete_thread_if_conversation_gone(checkpointer, "c1") is bool(deleted)
+    assert removed == deleted

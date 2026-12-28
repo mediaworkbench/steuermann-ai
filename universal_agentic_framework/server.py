@@ -23,7 +23,11 @@ from fastapi.responses import Response, StreamingResponse
 
 from universal_agentic_framework.config import get_active_profile_id, load_core_config
 from universal_agentic_framework.orchestration.graph_builder import build_graph, GraphState
-from universal_agentic_framework.orchestration.checkpointing import prune_checkpoints, setup_checkpointer
+from universal_agentic_framework.orchestration.checkpointing import (
+    delete_thread_if_conversation_gone,
+    prune_checkpoints,
+    setup_checkpointer,
+)
 from universal_agentic_framework.orchestration.helpers.tool_payload import build_tool_results_detail
 from universal_agentic_framework.orchestration.performance_nodes import compress_state
 from universal_agentic_framework.orchestration.respond.text_cleanup import strip_reasoning_blocks
@@ -162,12 +166,22 @@ def _resolve_thread(session_id: Optional[str]) -> Tuple[str, bool]:
     return f"ephemeral:{uuid.uuid4()}", True
 
 
+async def _cleanup_thread_after_turn(thread_id: str, is_ephemeral: bool) -> None:
+    """Final checkpoint clean-up, once every node of the turn has written its checkpoint."""
+    if is_ephemeral:
+        await _cleanup_ephemeral_thread(thread_id)
+        return
+    try:
+        await delete_thread_if_conversation_gone(GRAPH.checkpointer, thread_id)
+    except Exception as exc:  # noqa: BLE001 - periodic pruning removes it later
+        logger.warning("Deleted-conversation check failed", thread_id=thread_id, error=str(exc))
+
+
 async def _cleanup_ephemeral_thread(thread_id: str) -> None:
     """Delete the checkpoint rows written for a throwaway ephemeral thread.
 
-    Best-effort: a failure here only leaks a single keep-latest checkpoint row that
-    periodic pruning will not reclaim (the thread id is unique), so log and move on
-    rather than failing the request.
+    Best-effort: a failure here only leaves a checkpoint row for periodic pruning to
+    reclaim, so log and move on rather than failing the request.
     """
     try:
         await GRAPH.checkpointer.adelete_thread(thread_id)
@@ -432,8 +446,7 @@ async def invoke_graph(request: Dict[str, Any]) -> Dict[str, Any]:
                     detail=f"Graph execution error: {str(e)}"
                 )
             finally:
-                if is_ephemeral:
-                    await _cleanup_ephemeral_thread(thread_id)
+                await _cleanup_thread_after_turn(thread_id, is_ephemeral)
         
     except HTTPException:
         raise
@@ -949,8 +962,7 @@ async def stream_graph(request: Dict[str, Any]) -> StreamingResponse:
                                                         exc_info=True,
                                                     )
                                         finally:
-                                            if is_ephemeral:
-                                                await _cleanup_ephemeral_thread(thread_id)
+                                            await _cleanup_thread_after_turn(thread_id, is_ephemeral)
 
                                     _drain_owns_cleanup = True
                                     _spawn_background(_drain_then_cleanup())

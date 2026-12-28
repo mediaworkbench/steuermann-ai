@@ -103,6 +103,22 @@ async def _setup_via_autocommit(checkpointer: Any) -> None:
                 )
 
 
+async def delete_thread_if_conversation_gone(checkpointer: Any, thread_id: str) -> bool:
+    """Drop a thread whose conversation was deleted while its turn was still finishing.
+
+    ``ConversationStore.delete_conversation`` removes the thread, but the post-response nodes
+    of a running turn write their checkpoints afterwards and would bring the history back.
+    """
+    async with checkpointer.conn.connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute("SELECT 1 FROM conversations WHERE id = %s", (thread_id,))
+            if await cur.fetchone():
+                return False
+    await checkpointer.adelete_thread(thread_id)
+    logger.info("Removed checkpoints of a deleted conversation", thread_id=thread_id)
+    return True
+
+
 async def _prune_async(checkpointer: Any) -> None:
     """Run all pruning DELETEs via the async connection pool.
 
@@ -137,6 +153,27 @@ async def _prune_async(checkpointer: Any) -> None:
                 logger.warning(
                     "Removed poisoned uuid4 checkpoints", count=cur.rowcount
                 )
+
+            # ── Orphans: threads without a conversation ─────────────────────────
+            # Left by a crash or stopped turn after the conversation was deleted, or by an
+            # interrupted ephemeral request. The age limit spares requests still running. The
+            # table is missing when the checkpointer has a database of its own.
+            await cur.execute("SELECT to_regclass('conversations') IS NOT NULL")
+            row = await cur.fetchone()
+            if row and row[0]:
+                await cur.execute(
+                    """
+                    DELETE FROM checkpoints
+                    WHERE thread_id IN (
+                        SELECT c.thread_id FROM checkpoints c
+                        WHERE NOT EXISTS (SELECT 1 FROM conversations v WHERE v.id = c.thread_id)
+                        GROUP BY c.thread_id
+                        HAVING max((c.checkpoint ->> 'ts')::timestamptz) < now() - interval '1 hour'
+                    )
+                    """
+                )
+                if cur.rowcount:
+                    logger.info("Removed checkpoints without a conversation", count=cur.rowcount)
 
             await cur.execute(
                 """
@@ -187,7 +224,8 @@ async def _prune_async(checkpointer: Any) -> None:
 
 
 async def prune_checkpoints(checkpointer: Any) -> None:
-    """Keep only the latest checkpoint per (thread_id, checkpoint_ns).
+    """Keep only the latest checkpoint per (thread_id, checkpoint_ns), and none for threads
+    whose conversation no longer exists.
 
     Cleans all three AsyncPostgresSaver tables: checkpoints, checkpoint_blobs,
     checkpoint_writes. Safe to call concurrently.

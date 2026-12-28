@@ -414,7 +414,7 @@ CHECKPOINTER_POSTGRES_DSN=postgresql://user:pass@postgres:5432/framework
 
 - `PostgresSaver` is the sole checkpointing backend — there is no SQLite fallback and no `enabled` flag.
 - Per-session continuity is maintained via `configurable.thread_id = session_id`. Ephemeral requests that omit `conversation_id` skip checkpointing entirely.
-- Startup pruning and periodic pruning (every 100 invocations) keep the checkpoints table flat.
+- Startup pruning and periodic pruning (every 100 invocations) keep the checkpoints table flat, and remove history left behind by deleted conversations.
 
 ### Tool Routing Configuration (Three-Tier Architecture)
 
