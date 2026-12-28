@@ -1,6 +1,9 @@
 """Unit tests for the pure text-cleanup helpers extracted from node_generate_response (W3)."""
 
+import pytest
+
 from universal_agentic_framework.orchestration.respond.text_cleanup import (
+    extract_urls,
     strip_control_tokens,
     strip_reasoning_blocks,
     filter_untrusted_urls,
@@ -33,6 +36,47 @@ def test_filter_untrusted_urls_normalizes_trailing_punctuation():
     out, removed = filter_untrusted_urls(text, {"https://allowed.com/page"})
     assert removed == 0
     assert "source omitted" not in out
+
+
+@pytest.mark.parametrize("text", [
+    "Open `https://allowed.com/page` now",
+    "Open **https://allowed.com/page** now",
+    "Open **https://allowed.com/page**.",
+    "Open _https://allowed.com/page_ now",
+    "Open <https://allowed.com/page> now",
+    'Open "https://allowed.com/page" now',
+    "Open 'https://allowed.com/page' now",
+    "Öffne „https://allowed.com/page“ jetzt",
+    "| Site | https://allowed.com/page|",
+    "[https://allowed.com/page](https://allowed.com/page)",
+    "Open https://allowed.com/page/ now",
+])
+def test_filter_untrusted_urls_keeps_allowed_url_in_markdown(text):
+    assert filter_untrusted_urls(text, {"https://allowed.com/page"}) == (text, 0)
+
+
+def test_filter_untrusted_urls_replaces_only_the_url():
+    text = "See **https://evil.com/x**, `https://evil.com/y` and [this](https://evil.com/z)."
+    out, removed = filter_untrusted_urls(text, {"https://allowed.com"})
+    assert out == "See **source omitted**, `source omitted` and [this](source omitted)."
+    assert removed == 3
+
+
+def test_filter_untrusted_urls_leaves_allowed_url_with_untrusted_prefix():
+    text = "Not https://site.com but https://site.com/allowed"
+    out, removed = filter_untrusted_urls(text, {"https://site.com/allowed"})
+    assert out == "Not source omitted but https://site.com/allowed"
+    assert removed == 1
+
+
+def test_extract_urls_from_tool_output():
+    wiki = "https://de.wikipedia.org/wiki/Bundeskanzler_(Deutschland)"
+    text = f'{{"url": "{wiki}", "snippet": "more (https://a.com/b), https://c.com/d.\\nNext"}}'
+    assert extract_urls(text) == [wiki, "https://a.com/b", "https://c.com/d"]
+    assert extract_urls("[{'url': 'https://a.com/b'}, {'url': 'https://c.com'}]") == [
+        "https://a.com/b", "https://c.com",
+    ]
+    assert extract_urls("") == []
 
 
 def test_filter_untrusted_urls_no_urls():

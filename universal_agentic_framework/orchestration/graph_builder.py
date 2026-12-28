@@ -77,6 +77,7 @@ from universal_agentic_framework.orchestration.checkpointing import build_checkp
 from universal_agentic_framework.orchestration.respond.text_cleanup import (
     strip_control_tokens,
     strip_reasoning_blocks,
+    extract_urls,
     filter_untrusted_urls,
 )
 from universal_agentic_framework.orchestration.respond.prompt_builder import (
@@ -1629,14 +1630,12 @@ def node_generate_response(state: GraphState) -> GraphState:
             system_prompt += "\n".join(tool_catalog_lines)
     
     # Add knowledge base context if available (RAG)
-    import re as _re_urls
     knowledge_context = state.get("knowledge_context", [])
     allowed_sources = []
     allowed_urls = set()
     # Seed with URLs the user themselves pasted — echoing a user's own link back must not
     # be scrubbed to "source omitted" by the anti-hallucination filter below.
-    for _u in _re_urls.findall(r"https?://[^\s)]+", user_msg or ""):
-        allowed_urls.add(_u.rstrip(".,;:!?"))
+    allowed_urls.update(extract_urls(user_msg or ""))
     collected_sources: List[Dict[str, Any]] = []  # structured source tracking
     context_text = ""  # RAG knowledge text; populated below when knowledge_context is present
 
@@ -1664,8 +1663,7 @@ def node_generate_response(state: GraphState) -> GraphState:
                 allowed_sources.append(str(file_path))
             # Extract URLs from RAG document text so they survive _filter_urls
             doc_text = doc.get("text", "")
-            for url in _re_urls.findall(r"https?://[^\s)]+", str(doc_text)):
-                allowed_urls.add(url)
+            allowed_urls.update(extract_urls(str(doc_text)))
             if not utility_only_response:
                 label = _rag_label(file_name)
                 if label not in _seen_rag_labels:
@@ -1783,12 +1781,11 @@ def node_generate_response(state: GraphState) -> GraphState:
 
         # Extract URLs from tool results so citations can be limited to known sources
         for result in tool_results.values():
-            for url in re.findall(r"https?://[^\s)]+", str(result)):
-                allowed_urls.add(url)
+            allowed_urls.update(extract_urls(str(result)))
 
         # Collect structured web sources from tool results
         for _tr_name, _tr_result in tool_results.items():
-            for _ws_url in re.findall(r"https?://[^\s)]+", str(_tr_result)):
+            for _ws_url in extract_urls(str(_tr_result)):
                 # Derive a short label from the URL hostname
                 try:
                     from urllib.parse import urlparse
