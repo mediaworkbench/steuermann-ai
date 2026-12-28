@@ -201,8 +201,10 @@ class LLMCapabilityProbeRunner:
                         role_coverage.setdefault(role_name, []).append((provider_id, model_name))
 
             logger.info(
-                f"Probe coverage: {len(targets)} models across {len(set(p for p, _ in seen))} providers",
-                role_summary={role: len(models) for role, models in role_coverage.items()},
+                "Probe coverage: %d models across %d providers, per role: %s",
+                len(targets),
+                len({p for p, _ in seen}),
+                {role: len(models) for role, models in role_coverage.items()},
             )
 
         return targets

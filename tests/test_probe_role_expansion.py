@@ -68,6 +68,14 @@ def test_probe_runner_covers_all_roles_except_embedding(mock_core_config_with_ro
     assert ("ollama", "ollama/llama-3.1-8b") in provider_model_pairs
 
 
+def test_probe_targets_are_collected_with_info_logging_on(mock_core_config_with_roles, caplog):
+    """The coverage log line used to raise as soon as INFO logging was enabled."""
+    caplog.set_level("INFO", logger="backend.llm_capability_probe")
+    runner = LLMCapabilityProbeRunner(core_config=mock_core_config_with_roles, profile_id="test-profile")
+    assert runner._collect_targets()
+    assert "Probe coverage: 2 models" in caplog.text
+
+
 def test_probe_runner_skips_embedding_role(mock_core_config_with_roles):
     """Verify embedding role is not included in probe coverage."""
     # Add embedding role marker to config; probe runner should still ignore it.
