@@ -5,16 +5,14 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import sys
-import time
-import threading
 from typing import Dict, Any
 import yaml
 
 from watchdog.observers import Observer
-from watchdog.events import FileSystemEventHandler
 
 from universal_agentic_framework.config import load_core_config
 from universal_agentic_framework.ingestion import IngestionService, IngestionConfig, SUPPORTED_EXTENSIONS
+from universal_agentic_framework.ingestion.watcher import DirectorySync
 from universal_agentic_framework.monitoring.logging import get_logger, configure_logging
 
 logger = get_logger(__name__)
@@ -120,97 +118,6 @@ def _build_runtime_ingestion_config(
         qdrant_port=defaults.qdrant_port,
     )
 
-
-class DocumentEventHandler(FileSystemEventHandler):
-    """Watch for new documents and ingest them automatically."""
-    
-    def __init__(self, service: IngestionService):
-        self.service = service
-        self.processing = set()
-    
-    def on_created(self, event):
-        """Handle new file creation."""
-        if event.is_directory:
-            return
-        
-        file_path = Path(event.src_path)
-        
-        # Check if file type is supported (keep in sync with file_patterns)
-        if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            return
-        
-        # Avoid duplicate processing
-        if str(file_path) in self.processing:
-            return
-        
-        self.processing.add(str(file_path))
-        
-        try:
-            logger.info("New file detected", file=str(file_path))
-            
-            # Wait a moment to ensure file is fully written
-            time.sleep(1)
-            
-            result = self.service.ingest_file(file_path)
-            
-            if result["status"] == "success":
-                logger.info(
-                    "Auto-ingestion successful",
-                    file=str(file_path),
-                    chunks=result["chunks"]
-                )
-            else:
-                logger.warning(
-                    "Auto-ingestion skipped or failed",
-                    file=str(file_path),
-                    status=result["status"],
-                    reason=result.get("reason") or result.get("error")
-                )
-        
-        except Exception as e:
-            logger.error("Auto-ingestion error", file=str(file_path), error=str(e))
-        
-        finally:
-            self.processing.discard(str(file_path))
-    
-    def on_deleted(self, event):
-        """Handle file deletion."""
-        if event.is_directory:
-            return
-        
-        file_path = Path(event.src_path)
-        
-        # Check if file type is supported (keep in sync with file_patterns)
-        if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            return
-        
-        # Avoid duplicate processing
-        if str(file_path) in self.processing:
-            return
-        
-        self.processing.add(str(file_path))
-        
-        try:
-            logger.info("File deleted", file=str(file_path))
-            result = self.service.delete_file_from_collection(file_path)
-            
-            if result["status"] == "success":
-                logger.info(
-                    "Auto-deletion successful",
-                    file=str(file_path)
-                )
-            else:
-                logger.warning(
-                    "Auto-deletion failed",
-                    file=str(file_path),
-                    error=result.get("error")
-                )
-        
-        except Exception as e:
-            logger.error("Auto-deletion error", file=str(file_path), error=str(e))
-        
-        finally:
-            self.processing.discard(str(file_path))    
 
 def load_config_from_yaml(config_path: Path) -> Dict[str, Any]:
     """Load ingestion configuration from YAML file.
@@ -352,7 +259,7 @@ def cmd_ingest(args):
 
 
 def cmd_watch(args):
-    """Watch directory for new files and auto-ingest."""
+    """Watch a directory and keep the collection in step with it."""
     configure_logging()
     
     logger.info("Starting watch mode", source=args.source, config=args.config)
@@ -371,43 +278,11 @@ def cmd_watch(args):
         )
         service = IngestionService(config)
     
-    # Create observer
-    event_handler = DocumentEventHandler(service)
+    sync = DirectorySync(service)
     observer = Observer()
-    observer.schedule(
-        event_handler,
-        str(service.config.source_path),
-        recursive=True
-    )
-    
-    # Track ingested files to avoid re-processing
-    ingested_files = set()
-    
-    def periodic_check():
-        """Periodically check for files that may have been missed by watchdog."""
-        while observer.is_alive():
-            try:
-                time.sleep(30)  # Check every 30 seconds
-                current_files = set(str(f) for f in service._find_files())
-                new_files = current_files - ingested_files
-                
-                if new_files:
-                    logger.info("Periodic check found new files", count=len(new_files))
-                    for file_path in new_files:
-                        try:
-                            result = service.ingest_file(Path(file_path))
-                            if result["status"] == "success":
-                                ingested_files.add(file_path)
-                                logger.info("Periodic check ingested file", file=file_path)
-                        except Exception as e:
-                            logger.debug("Periodic check ingest failed", file=file_path, error=str(e))
-                
-                ingested_files.update(current_files)
-            except Exception as e:
-                logger.debug("Periodic check failed", error=str(e))
-    
-    check_thread = threading.Thread(target=periodic_check, daemon=True)
-    check_thread.start()
+    # Watch before the initial scan, so a change made during the scan is not lost.
+    observer.schedule(sync, str(service.config.source_path), recursive=True)
+    observer.start()
     
     logger.info(
         "Watch mode started",
@@ -419,7 +294,7 @@ def cmd_watch(args):
     # Initial scan and ingest of existing documents
     logger.info("Scanning for existing documents")
     try:
-        stats = service.ingest_directory()
+        stats = sync.initial_sync()
         if stats["processed"] > 0:
             logger.info(
                 "Initial ingestion complete",
@@ -430,17 +305,16 @@ def cmd_watch(args):
             )
         else:
             logger.info("No new documents found in initial scan")
+        if stats.get("removed"):
+            logger.info("Removed entries of deleted files", files=stats["removed"])
     except Exception as e:
         logger.warning("Initial scan failed", error=str(e))
         print(f"⚠️  Initial scan failed: {e}")
     
     print("\n👁️  Now watching for new documents...\n")
     
-    observer.start()
-    
     try:
-        while True:
-            time.sleep(1)
+        sync.run_forever()
     except KeyboardInterrupt:
         logger.info("Stopping watch mode")
         observer.stop()

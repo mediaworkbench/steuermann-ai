@@ -396,7 +396,7 @@ steuermann ingest ingest --source <dir> --collection <name> [--language <lang>]
 
 ### `steuermann ingest watch`
 
-Start watch mode: initial sweep + watchdog filesystem monitoring + 30-second periodic fallback sweep. Automatically re-indexes changed files and purges deleted ones. Requires the embedding provider to be reachable; the watcher retries on startup until it becomes available.
+Start watch mode: initial sweep + watchdog filesystem monitoring + 30-second periodic fallback sweep. Automatically re-indexes new, changed and renamed files and purges deleted ones, including files deleted while the watcher was stopped. Documents ingested from another directory into the same collection are left alone, and nothing is purged when the source directory is missing or empty at startup. Requires the embedding provider to be reachable; the watcher retries on startup until it becomes available.
 
 ```bash
 steuermann ingest watch --source <dir> --collection <name> [--language <lang>]

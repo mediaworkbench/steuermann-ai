@@ -79,7 +79,7 @@ def _serialize_hit(hit: dict, production_threshold: float) -> Dict[str, Any]:
         k: v
         for k, v in payload.items()
         if k not in {"text", "file_name", "file_path", "chunk_index", "chunk_count",
-                     "detected_language", "language_confidence"}
+                     "detected_language", "language_confidence", "source_root"}
     }
     return {
         "id": hit.get("id"),

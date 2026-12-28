@@ -189,6 +189,11 @@ class IngestionService:
             return hashlib.sha256(str(file_path).encode()).hexdigest()
         return rel.replace(os.sep, "/")
 
+    def _source_root(self) -> str:
+        """The directory a point was ingested from. Several directories can feed one
+        collection, and only the owner may clean up entries whose file is gone."""
+        return os.path.abspath(self.config.source_path)
+
     def _safe_count(self, ingestion_filter: models.Filter) -> int:
         """Count matching points while tolerating client/API variations."""
         try:
@@ -587,6 +592,7 @@ class IngestionService:
                 "chunk_count": len(chunks),
                 "text": chunk,
                 "file_path": source_key,
+                "source_root": self._source_root(),
                 "file_hash": file_hash,
                 "target_language": self.config.target_language,
                 "detected_language": detected_language,
@@ -665,7 +671,7 @@ class IngestionService:
         
         # Remove duplicates and sort
         files = sorted(set(files))
-        logger.info("Files found in directory", total=len(files), patterns=self.config.file_patterns)
+        logger.debug("Files found in directory", total=len(files), patterns=self.config.file_patterns)
         
         return files
     
@@ -741,6 +747,61 @@ class IngestionService:
                 "error": str(e)
             }
     
+    @staticmethod
+    def is_missing(file_path: Path) -> bool:
+        """True only when the file is certainly gone — not when it merely can't be read."""
+        try:
+            file_path.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            return True
+        except OSError:
+            return False
+        return False
+
+    def claim_files(self, files: List[Path]) -> None:
+        """Mark the entries of these files as belonging to this source directory (the same
+        documents may have been ingested through another path, e.g. from the host)."""
+        root = models.FieldCondition(key="source_root", match=models.MatchValue(value=self._source_root()))
+        for batch in self._batched([self._source_key(f) for f in files], 500):
+            self.qdrant.set_payload(
+                collection_name=self.config.collection_name,
+                payload={"source_root": self._source_root()},
+                points=models.FilterSelector(
+                    filter=models.Filter(
+                        must=[models.FieldCondition(key="file_path", match=models.MatchAny(any=batch))],
+                        must_not=[root],
+                    )
+                ),
+                wait=True,
+            )
+
+    def remove_missing_files(self) -> int:
+        """Delete the entries of files that no longer exist in this source directory."""
+        own = models.Filter(
+            must=[models.FieldCondition(key="source_root", match=models.MatchValue(value=self._source_root()))]
+        )
+        keys: set[str] = set()
+        offset = None
+        while True:
+            points, offset = self.qdrant.scroll(
+                collection_name=self.config.collection_name,
+                scroll_filter=own,
+                limit=1000,
+                offset=offset,
+                with_payload=["file_path"],
+                with_vectors=False,
+            )
+            keys.update(p.payload["file_path"] for p in points if p.payload and p.payload.get("file_path"))
+            if offset is None:
+                break
+
+        removed = 0
+        for key in sorted(keys):
+            path = self.config.source_path / key
+            if self.is_missing(path) and self.delete_file_from_collection(path)["status"] == "success":
+                removed += 1
+        return removed
+
     def clear_collection(self):
         """Delete and recreate collection (for reindexing)."""
         logger.warning("Clearing collection", collection=self.config.collection_name)
