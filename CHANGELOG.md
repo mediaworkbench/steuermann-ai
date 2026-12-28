@@ -9,6 +9,7 @@
 - fix: on phones, the sidebar closes after picking a chat or page, and the context window details are no longer cut off.
 - fix: the sidebar shows the name of the signed-in account.
 - fix: links, badges and buttons are readable in dark mode; many had too little contrast.
+- fix: green, amber, blue and red status labels are darker in the light theme, so they can be read easily.
 - fix: the Tab key moves through the page instead of always jumping to the message box and skips the closed workspace panel; the knowledge base and memory buttons are named for screen readers.
 - improvement: user management, password change, login errors and the remaining chat labels are available in German.
 - feature: the assistant can write into new workspace files ("write your last answer into a markdown file", "save this as notes.csv"); the file opens in the editor, and follow-up requests edit it.

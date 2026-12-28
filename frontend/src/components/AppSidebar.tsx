@@ -140,7 +140,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               {appTitle}
             </span>
             {frameworkVersion !== "unknown" && (
-              <span className="text-sidebar-foreground/50 text-xs font-mono">v{frameworkVersion}</span>
+              <span className="text-sidebar-foreground/70 text-xs font-mono">v{frameworkVersion}</span>
             )}
           </div>
         </SidebarHeader>
