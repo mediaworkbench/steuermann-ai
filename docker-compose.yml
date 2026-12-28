@@ -201,6 +201,8 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.20.0
+    environment:
+      - QDRANT__TELEMETRY_DISABLED=true
     expose:
       - "6333"
     volumes:

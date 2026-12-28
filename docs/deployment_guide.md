@@ -500,6 +500,8 @@ services:
 - Save-back and new-file intent is detected via a hybrid LLM classifier (`_classify_workspace_intent_llm`) — language-agnostic, fires only when relevant documents/attachments are in context or the message asks for a file, falls back to EN+DE regex. The classifier uses a direct `httpx` POST to the auxiliary provider (simpler than the LangChain chat model for this single-shot call). With a save intent and exactly one document in context, the model produces a structured `SUMMARY:` / `DOCUMENT:` response — the document content is stored as the new version; a new-file request stores it as a new document instead. The summary is shown in the chat confirmation message (`workspace_document_writeback` in response metadata).
 - Filesystem operations are confined to configured roots with normalized path checks.
 
+**Vendor telemetry:** Off for Mem0 (`MEM0_TELEMETRY`, set in code unless you define it), Qdrant (`QDRANT__TELEMETRY_DISABLED`) and Next.js (`NEXT_TELEMETRY_DISABLED`).
+
 **Audit logging:** All data access logged to PostgreSQL `audit_log` table with user_id, action, resource_id, timestamp.
 
 → **Full details:** [SECURITY.md](../.github/SECURITY.md)

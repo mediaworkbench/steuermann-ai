@@ -14,6 +14,7 @@
 - fix: weather questions about another day ("tomorrow", "am Mittwoch", "this weekend") now use that day's forecast; they often got today's values or a wrong date. German city names such as "Wien" or "Mailand" find the right city.
 - fix: questions about the current time ("what time is it?", "Wie spät ist es?") are always answered from the clock, in the profile's time zone; the answer used to be in UTC or missing. Converting times like "3pm" or "15 Uhr" to another time zone works too.
 - fix: short questions that contain a word like "day", "now" or "percent" ("Wie viel Prozent haben Reizdarm?") are searched in the knowledge base again; they were mistaken for small talk or arithmetic.
+- security: Mem0 and Qdrant no longer report usage data to their vendors.
 - feature: web search now runs on a SearXNG server inside the stack, which asks several search engines; the previous DuckDuckGo search was blocked and returned nothing. Set `SEARXNG_URL` and `WEB_FETCH_MCP_URL` instead of `WEB_SEARCH_MCP_URL`; `SEARCH_REGION` is gone.
 - fix: "search online …" and "suche online …" now start a web search, and the page-reading tool is no longer described to the model as a search tool.
 - fix: links in answers are no longer replaced with "source omitted" when they are in bold, code, quotes or angle brackets, and source links that contain parentheses stay complete.

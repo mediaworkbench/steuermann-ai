@@ -30,6 +30,7 @@ See: docs/technical_architecture.md (Memory Architecture) for full context
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
@@ -167,6 +168,8 @@ class Mem0MemoryBackend(MemoryBackend):
             self._memory = self._client_override
         else:
             try:
+                # Mem0 reports usage to its vendor by default and reads this on import.
+                os.environ.setdefault("MEM0_TELEMETRY", "False")
                 from mem0 import Memory
 
                 self._memory = Memory.from_config(config)
