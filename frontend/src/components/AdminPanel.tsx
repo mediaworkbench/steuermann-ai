@@ -33,11 +33,13 @@ export interface AdminPanelProps {
   settings: UserSettings | null;
   loading: boolean;
   onSave: (updates: Partial<Omit<UserSettings, "user_id" | "updated_at">>) => Promise<boolean>;
+  /** Called after a reset that deleted conversations, so the sidebar shows what is left. */
+  onConversationsDeleted?: () => void;
 }
 
 const ADMIN_MODEL_ROLES = ["vision", "auxiliary"];
 
-export function AdminPanel({ settings, loading, onSave }: AdminPanelProps) {
+export function AdminPanel({ settings, loading, onSave, onConversationsDeleted }: AdminPanelProps) {
   const { t, formatDateTime } = useI18n();
 
   // Full rag_config read from server — we only expose the similarity threshold here.
@@ -218,8 +220,10 @@ export function AdminPanel({ settings, loading, onSave }: AdminPanelProps) {
       toast.error(t("settingsPanel.resetFailed"), { description: describeError(error, t, { withDetail: true }) });
     } finally {
       setResetting(false);
+      // Also after a failure: part of the data may be gone.
+      if (resetOptions.conversations) onConversationsDeleted?.();
     }
-  }, [resetOptions, t]);
+  }, [resetOptions, onConversationsDeleted, t]);
 
   if (loading) {
     return <div className="space-y-3 py-4"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-1/2" /><p className="text-sm text-muted-foreground">{t("common.loading")}</p></div>;

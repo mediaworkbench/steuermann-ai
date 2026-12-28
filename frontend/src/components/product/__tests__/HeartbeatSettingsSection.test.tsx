@@ -142,3 +142,18 @@ test("run log paginates 25 rows per page", async () => {
   fireEvent.click(screen.getByText("adminPage.heartbeatLogPrev"));
   expect(bodyRowCount()).toBe(25);
 });
+
+test("what could not be loaded is not shown as empty", async () => {
+  mockFetchTasks.mockResolvedValueOnce(null);
+  mockFetchRuns.mockResolvedValueOnce(null);
+  render(<HeartbeatSettingsSection />);
+  expect(await screen.findByText("adminPage.heartbeatRunsLoadFailed")).toBeInTheDocument();
+  expect(await screen.findByText("adminPage.heartbeatTasksLoadFailed")).toBeInTheDocument();
+  expect(screen.queryByText("adminPage.heartbeatNoRuns")).toBeNull();
+  expect(screen.queryByText("adminPage.heartbeatNoTasks")).toBeNull();
+
+  for (const retry of screen.getAllByRole("button", { name: "common.retry" })) fireEvent.click(retry);
+  await waitFor(() => expect(screen.getByRole("table")).toBeInTheDocument());
+  expect(await screen.findByText("adminPage.heartbeatScopePerUser")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -260,7 +260,7 @@ class ChatRequest(BaseModel):
     document_ids: List[str] = Field(default_factory=list, max_length=20)
     preferred_model: Optional[str] = Field(default=None, max_length=256)
     rag_enabled: Optional[bool] = None  # Per-message override; None = use stored user setting
-    memory_enabled: Optional[bool] = None  # Per-session override; None = enabled (default)
+    memory_enabled: Optional[bool] = None  # Per-message override; None = use stored user setting
     cognitive_memory_enabled: Optional[bool] = None  # Blend override; None = use the feature flag
     # Tools the user quick-disabled for *this* chat in the composer. Applied to this
     # inference only (never persisted to the user's saved settings).
@@ -1399,6 +1399,14 @@ def _apply_workspace_writeback(
     return None, chat_message("save_failed", language)
 
 
+def _resolve_memory_enabled(request_body: ChatRequest, user_settings: Dict[str, Any]) -> bool:
+    """Whether this turn uses memory: the request decides, else the stored setting (on by default)."""
+    if request_body.memory_enabled is not None:
+        return request_body.memory_enabled
+    preferences = user_settings.get("analytics_preferences") or {}
+    return preferences.get("memory_enabled") is not False
+
+
 def _get_cached_settings(user_id: str, settings_store: SettingsStore) -> Dict[str, Any]:
     """Load user settings with cache (5min TTL).
 
@@ -1737,7 +1745,7 @@ async def chat(
         ],
         "workspace_writeback_requested": writeback_plan["requested"],
         "workspace_writeback_document": _writeback_state_document(writeback_plan),
-        "memory_enabled": request_body.memory_enabled if request_body.memory_enabled is not None else True,
+        "memory_enabled": _resolve_memory_enabled(request_body, user_settings),
         # None = let node_load_memory fall back to the cognitive_memory_enabled feature flag.
         "cognitive_memory_enabled": request_body.cognitive_memory_enabled,
     }
@@ -2083,7 +2091,7 @@ async def chat_stream(
         ],
         "workspace_writeback_requested": writeback_plan["requested"],
         "workspace_writeback_document": _writeback_state_document(writeback_plan),
-        "memory_enabled": request_body.memory_enabled if request_body.memory_enabled is not None else True,
+        "memory_enabled": _resolve_memory_enabled(request_body, user_settings),
         # None = let node_load_memory fall back to the cognitive_memory_enabled feature flag.
         "cognitive_memory_enabled": request_body.cognitive_memory_enabled,
     }

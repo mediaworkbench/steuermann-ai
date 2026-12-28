@@ -30,6 +30,8 @@ export interface SettingsPanelProps {
   settings: UserSettings | null;
   loading: boolean;
   onSave: (updates: Partial<Omit<UserSettings, "user_id" | "updated_at">>) => Promise<boolean>;
+  /** Called after a reset that deleted conversations, so the sidebar shows what is left. */
+  onConversationsDeleted?: () => void;
 }
 
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -57,7 +59,7 @@ const FALLBACK_TOOLS: ToolCatalogItem[] = [
 
 const USER_MODEL_ROLES = ["chat"];
 
-export function SettingsPanel({ settings, loading, onSave }: SettingsPanelProps) {
+export function SettingsPanel({ settings, loading, onSave, onConversationsDeleted }: SettingsPanelProps) {
   const { t, formatDateTime, locale, setLocale } = useI18n();
   const { setTheme } = useTheme();
   const [toolToggles, setToolToggles] = useState<Record<string, boolean>>(
@@ -163,8 +165,10 @@ export function SettingsPanel({ settings, loading, onSave }: SettingsPanelProps)
       toast.error(t("settingsPanel.myDataResetFailed"));
     } finally {
       setMyDataResetting(false);
+      // Also after a failure: part of the data may be gone.
+      if (myDataOptions.conversations) onConversationsDeleted?.();
     }
-  }, [myDataOptions, t]);
+  }, [myDataOptions, onConversationsDeleted, t]);
 
   if (loading) {
     return <div className="space-y-3 py-4"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-1/2" /><p className="text-sm text-muted-foreground">{t("common.loading")}</p></div>;

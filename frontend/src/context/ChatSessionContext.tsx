@@ -40,6 +40,7 @@ function generateTitle(message: string): string {
 export interface SendMessageOptions {
   attachmentIds?: string[];
   documentIds?: string[];
+  /** Knowledge base and memory: left out = the user's stored setting. */
   ragEnabled?: boolean;
   memoryEnabled?: boolean;
   disabledTools?: string[]; // tools quick-disabled for this chat (this inference only)
@@ -550,7 +551,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
 
   const sendMessage = useCallback(
     async (userMessage: string, opts: SendMessageOptions = {}) => {
-      const { attachmentIds = [], documentIds = [], ragEnabled = true, memoryEnabled = true, disabledTools = [], replaceFromIndex } = opts;
+      const { attachmentIds = [], documentIds = [], ragEnabled, memoryEnabled, disabledTools = [], replaceFromIndex } = opts;
       // Single-slot runtime: starting a stream while another runs (e.g. one left
       // running in a different chat) would abort it. Queue plain sends instead; a
       // regenerate/edit can't be queued meaningfully, so it is ignored while busy.

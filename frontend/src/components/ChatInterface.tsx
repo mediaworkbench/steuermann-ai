@@ -88,6 +88,7 @@ export function ChatInterface() {
   } = useConversationAttachments(activeId);
 
   const {
+    settingsLoaded,
     ragEnabled,
     handleRagToggle,
     memoryEnabled,
@@ -321,11 +322,12 @@ export function ChatInterface() {
     () => ({
       attachmentIds: attachments.map((a) => a.id),
       documentIds: activeWorkspaceDocId ? [activeWorkspaceDocId] : [],
-      ragEnabled,
-      memoryEnabled,
+      // Unknown until the settings are loaded: the server then uses the stored ones.
+      ragEnabled: settingsLoaded ? ragEnabled : undefined,
+      memoryEnabled: settingsLoaded ? memoryEnabled : undefined,
       disabledTools: disabledToolsByConv[convKey] ?? [],
     }),
-    [attachments, activeWorkspaceDocId, ragEnabled, memoryEnabled, disabledToolsByConv, convKey],
+    [attachments, activeWorkspaceDocId, settingsLoaded, ragEnabled, memoryEnabled, disabledToolsByConv, convKey],
   );
 
   const flushActiveDocBeforeSend = useCallback(async (): Promise<boolean> => {

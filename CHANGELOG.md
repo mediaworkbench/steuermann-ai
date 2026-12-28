@@ -22,6 +22,13 @@
 - fix: deleting, pinning, renaming, feedback and chat settings report success only when it was saved; otherwise the reason is shown and the change is undone.
 - fix: the chat list and the memories page no longer say "none yet" when loading failed.
 - fix: a chat renamed in the sidebar keeps its name; the automatic title could overwrite it.
+- fix: the document editor no longer loses unsaved text when another document is opened, a save fails or the page is left.
+- fix: when a document was changed elsewhere, the editor keeps your text and asks which version to keep.
+- fix: deleting the open document closes its editor, an emptied document can be saved, and the open document is remembered when returning to the chat.
+- fix: settings, tool access and the chat switches can no longer overwrite stored settings with defaults after loading failed.
+- fix: visiting the metrics page no longer resets the memory, sound and metrics display settings.
+- fix: chats deleted under "My Data" disappear from the sidebar right away.
+- fix: the heartbeat page says when tasks or the log could not be loaded, instead of showing them as empty.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates

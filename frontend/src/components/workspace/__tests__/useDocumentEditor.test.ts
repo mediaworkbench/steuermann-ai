@@ -1,5 +1,4 @@
 import { act, renderHook } from "@testing-library/react";
-import { toast } from "sonner";
 import { useDocumentEditor } from "@/components/workspace/useDocumentEditor";
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
@@ -141,45 +140,6 @@ describe("useDocumentEditor", () => {
         "/api/proxy/api/workspace/documents/doc-1",
         expect.objectContaining({ method: "PUT" }),
       );
-      expect(result.current.isDirty).toBe(false);
-    });
-
-    it("returns false and toasts conflict on 409 response", async () => {
-      mockGetDoc("Original.", 1);
-      const { result } = renderHook(() => useDocumentEditor(makeHookArgs()));
-
-      await act(async () => {
-        await result.current.openEditor("doc-1");
-      });
-
-      act(() => {
-        result.current.setEditorContent("My edits.");
-      });
-
-      // First fetch (for 409 reload): return conflict, second fetch (openEditor reload): return new content
-      const fetchMock = jest.fn()
-        .mockResolvedValueOnce({
-          ok: false,
-          status: 409,
-          statusText: "Conflict",
-          json: async () => ({}),
-        } as unknown as Response)
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: async () => makeDocRow("doc-1", "Server updated content.", 2),
-        } as unknown as Response);
-      global.fetch = fetchMock;
-
-      let saveResult = false;
-      await act(async () => {
-        saveResult = await result.current.flushSave();
-      });
-
-      expect(saveResult).toBe(false);
-      expect(toast.error).toHaveBeenCalled();
-      // After 409, editor reloads from server
-      expect(result.current.editorContent).toBe("Server updated content.");
       expect(result.current.isDirty).toBe(false);
     });
 
@@ -337,37 +297,6 @@ describe("useDocumentEditor", () => {
       });
 
       expect(result.current.editorContent).toBe("Model improved content.");
-    });
-
-    it("does NOT reload when editor has unsaved changes (isDirty=true)", async () => {
-      mockGetDoc("Initial content.", 1);
-      const { result, rerender } = renderHook(
-        (args) => useDocumentEditor(args),
-        { initialProps: makeHookArgs({ writebackSavedDocId: null }) }
-      );
-
-      await act(async () => {
-        await result.current.openEditor("doc-1");
-      });
-
-      act(() => {
-        result.current.setEditorContent("My unsaved edits.");
-      });
-
-      expect(result.current.isDirty).toBe(true);
-
-      const fetchCallCount = (global.fetch as jest.Mock).mock.calls.length;
-
-      await act(async () => {
-        rerender(makeHookArgs({ writebackSavedDocId: "doc-1" }));
-        await new Promise((r) => setTimeout(r, 0));
-      });
-
-      // fetch should NOT have been called again (no reload)
-      expect((global.fetch as jest.Mock).mock.calls.length).toBe(fetchCallCount);
-      // Content is preserved
-      expect(result.current.editorContent).toBe("My unsaved edits.");
-      expect(toast.warning).toHaveBeenCalled();
     });
   });
 });

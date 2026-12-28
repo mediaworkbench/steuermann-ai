@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LoadError } from "@/components/product/LoadError";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +61,8 @@ export function HeartbeatSettingsSection() {
   const [config, setConfig] = useState<HeartbeatRateConfig | null>(null);
   const [rate, setRate] = useState("");
   const [loading, setLoading] = useState(true);
+  const [tasksFailed, setTasksFailed] = useState(false);
+  const [runsFailed, setRunsFailed] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [tasks, setTasks] = useState<HeartbeatTaskInfo[]>([]);
@@ -73,26 +76,24 @@ export function HeartbeatSettingsSection() {
   const [expanded, setExpanded] = useState<number | null>(null);
   const [page, setPage] = useState(0);
 
+  const loadConfig = useCallback(async () => {
+    setLoading(true);
+    const [rateData, taskData] = await Promise.all([fetchHeartbeatRate(), fetchHeartbeatTasks()]);
+    if (rateData) {
+      setConfig(rateData);
+      setRate(String(rateData.heartbeat_rate_minutes));
+    }
+    if (taskData) {
+      setTasks(taskData);
+      setCooldownDraft(Object.fromEntries(taskData.map((tk) => [tk.name, String(tk.cooldown_seconds)])));
+    }
+    setTasksFailed(!taskData);
+    setLoading(false);
+  }, []);
+
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([fetchHeartbeatRate(), fetchHeartbeatTasks()]).then(([rateData, taskData]) => {
-      if (cancelled) return;
-      if (!rateData) {
-        toast.error(t("adminPage.heartbeatLoadFailed"));
-      } else {
-        setConfig(rateData);
-        setRate(String(rateData.heartbeat_rate_minutes));
-      }
-      if (taskData) {
-        setTasks(taskData);
-        setCooldownDraft(Object.fromEntries(taskData.map((tk) => [tk.name, String(tk.cooldown_seconds)])));
-      }
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [t]);
+    void loadConfig();
+  }, [loadConfig]);
 
   const saveCooldown = useCallback(
     async (taskName: string) => {
@@ -118,7 +119,9 @@ export function HeartbeatSettingsSection() {
   const loadRuns = useCallback(async () => {
     setLogLoading(true);
     const data = await fetchHeartbeatRuns({ hours: LOG_WINDOW_HOURS });
-    setRuns(data ?? []);
+    // After a failed refresh the last known runs stay, next to the error.
+    if (data) setRuns(data);
+    setRunsFailed(!data);
     setExpanded(null);
     setPage(0);
     setLogLoading(false);
@@ -209,6 +212,8 @@ export function HeartbeatSettingsSection() {
         <div className="px-6 pb-6">
           {loading ? (
             <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+          ) : !config ? (
+            <LoadError message={t("adminPage.heartbeatLoadFailed")} onRetry={() => void loadConfig()} />
           ) : (
             <>
               {config && !config.enabled && (
@@ -254,6 +259,8 @@ export function HeartbeatSettingsSection() {
         <div className="px-6 pb-6">
           {loading ? (
             <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+          ) : tasksFailed ? (
+            <LoadError message={t("adminPage.heartbeatTasksLoadFailed")} onRetry={() => void loadConfig()} />
           ) : tasks.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("adminPage.heartbeatNoTasks")}</p>
           ) : (
@@ -396,9 +403,13 @@ export function HeartbeatSettingsSection() {
             </Button>
           </div>
 
+          {runsFailed && !logLoading && (
+            <LoadError message={t("adminPage.heartbeatRunsLoadFailed")} onRetry={() => void loadRuns()} />
+          )}
+
           {logLoading ? (
             <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
-          ) : displayedRuns.length === 0 ? (
+          ) : runsFailed && runs.length === 0 ? null : displayedRuns.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("adminPage.heartbeatNoRuns")}</p>
           ) : (
             <div className="overflow-x-auto rounded-md border border-border">

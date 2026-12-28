@@ -100,7 +100,7 @@ export function ActiveDocumentPane({ isLoading = false }: ActiveDocumentPaneProp
             <Button
               type="button"
               onClick={() => {
-                closeEditor();
+                void closeEditor();
                 closeHistory();
               }}
               variant="ghost"

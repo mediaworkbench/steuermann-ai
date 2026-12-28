@@ -65,6 +65,17 @@ function readActiveDocMap(): Record<string, string> {
   }
 }
 
+function rememberActiveDoc(conversationId: string, docId: string | null) {
+  try {
+    const map = readActiveDocMap();
+    if (docId) map[conversationId] = docId;
+    else delete map[conversationId];
+    localStorage.setItem(ACTIVE_DOC_KEY, JSON.stringify(map));
+  } catch {
+    /* ignore persistence failures */
+  }
+}
+
 /**
  * Single source of truth for the active workspace document: one
  * `useDocumentEditor` + one `useVersionHistory`, shared by the Documents tab's
@@ -108,7 +119,7 @@ export function ActiveDocumentProvider({
     onDocumentsRefresh,
     setProcessingAction,
     onAfterRestore: (docId) => {
-      if (editor.editorDocId === docId) editor.openEditor(docId);
+      if (editor.editorDocId === docId) void editor.reloadEditor(docId);
     },
   });
 
@@ -119,13 +130,7 @@ export function ActiveDocumentProvider({
   // the writeback effect) can reach loadHistory without a render-time ref write.
   useLayoutEffect(() => { historyRef.current = history; });
 
-  const openDocument = useCallback(async (docId: string) => {
-    const ed = editorRef.current;
-    if (ed.editorDocId === docId) return true;
-    if (ed.isDirty && ed.editorDocId && !(await ed.flushSave())) return false;
-    await editorRef.current.openEditor(docId);
-    return true;
-  }, []);
+  const openDocument = useCallback((docId: string) => editorRef.current.openEditor(docId), []);
 
   // Expose the live editor API to the chat composer (rendered above this provider).
   useLayoutEffect(() => {
@@ -148,8 +153,7 @@ export function ActiveDocumentProvider({
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
-      const ed = editorRef.current;
-      if (ed.isDirty && ed.editorDocId) void ed.flushSave();
+      editorRef.current.saveOnUnmount();
     };
   }, []);
 
@@ -168,7 +172,8 @@ export function ActiveDocumentProvider({
   // Runs again when `documents` arrive so a doc saved for this conversation can
   // be resolved even if the list loaded after the switch. The ref guard stops it
   // re-restoring (or fighting a manual close) within the same conversation.
-  // A dirty editor is auto-saved before being replaced so edits aren't lost.
+  // Unsaved edits are saved before the editor is replaced or closed; if that fails,
+  // the document stays open with its text.
   useEffect(() => {
     conversationIdRef.current = conversationId;
     if (restoredConvRef.current === conversationId) return;
@@ -178,45 +183,31 @@ export function ActiveDocumentProvider({
     // linger showing the previous conversation's document.
     historyRef.current?.closeHistory();
 
-    const swap = (fn: () => void) => {
-      const ed = editorRef.current;
-      if (ed.isDirty && ed.editorDocId) {
-        void ed.flushSave().finally(fn);
-      } else {
-        fn();
-      }
-    };
-
     const storedId = conversationId ? (readActiveDocMap()[conversationId] ?? null) : null;
-    if (storedId) {
-      if (documents.some((d) => d.id === storedId)) {
-        restoredConvRef.current = conversationId;
-        if (editorRef.current.editorDocId !== storedId) {
-          swap(() => editorRef.current.openEditor(storedId));
-        }
-      }
-      // else: doc list not ready yet — retry when `documents` changes.
-      return;
-    }
-    // No saved doc for this conversation → clear any editor carried over.
+    // The list isn't loaded yet: retry when `documents` changes.
+    if (storedId && documents.length === 0) return;
     restoredConvRef.current = conversationId;
-    if (editorRef.current.editorDocId !== null) swap(() => editorRef.current.closeEditor({ force: true }));
+    const { editorDocId: carriedOver, openEditor, closeEditor } = editorRef.current;
+    if (storedId && storedId === carriedOver) return;
+    // No saved doc for this conversation (or it was deleted) → clear any editor carried over.
+    const switched =
+      storedId && documents.some((d) => d.id === storedId) ? openEditor(storedId) : closeEditor();
+    void switched.then((done) => {
+      // The old document stayed open (its text couldn't be saved): it now belongs here.
+      if (!done && conversationId && conversationIdRef.current === conversationId) {
+        rememberActiveDoc(conversationId, editorRef.current.editorDocId);
+      }
+    });
   }, [conversationId, documents]);
 
   // ── Persist the open doc for the current conversation ──
   // Depends only on `editorDocId` (not `conversationId`) so a conversation switch
-  // can't write the old doc under the new conversation before restore runs.
+  // can't write the old doc under the new conversation before restore runs, and only
+  // once the restore above is done: the still empty editor of a page that is just
+  // loading must not delete the entry.
   useEffect(() => {
     const convId = conversationIdRef.current;
-    if (!convId) return;
-    try {
-      const map = readActiveDocMap();
-      if (editorDocId) map[convId] = editorDocId;
-      else delete map[convId];
-      localStorage.setItem(ACTIVE_DOC_KEY, JSON.stringify(map));
-    } catch {
-      /* ignore persistence failures */
-    }
+    if (convId && restoredConvRef.current === convId) rememberActiveDoc(convId, editorDocId);
   }, [editorDocId]);
 
   // Restoring while the editor holds unsaved edits: flush them first so they
@@ -226,7 +217,7 @@ export function ActiveDocumentProvider({
       const ed = editorRef.current;
       if (ed.isDirty && ed.editorDocId === docId) {
         const ok = await ed.flushSave();
-        if (!ok) return; // save failed (e.g. conflict) — abort restore, editor reloaded
+        if (!ok) return; // save failed (e.g. conflict): the text stays in the editor
       }
       await historyRef.current?.restoreVersion(docId, version);
     },

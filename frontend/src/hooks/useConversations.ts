@@ -184,6 +184,14 @@ export function useConversations() {
     [bump, dropDeleted, translate],
   );
 
+  /** Conversations were deleted by a data reset: leave the open one and load what is left. */
+  const reloadAfterReset = useCallback(async () => {
+    setActiveIdState(null);
+    setActiveConvCache(null);
+    await refresh();
+    bump();
+  }, [bump, refresh]);
+
   // ── Rename (convenience wrapper) ──────────────────────────────────
 
   // `manual` distinguishes a genuine user rename (locks the title against
@@ -260,5 +268,6 @@ export function useConversations() {
     bulkDelete,
     bulkPin,
     refresh,
+    reloadAfterReset,
   };
 }

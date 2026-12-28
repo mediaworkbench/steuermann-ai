@@ -22,7 +22,12 @@ interface UseComposerSettingsResult {
   soundEnabled: boolean;
   showMetrics: boolean;
   maxContextTokens: number | null;
+  /** False = the stored settings are unknown; the switches show their defaults. */
+  settingsLoaded: boolean;
 }
+
+/** Waiting times before the settings are requested again after a failure. */
+const LOAD_RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000];
 
 export function useComposerSettings(): UseComposerSettingsResult {
   const { t } = useI18n();
@@ -40,6 +45,8 @@ export function useComposerSettings(): UseComposerSettingsResult {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showMetrics, setShowMetrics] = useState(true);
   const preferredModelsRef = useRef<Record<string, string | null>>({});
+  const ragConfigRef = useRef(ragConfig);
+  const chatModelRef = useRef(chatModel);
 
   const selectedChatModel = chatModel || systemConfig?.default_model || availableChatModels[0] || "";
 
@@ -51,25 +58,50 @@ export function useComposerSettings(): UseComposerSettingsResult {
     chatRole?.context_window_tokens ??
     null;
 
-  // Load user settings on mount: RAG config, tool toggles, chat model, sound
-  useEffect(() => {
-    fetchUserSettings().then((s) => {
-      if (!s) return;
-      const cfg = (s.rag_config as Record<string, unknown>) || { top_k: 5, enabled: true };
-      setRagConfig(cfg);
-      setRagEnabled((cfg.enabled as boolean) !== false);
-      if (s.tool_toggles) setToolToggles(s.tool_toggles);
-      if (s.allowed_tools) setAllowedTools(s.allowed_tools);
-      const model = s.preferred_models?.chat ?? s.preferred_model ?? null;
-      setChatModel(model);
-      preferredModelsRef.current = s.preferred_models ?? {};
-      const prefs = s.analytics_preferences as Record<string, unknown> | undefined;
-      analyticsPreferencesRef.current = prefs ?? {};
-      setSoundEnabled((prefs?.sound_enabled as boolean) ?? true);
-      setShowMetrics((prefs?.show_metrics_panel as boolean) ?? true);
-      setMemoryEnabled((prefs?.memory_enabled as boolean) !== false);
-    }).catch(() => {});
+  // The saves below send whole objects, so they need the stored ones first.
+  const loadedRef = useRef(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+
+  /** RAG config, tool toggles, chat model, sound. True once they are known. */
+  const ensureLoaded = useCallback(async (): Promise<boolean> => {
+    if (loadedRef.current) return true;
+    const s = await fetchUserSettings();
+    // A second request may have been faster; a switch may already have been changed.
+    if (loadedRef.current) return true;
+    if (!s) return false;
+    const cfg = (s.rag_config as Record<string, unknown>) || { top_k: 5, enabled: true };
+    ragConfigRef.current = cfg;
+    setRagConfig(cfg);
+    setRagEnabled((cfg.enabled as boolean) !== false);
+    if (s.tool_toggles) setToolToggles(s.tool_toggles);
+    if (s.allowed_tools) setAllowedTools(s.allowed_tools);
+    chatModelRef.current = s.preferred_models?.chat ?? s.preferred_model ?? null;
+    setChatModel(chatModelRef.current);
+    preferredModelsRef.current = s.preferred_models ?? {};
+    const prefs = s.analytics_preferences as Record<string, unknown> | undefined;
+    analyticsPreferencesRef.current = prefs ?? {};
+    setSoundEnabled((prefs?.sound_enabled as boolean) ?? true);
+    setShowMetrics((prefs?.show_metrics_panel as boolean) ?? true);
+    setMemoryEnabled((prefs?.memory_enabled as boolean) !== false);
+    loadedRef.current = true;
+    setSettingsLoaded(true);
+    return true;
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = async (retry: number) => {
+      const loaded = await ensureLoaded();
+      if (loaded || cancelled || retry >= LOAD_RETRY_DELAYS_MS.length) return;
+      timer = setTimeout(() => void attempt(retry + 1), LOAD_RETRY_DELAYS_MS[retry]);
+    };
+    void attempt(0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [ensureLoaded]);
 
   // Load system config for tools list and available models
   useEffect(() => {
@@ -99,38 +131,53 @@ export function useComposerSettings(): UseComposerSettingsResult {
     [t],
   );
 
+  const canSave = useCallback(async (): Promise<boolean> => {
+    if (await ensureLoaded()) return true;
+    toast.error(t("settingsPanel.failedToLoadSettings"));
+    return false;
+  }, [ensureLoaded, t]);
+
+  // What the user wants is the opposite of what the switch showed when they clicked.
   const handleRagToggle = useCallback(async () => {
     const next = !ragEnabled;
-    const updated = { ...ragConfig, enabled: next };
-    setRagEnabled(next);
-    setRagConfig(updated);
-    await save({ rag_config: updated }, () => {
-      setRagEnabled(ragEnabled);
-      setRagConfig(ragConfig);
-    });
-  }, [ragEnabled, ragConfig, save]);
+    if (!(await canSave())) return;
+    const show = (config: Record<string, unknown>) => {
+      ragConfigRef.current = config;
+      setRagConfig(config);
+      setRagEnabled(config.enabled !== false);
+    };
+    const before = ragConfigRef.current;
+    const updated = { ...before, enabled: next };
+    show(updated);
+    await save({ rag_config: updated }, () => show(before));
+  }, [ragEnabled, canSave, save]);
 
   const handleMemoryToggle = useCallback(async () => {
+    const next = !memoryEnabled;
+    if (!(await canSave())) return;
+    const show = (preferences: Record<string, unknown>) => {
+      analyticsPreferencesRef.current = preferences;
+      setMemoryEnabled(preferences.memory_enabled !== false);
+    };
     const before = analyticsPreferencesRef.current;
-    const updated = { ...before, memory_enabled: !memoryEnabled };
-    setMemoryEnabled(!memoryEnabled);
-    analyticsPreferencesRef.current = updated;
-    await save({ analytics_preferences: updated }, () => {
-      setMemoryEnabled(memoryEnabled);
-      analyticsPreferencesRef.current = before;
-    });
-  }, [memoryEnabled, save]);
+    const updated = { ...before, memory_enabled: next };
+    show(updated);
+    await save({ analytics_preferences: updated }, () => show(before));
+  }, [memoryEnabled, canSave, save]);
 
   const handleModelChange = useCallback(async (model: string) => {
+    if (!(await canSave())) return;
+    const show = (chat: string | null, preferred: Record<string, string | null>) => {
+      chatModelRef.current = chat;
+      setChatModel(chat);
+      preferredModelsRef.current = preferred;
+    };
+    const chatBefore = chatModelRef.current;
     const before = preferredModelsRef.current;
     const merged = { ...before, chat: model };
-    setChatModel(model);
-    preferredModelsRef.current = merged;
-    await save({ preferred_model: model, preferred_models: merged }, () => {
-      setChatModel(chatModel);
-      preferredModelsRef.current = before;
-    });
-  }, [chatModel, save]);
+    show(model, merged);
+    await save({ preferred_model: model, preferred_models: merged }, () => show(chatBefore, before));
+  }, [canSave, save]);
 
   return {
     ragEnabled,
@@ -147,5 +194,6 @@ export function useComposerSettings(): UseComposerSettingsResult {
     soundEnabled,
     showMetrics,
     maxContextTokens,
+    settingsLoaded,
   };
 }

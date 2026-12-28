@@ -79,3 +79,16 @@ test("a list that could not be loaded is not an empty list", async () => {
   expect(result.current.listStatus).toBe("ready");
   expect(shown(result)).toEqual(["a", "b", "c"]);
 });
+
+test("after a data reset the open chat is left and the list is what the server has", async () => {
+  const result = await loaded();
+  act(() => result.current.setActiveId("a"));
+  const { revision } = result.current;
+  jest.mocked(global.fetch).mockResolvedValue({
+    ok: true, status: 200, json: async () => ({ conversations: [], total: 0 }),
+  } as Response);
+  await act(async () => void (await result.current.reloadAfterReset()));
+  expect(shown(result)).toEqual([]);
+  expect(result.current.activeId).toBeNull();
+  expect(result.current.revision).toBeGreaterThan(revision);
+});

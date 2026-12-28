@@ -12,7 +12,8 @@ export interface StreamingChatParams {
   conversationId: string | null;
   attachmentIds: string[];
   documentIds: string[];
-  ragEnabled: boolean;
+  /** Left out = the user's stored setting (also for memory). */
+  ragEnabled?: boolean;
   memoryEnabled?: boolean;
   disabledTools: string[]; // tools quick-disabled for this chat (this inference only)
   /** Regenerate / edit: persisted id of the user message this turn replaces. */
@@ -185,7 +186,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
             attachment_ids: params.attachmentIds,
             document_ids: params.documentIds,
             rag_enabled: params.ragEnabled,
-            memory_enabled: params.memoryEnabled ?? true,
+            memory_enabled: params.memoryEnabled,
             disabled_tools: params.disabledTools,
             ...(params.replaceFromMessageId != null
               ? { replace_from_message_id: params.replaceFromMessageId }

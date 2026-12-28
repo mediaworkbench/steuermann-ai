@@ -187,6 +187,8 @@ export type Messages = {
     heartbeatSaved: string;
     heartbeatSaveFailed: string;
     heartbeatLoadFailed: string;
+    heartbeatTasksLoadFailed: string;
+    heartbeatRunsLoadFailed: string;
     heartbeatRateTitle: string;
     heartbeatTasksTitle: string;
     heartbeatTasksHelp: string;
@@ -589,7 +591,11 @@ export type Messages = {
     jumpToLatest: string;
     unsavedChanges: string;
     saveConflict: string;
-    writebackWhileDirty: string;
+    conflictHint: string;
+    keepMyText: string;
+    loadNewVersion: string;
+    saveFailedHint: string;
+    closeWithoutSaving: string;
     previewTruncated: string;
     versionSourceUser: string;
     versionSourceAssistant: string;
@@ -1108,6 +1114,8 @@ export const messages: Record<Locale, Messages> = {
       heartbeatSaved: "Heartbeat rate updated",
       heartbeatSaveFailed: "Failed to update heartbeat rate",
       heartbeatLoadFailed: "Failed to load heartbeat settings",
+      heartbeatTasksLoadFailed: "The tasks could not be loaded",
+      heartbeatRunsLoadFailed: "The log could not be loaded",
       heartbeatRateTitle: "Beat rate",
       heartbeatTasksTitle: "Configured tasks",
       heartbeatTasksHelp: "Tasks run on each beat. Per-user tasks fan out once per active user.",
@@ -1508,8 +1516,12 @@ export const messages: Record<Locale, Messages> = {
       viewingEarlierAnswer: "Viewing an earlier answer",
       jumpToLatest: "Jump to latest",
       unsavedChanges: "Unsaved changes",
-      saveConflict: "The document changed elsewhere — the latest version was reloaded",
-      writebackWhileDirty: "The assistant saved a new version, but you have unsaved edits — save to see the conflict, or close to load the new version",
+      saveConflict: "A newer version of this document was saved in the meantime",
+      conflictHint: "Your text is still here. Choose which version to keep; the other one stays in the version history if you keep yours.",
+      keepMyText: "Keep my text",
+      loadNewVersion: "Load the new version",
+      saveFailedHint: "Your text is still here; try saving again.",
+      closeWithoutSaving: "Close without saving",
       previewTruncated: "(truncated)",
       versionSourceUser: "You",
       versionSourceAssistant: "AI",
@@ -2026,6 +2038,8 @@ export const messages: Record<Locale, Messages> = {
       heartbeatSaved: "Heartbeat-Takt aktualisiert",
       heartbeatSaveFailed: "Heartbeat-Takt konnte nicht aktualisiert werden",
       heartbeatLoadFailed: "Heartbeat-Einstellungen konnten nicht geladen werden",
+      heartbeatTasksLoadFailed: "Die Aufgaben konnten nicht geladen werden",
+      heartbeatRunsLoadFailed: "Das Protokoll konnte nicht geladen werden",
       heartbeatRateTitle: "Taktrate",
       heartbeatTasksTitle: "Konfigurierte Aufgaben",
       heartbeatTasksHelp: "Aufgaben laufen bei jedem Takt. Pro-Benutzer-Aufgaben fächern pro aktivem Benutzer auf.",
@@ -2426,8 +2440,12 @@ export const messages: Record<Locale, Messages> = {
       viewingEarlierAnswer: "Frühere Antwort wird angezeigt",
       jumpToLatest: "Zur neuesten springen",
       unsavedChanges: "Ungespeicherte Änderungen",
-      saveConflict: "Das Dokument wurde an anderer Stelle geändert — die neueste Version wurde neu geladen",
-      writebackWhileDirty: "Die KI hat eine neue Version gespeichert, aber du hast ungespeicherte Änderungen — speichere, um den Konflikt zu sehen, oder schließe, um die neue Version zu laden",
+      saveConflict: "Inzwischen wurde eine neuere Version dieses Dokuments gespeichert",
+      conflictHint: "Dein Text ist noch da. Wähle, welche Version du behalten möchtest; behältst du deine, bleibt die andere im Versionsverlauf.",
+      keepMyText: "Meinen Text behalten",
+      loadNewVersion: "Neue Version laden",
+      saveFailedHint: "Dein Text ist noch da; versuche es noch einmal.",
+      closeWithoutSaving: "Schließen, ohne zu speichern",
       previewTruncated: "(gekürzt)",
       versionSourceUser: "Du",
       versionSourceAssistant: "KI",

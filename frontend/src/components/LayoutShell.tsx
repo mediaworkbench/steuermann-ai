@@ -31,6 +31,7 @@ interface ConversationContextValue {
   bulkDelete: (ids: string[]) => Promise<string[]>;
   bulkPin: (ids: string[], pinned: boolean) => Promise<string[]>;
   refresh: () => Promise<void>;
+  reloadAfterReset: () => Promise<void>;
   loading: boolean;
   listStatus: "loading" | "ready" | "error";
   workspaceSidebarOpen: boolean;

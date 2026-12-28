@@ -115,7 +115,8 @@ export function DocumentsTab({
         if (!response.ok) {
           throw await responseError(response);
         }
-        if (editorDocId === docId) closeEditor();
+        // Nothing left to save to: unsaved text goes with the document.
+        if (editorDocId === docId) void closeEditor({ force: true });
         if (historyDocId === docId) closeHistory();
         toast.success(t("workspace.delete"), { description: docName });
         onDocumentsRefresh?.();
@@ -232,7 +233,7 @@ export function DocumentsTab({
       const count = await clearAllWorkspaceDocuments();
       // Every document is gone — drop any editor/history view so the pane can't
       // reference a deleted document.
-      closeEditor({ force: true });
+      void closeEditor({ force: true });
       closeHistory();
       toast.success(t("workspace.nukeSuccess", { count }));
       onDocumentsRefresh?.();

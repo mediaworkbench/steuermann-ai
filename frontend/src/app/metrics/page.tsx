@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useAnalytics } from "@/hooks/useAnalytics";
 import { useI18n } from "@/hooks/useI18n";
 import { useMetrics } from "@/hooks/useMetrics";
@@ -49,6 +49,8 @@ export default function MetricsPage() {
   const [showLatencyAvg, setShowLatencyAvg] = useState(true);
   const [showLatencyMax, setShowLatencyMax] = useState(true);
   const [hasHydratedPreferences, setHasHydratedPreferences] = useState(false);
+  // The choices as loaded: only a change by the user is worth saving.
+  const loadedPreferencesRef = useRef<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<MetricsSaveStatus>("idle");
   const { settings, saveSettings } = useSettings();
 
@@ -102,17 +104,19 @@ export default function MetricsPage() {
 
   useEffect(() => {
     if (!hasHydratedPreferences) return;
+    const current = JSON.stringify(analyticsPreferences);
+    loadedPreferencesRef.current ??= current;
+    if (loadedPreferencesRef.current === current) return;
+    loadedPreferencesRef.current = ""; // changed once: from now on every state is saved, also the original one
     setSaveStatus("saving");
     const timer = setTimeout(() => {
-      void saveSettings({ analytics_preferences: analyticsPreferences })
-        .then(() => {
-          setSaveStatus("saved");
-          setTimeout(() => setSaveStatus("idle"), 2000);
-        })
-        .catch(() => {
-          setSaveStatus("error");
-          setTimeout(() => setSaveStatus("idle"), 3000);
-        });
+      // The same object also holds chat settings (memory, sound, …): keep them.
+      void saveSettings({
+        analytics_preferences: { ...settings?.analytics_preferences, ...analyticsPreferences },
+      }).then((saved) => {
+        setSaveStatus(saved ? "saved" : "error");
+        setTimeout(() => setSaveStatus("idle"), saved ? 2000 : 3000);
+      });
     }, 500);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -2,6 +2,7 @@
 
 import { useI18n } from "@/hooks/useI18n";
 import { useActiveDocument } from "@/context/ActiveDocumentContext";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFileSize } from "./utils";
@@ -26,6 +27,10 @@ export function DocumentEditorView({ isLoading = false }: DocumentEditorViewProp
     editorContent,
     setEditorContent,
     isDirty,
+    editorProblem,
+    keepMyText,
+    showSavedText,
+    closeEditor,
     getDocumentName,
     getDocument,
     saveEditor,
@@ -140,8 +145,46 @@ export function DocumentEditorView({ isLoading = false }: DocumentEditorViewProp
     </WorkspacePanelSection>
   ) : null;
 
+  const saving = processingAction === editorDocId;
+
+  const problem = editorProblem ? (
+    <Alert variant="destructive" className="mb-2 flex shrink-0 flex-col gap-1 text-xs">
+      <AlertTitle>
+        {editorProblem.kind === "conflict" ? t("workspace.saveConflict") : t("workspace.saveFailed")}
+      </AlertTitle>
+      <AlertDescription className="text-xs">
+        {editorProblem.kind === "conflict"
+          ? t("workspace.conflictHint")
+          : `${editorProblem.reason} ${t("workspace.saveFailedHint")}`}
+      </AlertDescription>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {editorProblem.kind === "conflict" ? (
+          <>
+            <Button type="button" size="sm" variant="primary" onClick={keepMyText} disabled={saving}>
+              {t("workspace.keepMyText")}
+            </Button>
+            <Button type="button" size="sm" variant="secondary" onClick={showSavedText} disabled={saving}>
+              {t("workspace.loadNewVersion")}
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => void closeEditor({ force: true })}
+            disabled={saving}
+          >
+            {t("workspace.closeWithoutSaving")}
+          </Button>
+        )}
+      </div>
+    </Alert>
+  ) : null;
+
   const editor = editorDocId ? (
     <WorkspacePanelSection className="flex min-h-0 flex-1 flex-col border-t-0">
+      {problem}
       <Textarea
         value={editorContent}
         onChange={(e) => setEditorContent(e.target.value)}
@@ -151,12 +194,12 @@ export function DocumentEditorView({ isLoading = false }: DocumentEditorViewProp
       <Button
         type="button"
         onClick={saveEditor}
-        disabled={!editorContent.trim() || !isDirty || isLoading || processingAction === editorDocId}
+        disabled={!isDirty || isLoading || saving || editorProblem?.kind === "conflict"}
         variant="primary"
         size="sm"
         className="mt-2 w-full rounded-md px-3 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {processingAction === editorDocId
+        {saving
           ? t("common.saving")
           : isDirty
             ? `${t("workspace.saveChanges")} • ${t("workspace.unsavedChanges")}`

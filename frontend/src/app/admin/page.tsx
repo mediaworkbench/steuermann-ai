@@ -2,6 +2,8 @@
 
 import { AdminPanel } from "@/components/AdminPanel";
 import { AdminOnly } from "@/components/AdminOnly";
+import { useConversationContext } from "@/components/LayoutShell";
+import { SettingsErrorNotice } from "@/components/product/SettingsErrorNotice";
 import { useSettings } from "@/hooks/useSettings";
 import { useProfile } from "@/hooks/useProfile";
 import { useI18n } from "@/hooks/useI18n";
@@ -10,7 +12,8 @@ import { ProfileMetaCard } from "@/components/product/ProfileMetaCard";
 export default function AdminPage() {
   const { t } = useI18n();
   const profile = useProfile();
-  const { settings, loading, error, saveSettings } = useSettings();
+  const { settings, loading, error, saveSettings, refetch } = useSettings();
+  const { reloadAfterReset } = useConversationContext();
 
   return (
     <div className="flex-1 overflow-y-auto bg-background">
@@ -27,12 +30,7 @@ export default function AdminPage() {
         detail={t("adminPage.frameworkVersionLabel", { version: profile.frameworkVersion })}
       />
 
-      {error && (
-        <div role="alert" className="rounded-lg border border-destructive/35 bg-destructive/10 px-4 py-3 text-destructive">
-          <p className="mb-1 font-semibold">{t("common.error")}</p>
-          <p>{t(error === "load" ? "settingsPanel.failedToLoadSettings" : "settingsPanel.failedToSaveSettings")}</p>
-        </div>
-      )}
+      <SettingsErrorNotice error={error} onRetry={() => void refetch()} />
 
       <AdminOnly fallback={
         <div role="alert" className="rounded-lg border border-destructive/35 bg-destructive/10 px-4 py-3 text-destructive">
@@ -43,6 +41,7 @@ export default function AdminPage() {
           settings={settings}
           loading={loading}
           onSave={saveSettings}
+          onConversationsDeleted={reloadAfterReset}
         />
       </AdminOnly>
       </div>

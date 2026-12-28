@@ -69,4 +69,14 @@ describe("RoleToolPermissionsSection", () => {
       );
     });
   });
+
+  test("a failed load offers no list to save, only another try", async () => {
+    mockFetchRoleTools.mockResolvedValueOnce(null);
+    render(<RoleToolPermissionsSection />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("roleTools.loadFailed");
+    expect(screen.queryByText("roleTools.save")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+    expect(await screen.findAllByText("roleTools.save")).toHaveLength(2);
+  });
 });

@@ -41,3 +41,49 @@ test("a chat setting that was not saved goes back and says so", async () => {
     analytics_preferences: { memory_enabled: false, sound_enabled: false },
   });
 });
+
+describe("when the settings could not be loaded", () => {
+  const stored = {
+    rag_config: { enabled: false, top_k: 9, collection: "mine" },
+    analytics_preferences: { memory_enabled: false, sound_enabled: false },
+    preferred_models: { chat: "model-a", vision: "eyes" },
+  } as unknown as Awaited<ReturnType<typeof fetchUserSettings>>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(fetchSystemConfig).mockResolvedValue(null);
+    jest.mocked(updateUserSettings).mockResolvedValue({} as never);
+    jest.mocked(fetchUserSettings).mockResolvedValue(null);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  test("no switch overwrites the stored ones with defaults", async () => {
+    const { result } = renderHook(() => useComposerSettings());
+    await act(async () => result.current.handleRagToggle());
+    await act(async () => result.current.handleMemoryToggle());
+    await act(async () => result.current.handleModelChange("model-b"));
+    expect(updateUserSettings).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(3);
+    expect(result.current.settingsLoaded).toBe(false);
+
+    // Reachable again: the click works, with everything else as stored.
+    jest.mocked(fetchUserSettings).mockResolvedValue(stored);
+    await act(async () => result.current.handleModelChange("model-b"));
+    expect(updateUserSettings).toHaveBeenCalledWith({
+      preferred_model: "model-b",
+      preferred_models: { chat: "model-b", vision: "eyes" },
+    });
+    expect(result.current.memoryEnabled).toBe(false);
+    expect(result.current.ragConfig).toEqual(stored?.rag_config);
+  });
+
+  test("they are requested again after a while", async () => {
+    jest.useFakeTimers();
+    const { result } = renderHook(() => useComposerSettings());
+    await act(async () => undefined);
+    jest.mocked(fetchUserSettings).mockResolvedValue(stored);
+    await act(async () => jest.advanceTimersByTimeAsync(2_000));
+    expect(result.current.settingsLoaded).toBe(true);
+    expect(result.current.ragEnabled).toBe(false);
+  });
+});

@@ -1591,3 +1591,19 @@ def test_interrupted_answer_of_the_previous_turn(rows, replace_from, expected) -
     body = ChatRequest(message="next", conversation_id="c1", replace_from_message_id=replace_from)
     assert chat_module._interrupted_answer(request, body) == expected
     assert chat_module._interrupted_answer(request, ChatRequest(message="next")) is None
+
+
+@pytest.mark.parametrize(
+    ("requested", "preferences", "expected"),
+    [
+        (None, {"memory_enabled": False}, False),  # the UI doesn't know the setting (yet)
+        (None, {"memory_enabled": True}, True),
+        (None, {}, True),
+        (None, None, True),
+        (True, {"memory_enabled": False}, True),
+        (False, {}, False),
+    ],
+)
+def test_memory_follows_the_stored_setting_unless_the_request_decides(requested, preferences, expected) -> None:
+    body = chat_module.ChatRequest(message="hi", memory_enabled=requested)
+    assert chat_module._resolve_memory_enabled(body, {"analytics_preferences": preferences}) is expected

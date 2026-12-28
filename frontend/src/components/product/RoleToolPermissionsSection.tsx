@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LoadError } from "@/components/product/LoadError";
 import { GroupedToolChecklist } from "@/components/product/GroupedToolChecklist";
 import { fetchRoleTools, updateRoleTools, type ToolCatalogItem } from "@/lib/api";
 import { useI18n } from "@/hooks/useI18n";
@@ -21,7 +22,9 @@ export function RoleToolPermissionsSection() {
   const { t } = useI18n();
   const [tools, setTools] = useState<ToolCatalogItem[]>([]);
   const [roleAllowed, setRoleAllowed] = useState<Record<string, Set<string>>>({});
-  const [loading, setLoading] = useState(true);
+  // Saving sends the whole list, so nothing is shown for editing until it is loaded:
+  // an empty list would take every tool away from the role.
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [savingRole, setSavingRole] = useState<string | null>(null);
 
   const applyRoles = useCallback((roles: Record<string, string[]>) => {
@@ -30,23 +33,21 @@ export function RoleToolPermissionsSection() {
     setRoleAllowed(next);
   }, []);
 
+  const load = useCallback(async () => {
+    setStatus("loading");
+    const data = await fetchRoleTools();
+    if (!data) {
+      setStatus("error");
+      return;
+    }
+    setTools(data.tools);
+    applyRoles(data.roles);
+    setStatus("ready");
+  }, [applyRoles]);
+
   useEffect(() => {
-    let cancelled = false;
-    fetchRoleTools().then((data) => {
-      if (cancelled) return;
-      if (!data) {
-        toast.error(t("roleTools.loadFailed"));
-        setLoading(false);
-        return;
-      }
-      setTools(data.tools);
-      applyRoles(data.roles);
-      setLoading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [t, applyRoles]);
+    void load();
+  }, [load]);
 
   const handleToggle = useCallback((role: ConfigurableRole, toolId: string) => {
     setRoleAllowed((prev) => {
@@ -85,8 +86,10 @@ export function RoleToolPermissionsSection() {
         <CardDescription>{t("roleTools.description")}</CardDescription>
       </CardHeader>
       <div className="space-y-8 px-6 pb-6">
-        {loading ? (
+        {status === "loading" ? (
           <p className="text-sm text-muted-foreground">{t("roleTools.loading")}</p>
+        ) : status === "error" ? (
+          <LoadError message={t("roleTools.loadFailed")} onRetry={() => void load()} />
         ) : (
           CONFIGURABLE_ROLES.map((role) => (
             <div key={role} className="space-y-4">

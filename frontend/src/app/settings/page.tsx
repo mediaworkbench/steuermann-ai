@@ -1,6 +1,8 @@
 "use client";
 
 import { SettingsPanel } from "@/components/SettingsPanel";
+import { useConversationContext } from "@/components/LayoutShell";
+import { SettingsErrorNotice } from "@/components/product/SettingsErrorNotice";
 import { useSettings } from "@/hooks/useSettings";
 import { useI18n } from "@/hooks/useI18n";
 import { useRole } from "@/context/RoleContext";
@@ -11,7 +13,8 @@ export default function SettingsPage() {
   const { t } = useI18n();
   const { role } = useRole();
   const { displayName, username } = useCurrentUser();
-  const { settings, loading, error, saveSettings } = useSettings();
+  const { settings, loading, error, saveSettings, refetch } = useSettings();
+  const { reloadAfterReset } = useConversationContext();
 
   return (
     <div className="flex-1 overflow-y-auto bg-background">
@@ -26,18 +29,17 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-lg border border-destructive/35 bg-destructive/10 px-4 py-3 text-destructive">
-          <p className="mb-1 font-semibold">{t("common.error")}</p>
-          <p>{t(error === "load" ? "settingsPanel.failedToLoadSettings" : "settingsPanel.failedToSaveSettings")}</p>
-        </div>
-      )}
+      <SettingsErrorNotice error={error} onRetry={() => void refetch()} />
 
-      <SettingsPanel
-        settings={settings}
-        loading={loading}
-        onSave={saveSettings}
-      />
+      {/* Without the stored settings, saving would write the defaults over them. */}
+      {(loading || settings) && (
+        <SettingsPanel
+          settings={settings}
+          loading={loading}
+          onSave={saveSettings}
+          onConversationsDeleted={reloadAfterReset}
+        />
+      )}
 
       {process.env.NODE_ENV === "development" && settings && (
         <details className="mt-8 bg-card p-4 rounded-lg text-sm">
