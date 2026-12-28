@@ -34,12 +34,13 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, Tuple
 
 import httpx
 import numpy as np
 
 from backend.circuit_breaker import CircuitBreakerOpenError
+from universal_agentic_framework.llm.short_call import post_without_reasoning
 from universal_agentic_framework.monitoring.logging import get_logger
 from universal_agentic_framework.orchestration.helpers.text_processing import extract_json_object
 from universal_agentic_framework.orchestration.respond.text_cleanup import strip_reasoning_blocks
@@ -1217,38 +1218,55 @@ class Mem0DreamReader:
         self._b.promote_to_semantic(user_id, memory_id, confidence=confidence, anchored=True)
 
 
+async def _auxiliary_completion(
+    config: Any, prompt: str, *, purpose: str, temperature: float
+) -> Tuple[str, int]:
+    """One auxiliary-model call via direct httpx (keeps api_base in async; mirrors chat.py).
+
+    Returns ``(answer without reasoning, total tokens)``. An answer that is empty or cut off
+    by the token cap is logged: the callers read it as "no finding".
+    """
+    provider = config.llm.get_role_provider("auxiliary")
+    api_base = str(getattr(provider, "api_base", "") or "").rstrip("/")
+    if not api_base:
+        raise RuntimeError("auxiliary api_base not configured")
+    async with httpx.AsyncClient(timeout=180.0) as client:
+        resp = await post_without_reasoning(
+            client,
+            f"{api_base}/chat/completions",
+            payload={
+                "model": config.llm.get_role_model_name("auxiliary", "en"),
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": temperature,
+                # Room for models that think even when asked not to: a tight cap truncates
+                # mid-<think> and the answer comes back empty or unparseable.
+                "max_tokens": 512,
+            },
+            headers={"Authorization": f"Bearer {getattr(provider, 'api_key', None) or 'no-key'}"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    choice = data["choices"][0]
+    # Strip <think> before any JSON parsing: extract_json_object takes the FIRST object, and
+    # a reasoning model often echoes the prompt's example object while thinking.
+    content = _strip_reasoning(str(choice["message"].get("content") or ""))
+    if not content or choice.get("finish_reason") == "length":
+        logger.warning(
+            "Dreaming: auxiliary model answer empty or cut off",
+            purpose=purpose,
+            finish_reason=choice.get("finish_reason"),
+        )
+    return content, int((data.get("usage") or {}).get("total_tokens", 0) or 0)
+
+
 def build_auxiliary_drift_adjudicator(config: Any) -> Callable[[str, str], Awaitable[Dict[str, Any]]]:
-    """Async drift adjudicator using the auxiliary provider via direct httpx
-    (the proven path that keeps api_base in async; mirrors chat.py)."""
+    """Async drift adjudicator using the auxiliary provider."""
 
     async def _adjudicate(semantic_text: str, episodic_text: str) -> Dict[str, Any]:
-        provider = config.llm.get_role_provider("auxiliary")
-        api_base = str(getattr(provider, "api_base", "") or "").rstrip("/")
-        if not api_base:
-            raise RuntimeError("auxiliary api_base not configured")
-        model_name = config.llm.get_role_model_name("auxiliary", "en")
         prompt = _DRIFT_PROMPT.format(semantic=semantic_text[:1000], episodic=episodic_text[:1000])
-        async with httpx.AsyncClient(timeout=180.0) as client:
-            resp = await client.post(
-                f"{api_base}/chat/completions",
-                json={
-                    "model": model_name,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.0,
-                    # Generous cap so a reasoning model finishes thinking and still
-                    # emits the JSON verdict (a tight cap truncated mid-<think> and
-                    # the verdict came back unparseable → no drift, no conflicts).
-                    "max_tokens": 512,
-                },
-                headers={"Authorization": f"Bearer {getattr(provider, 'api_key', None) or 'no-key'}"},
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        # Strip <think> first: extract_json_object takes the FIRST object, and a
-        # reasoning model often echoes the prompt's {"contradicts": true} example
-        # while thinking — a false contradiction lowers confidence + opens a conflict.
-        content = _strip_reasoning(str(data["choices"][0]["message"]["content"] or ""))
-        tokens = int((data.get("usage") or {}).get("total_tokens", 0) or 0)
+        content, tokens = await _auxiliary_completion(
+            config, prompt, purpose="drift", temperature=0.0
+        )
         parsed = extract_json_object(content)
         contradicts: Optional[bool] = None
         if parsed is not None and "contradicts" in parsed:
@@ -1266,31 +1284,11 @@ def build_auxiliary_epiphany_synthesizer(
     enduring semantic statement via the auxiliary provider (direct httpx)."""
 
     async def _synthesize(observations: List[str]) -> Dict[str, Any]:
-        provider = config.llm.get_role_provider("auxiliary")
-        api_base = str(getattr(provider, "api_base", "") or "").rstrip("/")
-        if not api_base:
-            raise RuntimeError("auxiliary api_base not configured")
-        model_name = config.llm.get_role_model_name("auxiliary", "en")
         joined = "\n".join(f"- {o[:300]}" for o in observations[:12])
         prompt = _EPIPHANY_PROMPT.format(observations=joined)
-        async with httpx.AsyncClient(timeout=180.0) as client:
-            resp = await client.post(
-                f"{api_base}/chat/completions",
-                json={
-                    "model": model_name,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.2,
-                    # Generous cap: reasoning auxiliary models (e.g. gemma-4-e2b)
-                    # spend budget "thinking" first; a tight cap truncates before the
-                    # answer and returns empty content.
-                    "max_tokens": 512,
-                },
-                headers={"Authorization": f"Bearer {getattr(provider, 'api_key', None) or 'no-key'}"},
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        content = _strip_reasoning(str(data["choices"][0]["message"]["content"] or ""))
-        tokens = int((data.get("usage") or {}).get("total_tokens", 0) or 0)
+        content, tokens = await _auxiliary_completion(
+            config, prompt, purpose="epiphany", temperature=0.2
+        )
         return {"text": content, "tokens": tokens}
 
     return _synthesize
@@ -1314,29 +1312,11 @@ def build_auxiliary_procedural_proposer(
     engine classifies tier from the rule_key namespace (never trusts the model)."""
 
     async def _propose(observations: List[str]) -> Dict[str, Any]:
-        provider = config.llm.get_role_provider("auxiliary")
-        api_base = str(getattr(provider, "api_base", "") or "").rstrip("/")
-        if not api_base:
-            raise RuntimeError("auxiliary api_base not configured")
-        model_name = config.llm.get_role_model_name("auxiliary", "en")
         joined = "\n".join(f"- {o[:200]}" for o in observations[:40])
         prompt = _PROCEDURAL_PROMPT.format(observations=joined)
-        async with httpx.AsyncClient(timeout=180.0) as client:
-            resp = await client.post(
-                f"{api_base}/chat/completions",
-                json={
-                    "model": model_name,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.1,
-                    # Generous cap so a reasoning model reaches the JSON after thinking.
-                    "max_tokens": 512,
-                },
-                headers={"Authorization": f"Bearer {getattr(provider, 'api_key', None) or 'no-key'}"},
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        content = _strip_reasoning(str(data["choices"][0]["message"]["content"] or ""))
-        tokens = int((data.get("usage") or {}).get("total_tokens", 0) or 0)
+        content, tokens = await _auxiliary_completion(
+            config, prompt, purpose="procedural", temperature=0.1
+        )
         parsed = extract_json_object(content) or {}
         rules = parsed.get("rules") if isinstance(parsed.get("rules"), list) else []
         return {"rules": rules, "tokens": tokens}

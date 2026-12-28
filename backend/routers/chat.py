@@ -29,6 +29,7 @@ from backend.single_user import require_api_access
 from backend.workspace_files import EXT_TO_MIME, TEXT_EXTENSIONS, WORKSPACE_MAX_FILE_BYTES
 from universal_agentic_framework.config import load_core_config
 from universal_agentic_framework.llm.provider_registry import normalize_model_id
+from universal_agentic_framework.llm.short_call import post_without_reasoning
 from universal_agentic_framework.monitoring.metrics import (
     track_profile_id_mismatch,
     track_memory_retrieval_signal,
@@ -660,10 +661,7 @@ async def _classify_workspace_intent_llm(
             "max_tokens": 512,
         }
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # This call blocks the chat turn, so ask reasoning models to skip thinking.
-            resp = await client.post(url, json={**payload, "reasoning_effort": "none"}, headers=headers)
-            if resp.status_code in (400, 422):  # provider/model rejects the parameter
-                resp = await client.post(url, json=payload, headers=headers)
+            resp = await post_without_reasoning(client, url, payload=payload, headers=headers)
             resp.raise_for_status()
             choice = resp.json()["choices"][0]
             parsed = extract_json_object(strip_reasoning_blocks(choice["message"].get("content") or ""))
@@ -963,14 +961,13 @@ async def maybe_generate_conversation_title(
             )
 
         async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(
+            resp = await post_without_reasoning(
+                client,
                 f"{api_base}/chat/completions",
-                json={
+                payload={
                     "model": model_name,
-                    # Generous cap: a reasoning auxiliary model spends most of its
-                    # budget "thinking" and only then emits the title in `content`
-                    # — a tight cap leaves `content` empty. Non-reasoning models
-                    # stop at the short title well before this.
+                    # Room for models that think even when asked not to: a tight cap is
+                    # spent on reasoning and leaves `content` empty.
                     "messages": [{"role": "user", "content": prompt}],
                     "temperature": 0.0,
                     "max_tokens": 512,
@@ -978,8 +975,14 @@ async def maybe_generate_conversation_title(
                 headers={"Authorization": f"Bearer {provider.api_key or 'no-key'}"},
             )
             resp.raise_for_status()
-            title = _sanitize_title(resp.json()["choices"][0]["message"]["content"])
-            if title:
+            choice = resp.json()["choices"][0]
+            title = _sanitize_title(choice["message"].get("content") or "")
+            if not title:
+                logger.warning(
+                    "Auto-title: model returned no usable title (finish_reason=%s)",
+                    choice.get("finish_reason"),
+                )
+            else:
                 await asyncio.to_thread(
                     conv_store.set_auto_title, conversation_id, user_id, title, stage=target_stage
                 )
@@ -990,7 +993,9 @@ async def maybe_generate_conversation_title(
                     title,
                 )
     except Exception as exc:
-        logger.debug("Auto-title generation failed (non-critical): %s", exc)
+        logger.warning(
+            "Auto-title generation failed (non-critical): %s", str(exc) or type(exc).__name__
+        )
 
 
 def _extract_writeback_summary(content: str) -> Optional[str]:

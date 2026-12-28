@@ -902,6 +902,8 @@ def test_drift_adjudicator_ignores_json_inside_reasoning_block(monkeypatch):
     content = '<think>The format is {"contradicts": true} ... they are compatible.</think>{"contradicts": false}'
 
     class _Resp:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 
@@ -931,6 +933,45 @@ def test_drift_adjudicator_ignores_json_inside_reasoning_block(monkeypatch):
     verdict = asyncio.run(adjudicate("User is vegetarian.", "User likes tofu."))
 
     assert verdict["contradicts"] is False
+
+
+@pytest.mark.parametrize("build, args, answer, expected", [
+    ("build_auxiliary_drift_adjudicator", ("a", "b"), '{"contradicts": true}', {"contradicts": True, "tokens": 9}),
+    ("build_auxiliary_epiphany_synthesizer", (["a"],), "Likes tofu.", {"text": "Likes tofu.", "tokens": 9}),
+    (
+        "build_auxiliary_procedural_proposer", (["a"],),
+        '{"rules": [{"rule_key": "format.bullets"}]}', {"rules": [{"rule_key": "format.bullets"}], "tokens": 9},
+    ),
+])
+def test_engine_llm_calls_skip_reasoning_and_retry_without_the_parameter(monkeypatch, build, args, answer, expected):
+    import httpx
+    import json
+    from types import SimpleNamespace
+
+    import universal_agentic_framework.heartbeat.tasks.dreaming as dreaming_mod
+
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        if "reasoning_effort" in bodies[-1]:
+            return httpx.Response(400, json={"error": "unsupported"})
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": answer}, "finish_reason": "stop"}], "usage": {"total_tokens": 9},
+        })
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        dreaming_mod.httpx, "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+    )
+    config = SimpleNamespace(llm=SimpleNamespace(
+        get_role_provider=lambda role: SimpleNamespace(api_base="http://x/v1", api_key=None),
+        get_role_model_name=lambda role, lang: "m",
+    ))
+
+    assert asyncio.run(getattr(dreaming_mod, build)(config)(*args)) == expected
+    assert [b.get("reasoning_effort") for b in bodies] == ["none", None]
 
 
 @pytest.mark.asyncio

@@ -100,8 +100,9 @@ def _turns(n: int) -> List[Dict[str, Any]]:
 
 
 class _FakeResp:
-    def __init__(self, content: str) -> None:
+    def __init__(self, content: Optional[str], status_code: int = 200) -> None:
         self._content = content
+        self.status_code = status_code
 
     def raise_for_status(self) -> None:  # noqa: D401 - stub
         return None
@@ -234,6 +235,23 @@ async def test_empty_title_not_written(aux_stub) -> None:
     store = _FakeStore(metadata={}, messages=_turns(1))
     await maybe_generate_conversation_title("c1", "u1", store)
     assert store.set_calls == []
+
+
+@pytest.mark.asyncio
+async def test_title_call_skips_reasoning(aux_stub) -> None:
+    store = _FakeStore(messages=_turns(1))
+    await maybe_generate_conversation_title("c1", "u1", store)
+    assert aux_stub.last_payload["reasoning_effort"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_missing_content_logs_warning_and_writes_nothing(aux_stub, caplog) -> None:
+    aux_stub.next_title = None
+    store = _FakeStore(messages=_turns(1))
+    with caplog.at_level("WARNING"):
+        await maybe_generate_conversation_title("c1", "u1", store)
+    assert store.set_calls == []
+    assert "no usable title" in caplog.text
 
 
 @pytest.mark.asyncio
