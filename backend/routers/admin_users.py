@@ -18,7 +18,9 @@ from pydantic import BaseModel, Field
 
 from backend.auth import VALID_ROLES, CurrentUser, hash_password, require_admin
 from backend.db import UserStore
+from backend.routers.chat import _settings_cache
 from backend.single_user import require_api_access
+from backend.user_data import purge_user_data
 
 logger = logging.getLogger(__name__)
 
@@ -189,7 +191,11 @@ def delete_user(
     request: Request,
     current_user: CurrentUser = Depends(require_admin),
 ) -> Response:
-    """Delete a user (hard delete)."""
+    """Delete a user and everything they own (chats, documents, memories, files, settings).
+
+    The account goes last: if a service is unreachable it stays, deactivated, so the admin
+    can simply delete it again instead of leaving data behind that nobody can reach.
+    """
     store = _get_user_store(request)
     target = store.get_user_by_id(user_id)
     if not target:
@@ -199,5 +205,19 @@ def delete_user(
     if _is_last_active_admin(store, target):
         raise HTTPException(status_code=400, detail="Cannot delete the last active administrator")
 
+    # End the user's sessions first, so nothing new is written while their data is deleted.
+    store.update_user_status(user_id, "inactive")
+    store.bump_token_version(user_id)
+
+    result = purge_user_data(getattr(request.app.state, "db_pool", None), user_id)
+    if result["errors"]:
+        logger.error("delete_user: data purge incomplete (user=%s): %s", user_id, result["errors"])
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Not all of the user's data could be deleted. The account is deactivated; please try again.",
+        )
+
     store.delete_user(user_id)
+    _settings_cache.pop(user_id, None)
+    logger.info("delete_user completed (user=%s, by=%s)", user_id, current_user.user_id)
     return Response(status_code=204)

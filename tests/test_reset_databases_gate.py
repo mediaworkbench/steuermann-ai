@@ -157,7 +157,7 @@ def test_reset_my_data_purges_dreaming_state_and_checkpoints(monkeypatch, tmp_pa
     )
     invalidated = []
     monkeypatch.setattr(
-        "backend.routers.settings.invalidate_procedural_cache", lambda uid: invalidated.append(uid)
+        "backend.user_data.invalidate_procedural_cache", lambda uid: invalidated.append(uid)
     )
     pool = _RecordingPool()
     app = FastAPI()

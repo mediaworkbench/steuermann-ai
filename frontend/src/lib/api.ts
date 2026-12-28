@@ -14,7 +14,8 @@ export interface UserSettings {
   preferred_model: string | null;
   preferred_models: Record<string, string | null>;
   theme?: string;
-  language: string;
+  // null until the user picks a language; the UI then follows the browser.
+  language: string | null;
   updated_at: string | null;
   // Server-computed allowlist of tool ids for this user's role (admin ⇒ all).
   // Read-only — never sent on save.
@@ -1142,13 +1143,19 @@ export async function updateUser(
 }
 
 /** Delete a user. Throws Error(detail) on failure (e.g. last-admin / self guardrails). */
-export async function deleteUser(userId: string): Promise<void> {
+/**
+ * Delete a user with all their data. "incomplete" means a service was unreachable: the
+ * account is deactivated but still there, so deleting it can be repeated.
+ */
+export async function deleteUser(userId: string): Promise<"deleted" | "incomplete"> {
   const response = await apiFetch(`${API_BASE}/api/admin/users/${encodeURIComponent(userId)}`, {
     method: "DELETE",
   });
-  if (!response.ok && response.status !== 204) {
+  if (response.status === 503) return "incomplete";
+  if (!response.ok) {
     throw new Error(await _detail(response, "Failed to delete user"));
   }
+  return "deleted";
 }
 
 // --------------------------------------------------------------------------- //

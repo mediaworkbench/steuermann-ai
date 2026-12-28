@@ -2,6 +2,10 @@
 
 ## [0.5.1] — components updates
 
+- security: deleting a user now also deletes their chats, documents, files, memories and settings; only the account used to be removed. If a service is unreachable, the account stays deactivated and can be deleted again.
+- security: the system metrics and usage statistics can only be read by administrators, like the page that shows them.
+- fix: new users see the interface in their browser's language until they choose one in the settings; it used to switch to English after signing in. A language chosen in the settings applies right away.
+- fix: all sign-in messages are translated, and a server problem is no longer shown as a wrong password.
 - fix: files attached to a new chat no longer disappear before the first message is sent, and sending waits until an upload is finished.
 - fix: the send button is always within reach, on phones and next to an open document with the workspace panel; the floating folder button that covered the message box on phones is gone.
 - fix: when a session has ended, or after signing out and going back, the login page appears instead of "LLM provider offline"; after signing in you return to the page you were on.

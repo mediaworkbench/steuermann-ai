@@ -12,6 +12,14 @@ import { useI18n } from "@/hooks/useI18n";
 import { AUTH_ENABLED } from "@/lib/runtime";
 import { hardNavigate } from "@/lib/navigation";
 
+// Only the status decides the text, so it can be shown in the user's language.
+const LOGIN_ERRORS: Record<number, string> = {
+  401: "login.invalidCredentials",
+  403: "login.accountInactive",
+  429: "login.tooManyAttempts",
+  503: "login.serviceUnavailable",
+};
+
 interface LoginScreenProps {
   nextPath: string;
 }
@@ -37,16 +45,13 @@ export function LoginScreen({ nextPath }: LoginScreenProps) {
       });
 
       if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
-        setError(
-          response.status === 401
-            ? t("login.invalidCredentials")
-            : payload?.detail || t("login.loginFailed"),
-        );
+        setError(t(LOGIN_ERRORS[response.status] ?? "login.loginFailed"));
         return;
       }
 
       hardNavigate(nextPath);
+    } catch {
+      setError(t("login.serviceUnavailable"));
     } finally {
       setSubmitting(false);
     }

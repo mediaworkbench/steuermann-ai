@@ -74,6 +74,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // A backend problem is not a wrong password.
+  if (upstream.status >= 500) {
+    return NextResponse.json({ detail: "Authentication service unavailable" }, { status: 503 });
+  }
+
   if (!upstream.ok) {
     // Surface 401/403 as-is; collapse anything else to 401 to avoid leaking detail.
     const status = upstream.status === 403 ? 403 : 401;

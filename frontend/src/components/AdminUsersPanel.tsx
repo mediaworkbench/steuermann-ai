@@ -130,8 +130,12 @@ export function AdminUsersPanel() {
     setDeleteTarget(null);
     setBusyId(target.user_id);
     try {
-      await deleteUser(target.user_id);
-      toast.success(t("adminUsers.deleted", { name: target.username }));
+      const outcome = await deleteUser(target.user_id);
+      if (outcome === "incomplete") {
+        toast.error(t("adminUsers.deleteIncomplete", { name: target.username }));
+      } else {
+        toast.success(t("adminUsers.deleted", { name: target.username }));
+      }
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t("adminUsers.deleteFailed"));

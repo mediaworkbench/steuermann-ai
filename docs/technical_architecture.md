@@ -494,7 +494,7 @@ host-published and it otherwise trusts the proxy's `x-authenticated-*` identity 
 
 - `POST /api/auth/login`, `POST /api/auth/logout` (bumps `token_version`),
   `POST /api/auth/change-password` (forced first-login change clears `must_change_password`).
-- `GET /api/admin/roles`, `GET/POST /api/admin/users`, `PATCH/DELETE /api/admin/users/{id}`
+- `GET /api/admin/roles`, `GET/POST /api/admin/users`, `PATCH/DELETE /api/admin/users/{id}` (deleting a user also deletes their chats, documents, files, memories and settings)
   (administrator-only; auto-generated temporary passwords; last-admin and self-action guardrails).
 - `GET/POST /api/settings/me` (the authenticated user's settings; replaces the old
   `/api/settings/user/{id}`).

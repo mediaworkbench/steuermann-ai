@@ -5,11 +5,17 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, Query
 
+from backend.auth import require_admin
 from backend.prometheus_client import PrometheusClient, extract_value
 from backend.single_user import require_api_access
 
 
-router = APIRouter(prefix="/api", tags=["metrics"], dependencies=[Depends(require_api_access)])
+# System-wide figures: like the /metrics page, for administrators only.
+router = APIRouter(
+    prefix="/api",
+    tags=["metrics"],
+    dependencies=[Depends(require_api_access), Depends(require_admin)],
+)
 
 
 def _daily_series_from_range_query(results: list[Dict[str, Any]]) -> Dict[str, float]:

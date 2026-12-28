@@ -125,7 +125,7 @@ def _ensure_settings_table(db_pool: DatabasePool) -> None:
             theme TEXT NOT NULL DEFAULT 'auto' CHECK (theme IN ('light', 'dark', 'auto')),
             display_sidebar_visible BOOLEAN NOT NULL DEFAULT TRUE,
             display_compact_mode BOOLEAN NOT NULL DEFAULT FALSE,
-            language TEXT NOT NULL DEFAULT 'en',
+            language TEXT NOT NULL DEFAULT '',  -- '' = not chosen yet
             notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
             notifications_sound BOOLEAN NOT NULL DEFAULT TRUE,
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -345,7 +345,7 @@ class SettingsStore:
         theme: str = "auto",
         display_sidebar_visible: bool = True,
         display_compact_mode: bool = False,
-        language: str = "en",
+        language: Optional[str] = None,
         notifications_enabled: bool = True,
         notifications_sound: bool = True,
     ) -> Dict[str, Any]:
@@ -389,7 +389,7 @@ class SettingsStore:
                         theme,
                         display_sidebar_visible,
                         display_compact_mode,
-                        language,
+                        language or "",
                         notifications_enabled,
                         notifications_sound,
                     ),
@@ -578,7 +578,7 @@ def _normalize_settings_row(row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         "theme": row.get("theme", "auto"),
         "display_sidebar_visible": row.get("display_sidebar_visible", True),
         "display_compact_mode": row.get("display_compact_mode", False),
-        "language": row.get("language", "en"),
+        "language": row.get("language") or None,
         "notifications_enabled": row.get("notifications_enabled", True),
         "notifications_sound": row.get("notifications_sound", True),
         "updated_at": updated_at_value,
@@ -756,10 +756,18 @@ class UserStore:
         return _normalize_user_row(row) if row else {}
 
     def delete_user(self, user_id: str) -> bool:
-        """Delete a user."""
+        """Delete the account, its settings, and its name in the usage statistics.
+
+        The user's content is deleted before this (``backend.user_data.purge_user_data``).
+        """
         statement = "DELETE FROM users WHERE user_id = %s;"
         with self._db_pool.connection() as conn:
             with conn.cursor() as cur:
+                for table in existing_tables(cur, ["user_settings"]):
+                    cur.execute(f"DELETE FROM {table} WHERE user_id = %s;", (user_id,))  # noqa: S608
+                # Totals stay correct; the events just no longer point to a person.
+                for table in existing_tables(cur, ["analytics_events"]):
+                    cur.execute(f"UPDATE {table} SET user_id = NULL WHERE user_id = %s;", (user_id,))  # noqa: S608
                 cur.execute(statement, (user_id,))
                 deleted = cur.rowcount > 0
             conn.commit()

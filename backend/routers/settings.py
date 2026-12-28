@@ -24,7 +24,6 @@ from backend.db import (
     HEARTBEAT_RATE_SETTING_KEY,
     HEARTBEAT_COOLDOWNS_SETTING_KEY,
     CHECKPOINT_TABLES,
-    delete_checkpoint_threads,
     existing_tables,
 )
 from backend.llm_capability_probe import LLMCapabilityProbeRunner
@@ -38,6 +37,7 @@ from backend.auth import (
     resolve_current_user,
 )
 from backend.single_user import require_api_access
+from backend.user_data import purge_user_data
 from backend.version import get_framework_version
 from universal_agentic_framework.cli.ingest import resolve_runtime_ingestion_defaults
 from universal_agentic_framework.config import (
@@ -48,7 +48,6 @@ from universal_agentic_framework.config import (
     load_tools_config,
 )
 from universal_agentic_framework.llm.provider_registry import normalize_model_id
-from universal_agentic_framework.orchestration.procedural_node import invalidate_procedural_cache
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +83,8 @@ class UserSettings(BaseModel):
     preferred_model: str | None = None
     preferred_models: Dict[str, Optional[str]] = Field(default_factory=dict)
     theme: str = Field(default="auto", description="light, dark, or auto")
-    language: str = Field(default="en")
+    # None = not chosen yet: the UI follows the browser language until the user picks one.
+    language: Optional[str] = None
 
 
 class UserSettingsResponse(BaseModel):
@@ -95,7 +95,7 @@ class UserSettingsResponse(BaseModel):
     preferred_model: Optional[str]
     preferred_models: Dict[str, Optional[str]]
     theme: str
-    language: str
+    language: Optional[str]
     updated_at: Optional[str]
     # Server-computed allowlist of tool ids for this user's role (admin ⇒ all).
     # Read-only: never accepted on the writable `UserSettings` input model.
@@ -327,7 +327,7 @@ def get_user_settings(
             "preferred_model": None,
             "preferred_models": {},
             "theme": "auto",
-            "language": "en",
+            "language": None,
             "updated_at": None,
             "allowed_tools": allowed_tools,
         }
@@ -362,7 +362,7 @@ async def update_user_settings(
     rag_config = _resolved_value("rag_config", {"top_k": 5, "enabled": True})
     analytics_preferences = _resolved_value("analytics_preferences", {})
     theme = _resolved_value("theme", "auto")
-    language = _resolved_value("language", "en")
+    language = _resolved_value("language", None)
 
     has_preferred_model_update = "preferred_model" in fields_set
 
@@ -1279,15 +1279,6 @@ _MEMORY_TABLES = [
     "procedural_overrides",
 ]
 
-# Per-user rows deleted by reset-my-data when memories are selected.
-_USER_MEMORY_TABLES = [
-    "co_occurrence_edges",
-    "memory_audit_log",
-    "memory_conflicts",
-    "procedural_overrides",
-    "heartbeat_runs",
-]
-
 _ANALYTICS_TABLES = [
     "analytics_events",
     "daily_analytics_stats",
@@ -1409,128 +1400,23 @@ def reset_my_data(
     """
     if options is None:
         options = UserResetOptions()
-    import shutil
 
-    errors: list[str] = []
-    results: Dict[str, Any] = {
-        "postgres": {"status": "ok", "deleted": {}},
-        "qdrant": {"status": "ok", "memories_deleted": False},
-        "files": {"status": "ok", "bytes_freed": 0},
-    }
-
-    db_pool = getattr(request.app.state, "db_pool", None)
-
-    # Collect conversation IDs before deletion so we can clean up files afterwards.
-    conversation_ids: list[str] = []
-    if options.conversations and db_pool:
-        try:
-            with db_pool.connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("SELECT id FROM conversations WHERE user_id = %s;", (user_id,))
-                    conversation_ids = [row[0] for row in cur.fetchall()]
-        except Exception as exc:
-            errors.append(f"postgres: failed to list conversations: {exc}")
-
-    # ── 1. Postgres — user-scoped DELETEs ─────────────────────────────────────
-    if db_pool is None:
-        errors.append("postgres: db_pool unavailable")
-        results["postgres"]["status"] = "error"
-    else:
-        try:
-            with db_pool.connection() as conn:
-                with conn.cursor() as cur:
-                    if options.conversations:
-                        cur.execute(
-                            "DELETE FROM conversations WHERE user_id = %s;",  # noqa: S608
-                            (user_id,),
-                        )
-                        results["postgres"]["deleted"]["conversations"] = cur.rowcount
-                        results["postgres"]["deleted"]["checkpoint_rows"] = delete_checkpoint_threads(
-                            cur, conversation_ids
-                        )
-                    if options.workspace:
-                        cur.execute(
-                            "DELETE FROM workspace_documents WHERE user_id = %s;",  # noqa: S608
-                            (user_id,),
-                        )
-                        results["postgres"]["deleted"]["workspace_documents"] = cur.rowcount
-                conn.commit()
-        except Exception as exc:
-            errors.append(f"postgres: {exc}")
-            results["postgres"]["status"] = "error"
-
-    # ── 2. Memories: Qdrant vectors + co_occurrence_edges for this user ──────
-    if options.memories:
-        # Co-occurrence edges + Dreaming Engine state are stored in Postgres, scoped by user_id.
-        if db_pool is not None:
-            try:
-                with db_pool.connection() as conn:
-                    with conn.cursor() as cur:
-                        for table in existing_tables(cur, _USER_MEMORY_TABLES):
-                            cur.execute(
-                                f"DELETE FROM {table} WHERE user_id = %s;",  # noqa: S608
-                                (user_id,),
-                            )
-                            results["postgres"]["deleted"][table] = cur.rowcount
-                    conn.commit()
-            except Exception as exc:
-                errors.append(f"postgres memory tables: {exc}")
-            invalidate_procedural_cache(user_id)
-
-        try:
-            from universal_agentic_framework.memory.factory import build_memory_backend as _build_mb
-
-            cfg = load_core_config()
-            backend = _build_mb(cfg)
-            if hasattr(backend, "_delete_all_memories"):
-                backend._delete_all_memories(user_id=user_id)
-                results["qdrant"]["memories_deleted"] = True
-            else:
-                errors.append("qdrant: memory backend does not support bulk delete")
-                results["qdrant"]["status"] = "error"
-        except Exception as exc:
-            errors.append(f"qdrant: {exc}")
-            results["qdrant"]["status"] = "error"
-
-    # ── 3. Files ───────────────────────────────────────────────────────────────
-    try:
-        from backend.attachments import AttachmentManagerConfig, WorkspaceManagerConfig
-
-        freed = 0
-
-        if options.conversations and conversation_ids:
-            attach_config = AttachmentManagerConfig.from_env()
-            for conv_id in conversation_ids:
-                try:
-                    conv_dir = attach_config.root_dir / conv_id
-                    if conv_dir.exists():
-                        freed += sum(f.stat().st_size for f in conv_dir.rglob("*") if f.is_file())
-                        shutil.rmtree(conv_dir, ignore_errors=True)
-                except Exception:
-                    pass
-
-        if options.workspace:
-            ws_config = WorkspaceManagerConfig.from_env()
-            user_ws_dir = ws_config.root_dir / "user-workspaces" / user_id
-            if user_ws_dir.exists():
-                freed += sum(f.stat().st_size for f in user_ws_dir.rglob("*") if f.is_file())
-                shutil.rmtree(user_ws_dir, ignore_errors=True)
-
-        results["files"]["bytes_freed"] = freed
-    except Exception as exc:
-        errors.append(f"files: {exc}")
-        results["files"]["status"] = "error"
-
-    if errors:
+    result = purge_user_data(
+        getattr(request.app.state, "db_pool", None),
+        user_id,
+        conversations=options.conversations,
+        workspace=options.workspace,
+        memories=options.memories,
+    )
+    if result["errors"]:
         logger.warning(
             "reset_my_data completed with errors: %s (user=%s)",
-            errors,
+            result["errors"],
             user_id,
         )
-        return {"status": "partial", "errors": errors, **results}
-
-    logger.info("reset_my_data completed (user=%s, options=%s)", user_id, options.model_dump())
-    return {"status": "ok", "errors": [], **results}
+    else:
+        logger.info("reset_my_data completed (user=%s, options=%s)", user_id, options.model_dump())
+    return result
 
 
 _ACRONYMS = {"ocr", "mcp", "rag", "ai", "llm"}

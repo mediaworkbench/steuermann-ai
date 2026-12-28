@@ -125,6 +125,9 @@ export type Messages = {
   login: {
     forgotPassword: string;
     invalidCredentials: string;
+    accountInactive: string;
+    tooManyAttempts: string;
+    serviceUnavailable: string;
     loginFailed: string;
     developmentMode: string;
     authDisabled: string;
@@ -834,6 +837,7 @@ export type Messages = {
     done: string;
     deleteTitle: string;
     deleteConfirm: string;
+    deleteIncomplete: string;
     roleUser: string;
     roleResearcher: string;
     roleAdministrator: string;
@@ -999,6 +1003,9 @@ export const messages: Record<Locale, Messages> = {
     },
     login: {
       invalidCredentials: "Invalid username or password",
+      accountInactive: "This account is not active. Contact your Administrator.",
+      tooManyAttempts: "Too many login attempts. Please wait a minute and try again.",
+      serviceUnavailable: "Signing in is not possible right now. Please try again in a moment.",
       forgotPassword: "Forgot your password? Contact your Administrator.",
       loginFailed: "Login failed",
       developmentMode: "Development Mode",
@@ -1709,7 +1716,8 @@ export const messages: Record<Locale, Messages> = {
       copied: "Copied to clipboard.",
       done: "Done",
       deleteTitle: "Delete user",
-      deleteConfirm: "Permanently delete {name}? This cannot be undone.",
+      deleteConfirm: "Permanently delete {name} with all their chats, documents and memories? This cannot be undone.",
+      deleteIncomplete: "Not all data of {name} could be deleted. The account is deactivated; please try again.",
       roleUser: "User",
       roleResearcher: "Researcher",
       roleAdministrator: "Administrator",
@@ -1873,6 +1881,9 @@ export const messages: Record<Locale, Messages> = {
     },
     login: {
       invalidCredentials: "Benutzername oder Passwort ist falsch",
+      accountInactive: "Dieses Konto ist nicht aktiv. Wende dich an deinen Administrator.",
+      tooManyAttempts: "Zu viele Anmeldeversuche. Warte eine Minute und versuche es erneut.",
+      serviceUnavailable: "Die Anmeldung ist gerade nicht möglich. Bitte versuche es gleich noch einmal.",
       forgotPassword: "Passwort vergessen? Wende dich an deinen Administrator.",
       loginFailed: "Anmeldung fehlgeschlagen",
       developmentMode: "Entwicklungsmodus",
@@ -2583,7 +2594,8 @@ export const messages: Record<Locale, Messages> = {
       copied: "In die Zwischenablage kopiert.",
       done: "Fertig",
       deleteTitle: "Benutzer löschen",
-      deleteConfirm: "{name} endgültig löschen? Das kann nicht rückgängig gemacht werden.",
+      deleteConfirm: "{name} mit allen Chats, Dokumenten und Erinnerungen endgültig löschen? Das kann nicht rückgängig gemacht werden.",
+      deleteIncomplete: "Nicht alle Daten von {name} konnten gelöscht werden. Das Konto ist deaktiviert; bitte versuche es erneut.",
       roleUser: "Nutzer",
       roleResearcher: "Forscher",
       roleAdministrator: "Administrator",

@@ -301,10 +301,33 @@ class TestDeleteUser:
         store = FakeUserStore()
         store.add("a", "alice")
         store.add("boss", "boss", role_name="administrator")
+        purged = []
+
+        def _purge(db_pool, user_id):
+            # Sessions must be closed before the data goes, and the account goes last.
+            purged.append((user_id, store.users["a"]["status"], store.users["a"]["token_version"]))
+            return {"status": "ok", "errors": []}
+
+        monkeypatch.setattr("backend.routers.admin_users.purge_user_data", _purge)
         client = _client(monkeypatch, store, admin_user_id="boss")
         resp = client.delete("/api/admin/users/a")
         assert resp.status_code == 204
+        assert purged == [("a", "inactive", 1)]
         assert "a" not in store.users
+
+    def test_incomplete_purge_keeps_a_deactivated_account(self, monkeypatch):
+        store = FakeUserStore()
+        store.add("a", "alice")
+        store.add("boss", "boss", role_name="administrator")
+        monkeypatch.setattr(
+            "backend.routers.admin_users.purge_user_data",
+            lambda db_pool, user_id: {"status": "partial", "errors": ["qdrant: down"]},
+        )
+        client = _client(monkeypatch, store, admin_user_id="boss")
+        resp = client.delete("/api/admin/users/a")
+        assert resp.status_code == 503
+        assert "qdrant" not in resp.text
+        assert store.users["a"]["status"] == "inactive"
 
     def test_delete_self_400(self, monkeypatch):
         store = FakeUserStore()

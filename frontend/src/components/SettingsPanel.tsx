@@ -58,7 +58,7 @@ const FALLBACK_TOOLS: ToolCatalogItem[] = [
 const USER_MODEL_ROLES = ["chat"];
 
 export function SettingsPanel({ settings, loading, onSave }: SettingsPanelProps) {
-  const { t, formatDateTime } = useI18n();
+  const { t, formatDateTime, locale, setLocale } = useI18n();
   const { setTheme } = useTheme();
   const [toolToggles, setToolToggles] = useState<Record<string, boolean>>(
     settings?.tool_toggles || {}
@@ -69,7 +69,7 @@ export function SettingsPanel({ settings, loading, onSave }: SettingsPanelProps)
   const [preferredModels, setPreferredModels] = useState<Record<string, string | null>>(
     settings?.preferred_models || {}
   );
-  const [language, setLanguage] = useState(settings?.language || "en");
+  const [language, setLanguage] = useState<string>(settings?.language || locale);
   const [analyticsPreferences, setAnalyticsPreferences] = useState<Record<string, unknown>>(
     settings?.analytics_preferences || {}
   );
@@ -92,13 +92,13 @@ export function SettingsPanel({ settings, loading, onSave }: SettingsPanelProps)
       const ragDefault = { top_k: systemConfig?.rag_defaults.top_k || 5 };
       setRagConfig(settings.rag_config || ragDefault);
       setPreferredModels(settings.preferred_models || {});
-      setLanguage(settings.language || "en");
+      setLanguage(settings.language || locale);
       setAnalyticsPreferences(settings.analytics_preferences || {});
       if (settings.theme === "light" || settings.theme === "dark" || settings.theme === "auto") {
         setLocalTheme(settings.theme);
       }
     }
-  }, [settings, systemConfig]);
+  }, [settings, systemConfig, locale]);
 
   useEffect(() => {
     let cancelled = false;
@@ -136,6 +136,8 @@ export function SettingsPanel({ settings, loading, onSave }: SettingsPanelProps)
         analytics_preferences: analyticsPreferences,
       });
       if (success) {
+        // Show the interface in the chosen language right away.
+        if (language === "en" || language === "de") setLocale(language);
         toast.success(t("settingsPanel.settingsSaved"));
       } else {
         toast.error(t("settingsPanel.failedToSaveSettings"));
@@ -143,7 +145,7 @@ export function SettingsPanel({ settings, loading, onSave }: SettingsPanelProps)
     } finally {
       setSaving(false);
     }
-  }, [toolToggles, ragConfig, preferredModels, localTheme, language, analyticsPreferences, onSave, t]);
+  }, [toolToggles, ragConfig, preferredModels, localTheme, language, analyticsPreferences, onSave, setLocale, t]);
 
   const handleMyDataReset = useCallback(async () => {
     setMyDataConfirmOpen(false);

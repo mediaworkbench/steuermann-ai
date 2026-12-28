@@ -18,7 +18,7 @@ import {
 const SIDEBAR_LIMIT = 50;
 
 export function useConversations() {
-  const { t: translate } = useI18n();
+  const { t: translate, locale } = useI18n();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -94,7 +94,7 @@ export function useConversations() {
 
   const create = useCallback(
     async (title?: string, language?: string) => {
-      const conv = await createConversation(title || "New conversation", language || "en");
+      const conv = await createConversation(title || "New conversation", language || locale);
       if (conv) {
         setConversations((prev) => [conv, ...prev]);
         setTotal((t) => t + 1);
@@ -104,7 +104,7 @@ export function useConversations() {
       }
       return conv;
     },
-    [bump],
+    [bump, locale],
   );
 
   // ── Update (rename, pin, language) ─────────────────────────────────

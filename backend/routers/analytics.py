@@ -6,7 +6,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from backend.auth import CurrentUser, resolve_current_user
+from backend.auth import CurrentUser, require_admin, resolve_current_user
 from backend.db import AnalyticsStore
 from backend.single_user import require_api_access
 
@@ -22,7 +22,7 @@ def _get_analytics_store(request: Request) -> AnalyticsStore:
     return store
 
 
-@router.get("/analytics/usage-trends")
+@router.get("/analytics/usage-trends", dependencies=[Depends(require_admin)])
 async def get_usage_trends(
     days: int = Query(default=30, ge=1, le=365),
     request: Request = None,
@@ -38,7 +38,7 @@ async def get_usage_trends(
     }
 
 
-@router.get("/analytics/token-consumption")
+@router.get("/analytics/token-consumption", dependencies=[Depends(require_admin)])
 async def get_token_consumption(
     days: int = Query(default=30, ge=1, le=365),
     request: Request = None,
@@ -62,7 +62,7 @@ async def get_token_consumption(
     }
 
 
-@router.get("/analytics/latency-analysis")
+@router.get("/analytics/latency-analysis", dependencies=[Depends(require_admin)])
 async def get_latency_analysis(
     days: int = Query(default=30, ge=1, le=365),
     request: Request = None,
@@ -87,7 +87,7 @@ async def get_latency_analysis(
     }
 
 
-@router.get("/analytics/cost-projection")
+@router.get("/analytics/cost-projection", dependencies=[Depends(require_admin)])
 async def get_cost_projection(
     days: int = Query(default=30, ge=1, le=365),
     cost_per_token: float = Query(default=0.00002, ge=0),
@@ -129,7 +129,7 @@ async def log_event(
         raise HTTPException(status_code=500, detail="Failed to log event")
 
 
-@router.get("/analytics/message-quality")
+@router.get("/analytics/message-quality", dependencies=[Depends(require_admin)])
 async def get_message_quality(
     days: int = Query(default=30, ge=1, le=365),
     request: Request = None,

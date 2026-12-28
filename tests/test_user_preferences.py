@@ -246,7 +246,7 @@ class TestSettingsStore:
         assert result["theme"] == "auto"
         assert result["display_sidebar_visible"] is True
         assert result["display_compact_mode"] is False
-        assert result["language"] == "en"
+        assert result["language"] is None  # not chosen yet: the UI follows the browser
         assert result["notifications_enabled"] is True
         assert result["notifications_sound"] is True
 

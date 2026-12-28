@@ -169,6 +169,8 @@ export function useStreamingChat(): UseStreamingChatReturn {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             message: params.message,
+            // Fallback for users who haven't chosen a language in the settings.
+            language: document.documentElement.lang || undefined,
             conversation_id: params.conversationId,
             attachment_ids: params.attachmentIds,
             document_ids: params.documentIds,

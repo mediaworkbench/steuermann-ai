@@ -1428,7 +1428,7 @@ def _get_cached_settings(user_id: str, settings_store: SettingsStore) -> Dict[st
             "rag_config": {"collection": "", "top_k": 5, "enabled": True},
             "preferred_model": None,
             "theme": "auto",
-            "language": "en",
+            "language": None,
         }
     
     # Cache it
@@ -1471,7 +1471,7 @@ def _clear_invalid_chat_model_preference(
         theme=user_settings.get("theme") or "auto",
         display_sidebar_visible=bool(user_settings.get("display_sidebar_visible", True)),
         display_compact_mode=bool(user_settings.get("display_compact_mode", False)),
-        language=user_settings.get("language") or "en",
+        language=user_settings.get("language"),
         notifications_enabled=bool(user_settings.get("notifications_enabled", True)),
         notifications_sound=bool(user_settings.get("notifications_sound", True)),
     )
@@ -1689,7 +1689,7 @@ async def chat(
             toggles[tool_id] = False
         user_settings["tool_toggles"] = toggles
 
-    # Language source of truth: user settings → API request fallback → profile default
+    # Language source of truth: user settings → UI language sent by the client → "en"
     effective_language = user_settings.get("language") or request_body.language or "en"
     attachments = _resolve_request_attachments(request, request_body, effective_user_id)
     documents = _resolve_workspace_documents(request, request_body, effective_user_id, attachments=attachments)
