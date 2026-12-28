@@ -996,6 +996,17 @@ class Mem0MemoryBackend(MemoryBackend):
     def clear(self, user_id: str) -> None:
         self._delete_all_memories(user_id=user_id)
 
+    def read_memory_text(self, memory_id: str) -> Optional[str]:
+        """The text of a memory, or None when it no longer exists. Unlike
+        ``find_memory_point``, an unreachable store raises instead of looking like "gone"."""
+        try:
+            response = self._memory.get(memory_id)
+        except Exception as exc:
+            if self._is_missing_collection_error(exc):
+                return None
+            raise
+        return self._normalize_item(response)["text"] if isinstance(response, dict) else None
+
     def find_memory_point(self, memory_id: str) -> Optional[dict[str, Any]]:
         normalized = self._fetch_by_id(memory_id)
         if normalized is None:

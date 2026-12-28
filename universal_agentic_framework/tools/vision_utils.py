@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import io
 import ipaddress
 import mimetypes
 import os
@@ -9,6 +10,13 @@ import socket
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urljoin, urlsplit
+
+import structlog
+
+logger = structlog.get_logger()
+
+_EXIF_ORIENTATION = 0x0112
+_MODEL_IMAGE_MIMES = {"JPEG": "image/jpeg", "PNG": "image/png"}
 
 # Redirect hops followed (each one re-validated) when fetching a remote image.
 _MAX_IMAGE_REDIRECTS = 3
@@ -150,7 +158,51 @@ def _resolve_local_image(image_source: str, base_dir: str) -> tuple[bytes, str]:
     return path.read_bytes(), mime_type
 
 
+def _flatten_transparency(img: Any) -> Any:
+    """Put a picture with transparent parts on white, or on black when what is visible is
+    itself light (white writing for dark pages would vanish on white)."""
+    from PIL import Image, ImageStat
+
+    rgba = img.convert("RGBA")
+    alpha = rgba.getchannel("A")
+    visible = alpha.point(lambda a: 255 if a > 127 else 0)
+    is_light = bool(visible.getbbox()) and ImageStat.Stat(rgba.convert("L"), visible).mean[0] > 160
+    canvas = Image.new("RGB", rgba.size, (0, 0, 0) if is_light else (255, 255, 255))
+    canvas.paste(rgba, mask=alpha)
+    return canvas
+
+
+def _model_ready_image(image_bytes: bytes, mime_type: str) -> tuple[bytes, str]:
+    """The picture as a vision model can read it: upright, without transparency, JPEG or PNG.
+
+    Providers ignore the "turn me" note of phone photos, paint transparent parts black, and
+    may refuse other formats (LM Studio rejects WebP). A picture that needs none of this is
+    passed on unchanged, and so is one Pillow can't open: the provider decides then.
+    """
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            source_format = img.format
+            turned = img.getexif().get(_EXIF_ORIENTATION, 1) not in (0, 1)
+            transparent = img.has_transparency_data
+            if source_format in _MODEL_IMAGE_MIMES and not turned and not transparent:
+                return image_bytes, _MODEL_IMAGE_MIMES[source_format]
+            upright = ImageOps.exif_transpose(img)
+            flat = _flatten_transparency(upright) if transparent else upright.convert("RGB")
+    except Exception as exc:  # noqa: BLE001 - damaged or unknown format
+        logger.warning("Image could not be prepared for the vision model", error=str(exc))
+        return image_bytes, mime_type
+
+    # Photos stay JPEG; everything else (screenshots, scans, drawings) keeps its sharp edges.
+    target = "JPEG" if source_format == "JPEG" else "PNG"
+    out = io.BytesIO()
+    flat.save(out, format=target, **({"quality": 92} if target == "JPEG" else {}))
+    return out.getvalue(), _MODEL_IMAGE_MIMES[target]
+
+
 def _build_data_url(image_bytes: bytes, mime_type: str) -> str:
+    image_bytes, mime_type = _model_ready_image(image_bytes, mime_type)
     return f"data:{mime_type};base64,{base64.b64encode(image_bytes).decode()}"
 
 

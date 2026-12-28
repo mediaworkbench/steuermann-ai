@@ -1,5 +1,6 @@
 """Document analysis tool — extract structured data from document images."""
 
+import asyncio
 import json
 import re
 import httpx
@@ -125,7 +126,7 @@ class AnalyzeDocumentTool(BaseTool):
             if len(image_bytes) > self.max_image_bytes:
                 return f"Error: Image is too large ({len(image_bytes):,} bytes; limit is {self.max_image_bytes:,} bytes)."
 
-            data_url = _build_data_url(image_bytes, mime_type)
+            data_url = await asyncio.to_thread(_build_data_url, image_bytes, mime_type)
             payload = _build_request_payload(
                 model_id, temperature, self._build_user_prompt(document_type), data_url,
                 max_tokens=2048, system_prompt=_SYSTEM_PROMPT,

@@ -118,6 +118,29 @@ def _run_llm_capability_startup_probe(app: FastAPI) -> None:
         logger.warning("LLM capability startup probe failed: %s", exc)
 
 
+def _renew_llm_capabilities(app: FastAPI) -> None:
+    from backend.llm_capability_probe import LLMCapabilityProbeRunner
+
+    try:
+        runner = LLMCapabilityProbeRunner(profile_id=os.getenv("PROFILE_ID", "starter"))
+        renewed = runner.renew_native(app.state.llm_capability_probe_store)
+        if renewed:
+            logger.info("Renewed native tool-calling capability of %d model(s)", renewed)
+    except Exception as exc:
+        logger.warning("LLM capability renewal failed: %s", exc)
+
+
+async def _renew_llm_capabilities_periodically(app: FastAPI) -> None:
+    """Probe results expire after the TTL, and an expired one switches native tool calling
+    off, so they are renewed at half that time."""
+    if not _env_bool("LLM_CAPABILITY_PROBE_ENABLED", True):
+        return
+    interval = max(30, _env_int("LLM_CAPABILITY_PROBE_TTL_SECONDS", 3600) // 2)
+    while True:
+        await asyncio.sleep(interval)
+        await asyncio.to_thread(_renew_llm_capabilities, app)
+
+
 def _env_bool(name: str, default: bool) -> bool:
     value = os.getenv(name)
     if value is None:
@@ -248,11 +271,15 @@ async def lifespan(app: FastAPI):
     app.state._cap_probe_task = asyncio.create_task(
         asyncio.to_thread(_run_llm_capability_startup_probe, app)
     )
+    renewal_task = asyncio.create_task(_renew_llm_capabilities_periodically(app))
 
     try:
         yield
     finally:
+        renewal_task.cancel()
         db_pool.close()
+
+
 def create_app() -> FastAPI:
     """Create the FastAPI application for the adapter service."""
     app = FastAPI(title="Steuermann API", version=get_framework_version(), lifespan=lifespan)

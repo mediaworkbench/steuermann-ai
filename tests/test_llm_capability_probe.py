@@ -234,3 +234,66 @@ def test_startup_probe_persists_results(monkeypatch):
 
     assert len(stored) == 1
     assert stored[0]["provider_id"] == "lmstudio"
+
+
+class _RenewalStore:
+    def __init__(self, known):
+        self.known = known
+        self.saved = []
+
+    def get_probe_result(self, _profile_id, _provider_id, _model_name):
+        return self.known
+
+    def upsert_probe_result(self, result):
+        self.saved.append(result)
+        return result
+
+
+def _renew(monkeypatch, known, mode="native"):
+    provider = SimpleNamespace(
+        models=SimpleNamespace(en="m"), api_base="http://x/v1", max_tokens=10,
+        get_tool_calling_mode=lambda _model: mode,
+    )
+    runner = LLMCapabilityProbeRunner(core_config=_make_core_config(provider), profile_id="starter")
+    model = MagicMock()
+    runner._factory = _FakeFactory(model)  # type: ignore[assignment]
+    monkeypatch.setattr("backend.llm_capability_probe._fetch_model_metadata", lambda *_a: {})  # offline
+    store = _RenewalStore(known)
+    return runner.renew_native(store), store.saved
+
+
+def test_renewal_keeps_native_mode_and_known_metadata(monkeypatch):
+    renewed, saved = _renew(monkeypatch, {"metadata": {"context_window_tokens": 16384}})
+    assert renewed == 1
+    assert saved[0]["supports_bind_tools"] is True and saved[0]["status"] == "ok"
+    assert saved[0]["metadata"]["context_window_tokens"] == 16384
+
+
+def test_renewal_keeps_a_runtime_downgrade(monkeypatch):
+    assert _renew(monkeypatch, {"metadata": {"runtime_failure": "control_token_leak"}}) == (0, [])
+
+
+def test_renewal_skips_models_without_native_mode(monkeypatch):
+    assert _renew(monkeypatch, None, mode="structured") == (0, [])
+
+
+def test_results_are_renewed_before_they_expire(monkeypatch):
+    import asyncio
+
+    import backend.fastapi_app as fastapi_app
+
+    events = []
+
+    async def _sleep(seconds):
+        if len(events) == 4:
+            raise asyncio.CancelledError
+        events.append(seconds)
+
+    monkeypatch.setenv("LLM_CAPABILITY_PROBE_TTL_SECONDS", "600")
+    monkeypatch.setattr(fastapi_app, "asyncio", SimpleNamespace(sleep=_sleep, to_thread=asyncio.to_thread))
+    monkeypatch.setattr(fastapi_app, "_renew_llm_capabilities", lambda _app: events.append("renewed"))
+    try:
+        asyncio.run(fastapi_app._renew_llm_capabilities_periodically(SimpleNamespace()))
+    except asyncio.CancelledError:
+        pass
+    assert events == [300, "renewed", 300, "renewed"]

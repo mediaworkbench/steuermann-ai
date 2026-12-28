@@ -2,6 +2,13 @@
 
 ## [0.5.1] — components updates
 
+- fix: the assistant can read WebP pictures, upside-down phone photos and pictures with a transparent background; they gave an error, a jumbled text or "no text found".
+- fix: a tool in the settings is switched off with the first click; tools that had never been changed needed two.
+- fix: questions about learned memories can always be answered, even if the memory was deleted or replaced in the meantime.
+- improvement: the list of undoable memory changes shows which memory each entry is about, and lasting preferences are no longer labelled "Forgot a memory".
+- fix: renaming a text document also changes its file type, so a CSV file renamed to Markdown is treated as Markdown.
+- fix: native tool calling stays on for models that support it; it was switched off one hour after every start. The `LLM_CAPABILITY_PROBE_*` settings now also work in Docker.
+- security: updated the LangGraph database library and replaced the JSON library orjson, which has known vulnerabilities without a fix, by its maintained fork meteorjson.
 - fix: the spreadsheet tool reads German numbers correctly ("15.400", "3.677.472", "85,50 €", "45%"); sums over such columns were wrong without notice. Values that are no numbers are now reported, and incomplete rows no longer end in an error.
 - improvement: the spreadsheet tool filters by date and can combine a filter with any calculation, such as the sum of all amounts since February.
 - fix: long chats keep their details when older messages are summarized; names, dates, amounts and booking numbers got lost with every round, and very long chats were only partly read. The notes are in the language of the chat.

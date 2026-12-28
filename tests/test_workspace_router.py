@@ -172,6 +172,14 @@ class FakeWorkspaceDocumentStore:
                 return dict(v)
         return None
 
+    def rename_document(self, document_id, user_id, filename, mime_type=None):
+        doc = self.get_document(document_id=document_id, user_id=user_id)
+        if doc is None:
+            return None
+        doc["filename"] = filename
+        doc["mime_type"] = mime_type or doc["mime_type"]
+        return doc
+
     def delete_document(self, document_id: str, user_id: str) -> bool:
         row = self._docs.get(document_id)
         if not row or row["user_id"] != user_id:
@@ -586,3 +594,21 @@ def test_list_total_reflects_full_count(client) -> None:
     body = listed.json()
     assert len(body["documents"]) == 1
     assert body["total"] == 2
+
+
+def test_rename_updates_the_type_of_text_documents_only(client) -> None:
+    test_client, _ = client
+    upload = test_client.post(
+        "/api/workspace/documents", files={"file": ("list.csv", b"a,b\n1,2\n", "text/csv")}
+    )
+    document_id = upload.json()["document"]["id"]
+    renamed = test_client.patch(f"/api/workspace/documents/{document_id}", json={"filename": "notes.md"})
+    assert renamed.json()["mime_type"] == "text/markdown"
+
+    upload = test_client.post(
+        "/api/workspace/documents",
+        files={"file": ("photo.png", b"\x89PNG\r\n\x1a\n" + b"0" * 32, "image/png")},
+    )
+    image_id = upload.json()["document"]["id"]
+    renamed = test_client.patch(f"/api/workspace/documents/{image_id}", json={"filename": "photo.jpg"})
+    assert renamed.json()["mime_type"] == "image/png"

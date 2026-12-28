@@ -115,7 +115,8 @@ export function SettingsPanel({ settings, loading, onSave }: SettingsPanelProps)
   }, []);
 
   const handleToolToggle = useCallback((toolId: string) => {
-    setToolToggles((prev) => ({ ...prev, [toolId]: !prev[toolId] }));
+    // A tool without a saved choice counts as on.
+    setToolToggles((prev) => ({ ...prev, [toolId]: !(prev[toolId] ?? true) }));
   }, []);
 
   const handleRagConfigChange = useCallback((key: string, value: unknown) => {

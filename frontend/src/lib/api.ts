@@ -1181,6 +1181,8 @@ export interface DreamProceduralRule {
 
 export interface DreamAuditItem {
   audit_id: string;
+  /** What the entry is about; empty when the memory store is unreachable. */
+  text: string;
   cycle: string | null;
   action: string | null;
   target_kind: string | null;
@@ -1211,7 +1213,7 @@ export async function fetchDreamConflicts(): Promise<DreamConflict[]> {
 export async function resolveDreamConflict(
   conflictId: string,
   choice: DreamConflictChoice,
-): Promise<void> {
+): Promise<string[]> {
   const response = await apiFetch(
     `${API_BASE}/api/memory/dreaming/conflicts/${encodeURIComponent(conflictId)}/resolve`,
     {
@@ -1221,6 +1223,8 @@ export async function resolveDreamConflict(
     },
   );
   if (!response.ok) throw new Error(await _detail(response, "Failed to resolve conflict"));
+  // Other questions about the same memory, settled along with this one.
+  return ((await response.json()) as { also_closed?: string[] }).also_closed ?? [];
 }
 
 export async function fetchDreamProcedural(): Promise<DreamProceduralRule[]> {

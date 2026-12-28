@@ -1,5 +1,6 @@
 """Chart analysis tool — extract structured data from charts and visualizations."""
 
+import asyncio
 import json
 import re
 import httpx
@@ -112,7 +113,7 @@ class AnalyzeChartTool(BaseTool):
             if len(image_bytes) > self.max_image_bytes:
                 return f"Error: Image is too large ({len(image_bytes):,} bytes; limit is {self.max_image_bytes:,} bytes)."
 
-            data_url = _build_data_url(image_bytes, mime_type)
+            data_url = await asyncio.to_thread(_build_data_url, image_bytes, mime_type)
             payload = _build_request_payload(
                 model_id, temperature, _USER_PROMPT, data_url,
                 max_tokens=2048, system_prompt=_SYSTEM_PROMPT,

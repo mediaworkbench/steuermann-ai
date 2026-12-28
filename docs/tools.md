@@ -215,6 +215,7 @@ All vision tools share:
 - Maximum image size: **10 MB**
 - Attachment resolution: images referenced by path are loaded from `attachments_base_dir` (configurable per profile)
 - Shared helpers in `universal_agentic_framework/tools/vision_utils.py` (base64 encoding, MIME detection, size validation)
+- Pictures are prepared before they are sent: turned upright (EXIF), transparent parts filled, formats other than JPEG and PNG converted to PNG
 
 ### `analyze_image_tool`
 

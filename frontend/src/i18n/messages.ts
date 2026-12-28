@@ -757,6 +757,8 @@ export type Messages = {
     actionLowerConfidence: string;
     actionPromote: string;
     actionPropose: string;
+    actionAnchor: string;
+    actionOther: string;
     cyclesRun: string;
     vectorCount: string;
     avgCost: string;
@@ -1639,6 +1641,8 @@ export const messages: Record<Locale, Messages> = {
       actionLowerConfidence: "Lowered confidence",
       actionPromote: "Consolidated memories",
       actionPropose: "Proposed a preference",
+      actionAnchor: "Saved a preference as lasting",
+      actionOther: "Changed a memory",
       cyclesRun: "Engine cycles run",
       vectorCount: "Stored memory vectors",
       avgCost: "Avg tokens / cycle",
@@ -2519,6 +2523,8 @@ export const messages: Record<Locale, Messages> = {
       actionLowerConfidence: "Konfidenz gesenkt",
       actionPromote: "Erinnerungen zusammengeführt",
       actionPropose: "Präferenz vorgeschlagen",
+      actionAnchor: "Präferenz dauerhaft gemerkt",
+      actionOther: "Erinnerung geändert",
       cyclesRun: "Modul-Zyklen ausgeführt",
       vectorCount: "Gespeicherte Speichervektoren",
       avgCost: "Ø Tokens / Zyklus",

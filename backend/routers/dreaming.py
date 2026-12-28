@@ -13,8 +13,9 @@ Two audiences, strictly separated by privacy posture:
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Literal
+from typing import Any, Dict, List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -25,6 +26,8 @@ from universal_agentic_framework.config import load_core_config
 from universal_agentic_framework.memory.factory import build_memory_backend
 from universal_agentic_framework.orchestration.procedural_node import invalidate_procedural_cache
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/api",
     tags=["dreaming"],
@@ -32,6 +35,9 @@ router = APIRouter(
 )
 
 DREAMING_TASK_NAME = "dreaming"
+
+# Undoable actions that changed a memory which is still there (unlike delete/promote).
+_IN_PLACE_ACTIONS = ("lower_confidence", "anchor")
 
 # Lazily-built memory backend for the Qdrant mutations of resolve/undo. Built once
 # per process (connecting per request would be wasteful for these rare actions).
@@ -57,6 +63,15 @@ def _store(request: Request, name: str) -> Any:
 # --------------------------------------------------------------------------- #
 class ResolveConflictRequest(BaseModel):
     choice: Literal["keep_old", "accept_new", "depends"]
+
+
+def _memory_text(backend: Any, item: Dict[str, Any]) -> Any:
+    """What an undo entry is about. Confidence and belief changes don't store a copy of the
+    text, so it is read from the memory itself; None when that memory no longer exists."""
+    for state in (item.get("before_state"), item.get("after_state")):
+        if (state or {}).get("text"):
+            return str(state["text"])
+    return backend.read_memory_text(str(item["target_id"])) if item.get("target_id") else None
 
 
 def _require_persisted(ok: Any) -> None:
@@ -110,16 +125,25 @@ def resolve_conflict(
 
     semantic_id = resolved.get("semantic_memory_id")
     prior_conf = resolved.get("prior_confidence")
+    also_closed: List[str] = []
     try:
-        backend = _get_backend()
-        if body.choice == "keep_old" and semantic_id and prior_conf is not None:
-            # The established memory wins → restore its pre-drift confidence.
-            _require_persisted(
-                backend.update_metadata(str(semantic_id), {"confidence": float(prior_conf)})
-            )
-        elif body.choice == "accept_new" and semantic_id:
-            # The new info wins → the semantic was wrong; drop it.
-            backend.delete_memory(memory_id=str(semantic_id), user_id=user_id)
+        if body.choice != "depends" and semantic_id:
+            backend = _get_backend()
+            # Raises when the store is unreachable; None = the user deleted the memory.
+            exists = backend.read_memory_text(str(semantic_id)) is not None
+            if exists and body.choice == "accept_new":
+                # The new info wins → the semantic was wrong; drop it.
+                backend.delete_memory(memory_id=str(semantic_id), user_id=user_id)
+                exists = False
+            elif exists and prior_conf is not None:
+                # The established memory wins → restore its pre-drift confidence.
+                _require_persisted(
+                    backend.update_metadata(str(semantic_id), {"confidence": float(prior_conf)})
+                )
+            if not exists:
+                also_closed = conflict_store.close_for_memory(
+                    user_id=user_id, semantic_memory_id=str(semantic_id)
+                )
         # "depends" → leave the semantic as-is; the resolution row records the review.
     except Exception as exc:  # noqa: BLE001 — release the claim so the user can retry
         conflict_store.reopen(conflict_id=conflict_id, user_id=user_id)
@@ -135,7 +159,7 @@ def resolve_conflict(
         target_id=str(semantic_id) if semantic_id else None,
         after_state={"choice": body.choice},
     )
-    return {"status": "resolved", "choice": body.choice}
+    return {"status": "resolved", "choice": body.choice, "also_closed": also_closed}
 
 
 # --------------------------------------------------------------------------- #
@@ -195,9 +219,19 @@ def reject_procedural(
 @router.get("/memory/dreaming/audit")
 def list_audit(request: Request, user_id: str = Depends(current_user_id)) -> Dict[str, Any]:
     rows = _store(request, "memory_audit_store").list_reversible(user_id=user_id)
-    items = [
-        {
+    items = []
+    for r in rows:
+        try:
+            text = _memory_text(_get_backend(), r)
+        except Exception as exc:  # noqa: BLE001 — store unreachable: show the entry without its text
+            logger.warning("Undo entry text unavailable: %s", exc)
+            text = ""
+        # A changed memory that was deleted since then has nothing left to undo.
+        if text is None and r.get("action") in _IN_PLACE_ACTIONS:
+            continue
+        items.append({
             "audit_id": r["audit_id"],
+            "text": text or "",
             "cycle": r.get("cycle"),
             "action": r.get("action"),
             "target_kind": r.get("target_kind"),
@@ -206,9 +240,7 @@ def list_audit(request: Request, user_id: str = Depends(current_user_id)) -> Dic
             "after_state": r.get("after_state"),
             "created_at": r.get("created_at"),
             "reversible_until": r.get("reversible_until"),
-        }
-        for r in rows
-    ]
+        })
     return {"reversible": items}
 
 
@@ -241,6 +273,13 @@ def undo_action(
 
     try:
         backend = _get_backend()
+        if (
+            action in _IN_PLACE_ACTIONS
+            and target_id
+            and backend.read_memory_text(str(target_id)) is None
+        ):
+            # Stays claimed, so the entry leaves the list.
+            raise HTTPException(status_code=410, detail="The memory no longer exists")
         if action == "delete":
             # Re-insert the forgotten memory verbatim from its snapshot.
             text = str(before.get("text") or "")
@@ -254,6 +293,9 @@ def undo_action(
             )
         elif action == "promote" and target_id:
             backend.delete_memory(memory_id=str(target_id), user_id=user_id)
+            _store(request, "memory_conflict_store").close_for_memory(
+                user_id=user_id, semantic_memory_id=str(target_id)
+            )
             for src in after.get("source_episodic_ids") or []:
                 backend.update_metadata(str(src), {"epiphany_contributor": False})
         elif action == "anchor" and target_id:
@@ -273,6 +315,8 @@ def undo_action(
             if procedural is not None:
                 procedural.set_status(user_id=user_id, rule_key=str(target_id), status="reverted")
                 invalidate_procedural_cache(user_id)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001 — keep the undo window open for a retry
         audit_store.restore_reversible(
             audit_id=audit_id, user_id=user_id, reversible_until=reversible_until

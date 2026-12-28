@@ -12,6 +12,7 @@ const ACTION_KEY: Record<string, string> = {
   delete: "actionDelete",
   lower_confidence: "actionLowerConfidence",
   promote: "actionPromote",
+  anchor: "actionAnchor",
   propose: "actionPropose",
 };
 
@@ -86,7 +87,7 @@ export function MemoryUndoSection() {
         ) : (
           <ul className="space-y-2">
             {items.map((item) => {
-              const label = ACTION_KEY[item.action ?? ""] ?? "actionDelete";
+              const label = ACTION_KEY[item.action ?? ""] ?? "actionOther";
               const time = remaining(item.reversible_until);
               return (
                 <li
@@ -95,6 +96,9 @@ export function MemoryUndoSection() {
                 >
                   <div className="min-w-0">
                     <p className="text-sm text-foreground">{t(`dreaming.${label}`)}</p>
+                    {item.text && (
+                      <p className="break-words text-sm text-muted-foreground">{item.text}</p>
+                    )}
                     {time && (
                       <p className="text-xs text-muted-foreground">
                         {t("dreaming.expiresIn", { time })}

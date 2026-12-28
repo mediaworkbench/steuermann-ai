@@ -51,8 +51,8 @@ export function DissonanceQueueSection() {
     async (conflictId: string, choice: DreamConflictChoice) => {
       setBusy(conflictId);
       try {
-        await resolveDreamConflict(conflictId, choice);
-        setConflicts((prev) => prev.filter((c) => c.conflict_id !== conflictId));
+        const settled = [conflictId, ...(await resolveDreamConflict(conflictId, choice))];
+        setConflicts((prev) => prev.filter((c) => !settled.includes(c.conflict_id)));
         toast.success(t("dreaming.actionSuccess"));
       } catch {
         toast.error(t("dreaming.actionFailed"));

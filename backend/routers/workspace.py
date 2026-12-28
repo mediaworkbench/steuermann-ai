@@ -19,6 +19,7 @@ from backend.auth import CurrentUser, resolve_current_user
 from backend.single_user import require_api_access
 from backend.workspace_files import (
     ALLOWED_EXTENSIONS as _ALLOWED_EXTENSIONS,
+    EXT_TO_MIME as _EXT_TO_MIME,
     IMAGE_EXTENSIONS as _IMAGE_EXTENSIONS,
     WORKSPACE_MAX_FILE_BYTES as _WORKSPACE_MAX_FILE_BYTES,
     clean_filename,
@@ -451,6 +452,8 @@ def patch_document(
         document_id=document_id,
         user_id=effective_user_id,
         filename=new_filename,
+        # Text takes the type of its new extension; an image stays what its bytes are.
+        mime_type=None if ext in _IMAGE_EXTENSIONS else _EXT_TO_MIME.get(ext),
     )
     if not updated:
         raise HTTPException(status_code=500, detail="Failed to rename document")

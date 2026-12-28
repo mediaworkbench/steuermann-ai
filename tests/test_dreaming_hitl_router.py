@@ -52,6 +52,12 @@ class _FakeConflict:
                 return True
         return False
 
+    def close_for_memory(self, *, user_id, semantic_memory_id):
+        closed = [r for r in self.list_open(user_id) if r.get("semantic_memory_id") == semantic_memory_id]
+        for r in closed:
+            r["status"] = "resolved"
+        return [r["conflict_id"] for r in closed]
+
     def aggregate_metrics(self):
         opens = sum(1 for r in self.rows if r.get("status", "open") == "open")
         return {"total": len(self.rows), "by_status": {"open": opens}, "open": opens}
@@ -126,6 +132,10 @@ class _FakeRun:
 class _FakeBackend:
     def __init__(self) -> None:
         self.calls: List[tuple] = []
+        self.gone: set[str] = set()  # ids of memories that no longer exist
+
+    def read_memory_text(self, memory_id):
+        return None if memory_id in self.gone else f"text of {memory_id}"
 
     def update_metadata(self, mid, patch):
         self.calls.append(("update", mid, patch))
@@ -133,6 +143,7 @@ class _FakeBackend:
 
     def delete_memory(self, *, memory_id, user_id):
         self.calls.append(("delete", memory_id, user_id))
+        self.gone.add(memory_id)
 
     def restore_memory(self, user_id, *, text, metadata):
         self.calls.append(("restore", user_id, text))
@@ -379,3 +390,77 @@ def test_undo_anchor_reverts_to_episodic(monkeypatch):
         "cognitive_tier": "episodic", "anchored_preference": False,
         "source_episodic_ids": [], "epiphany_at": None, "confidence": 0.9,
     })]
+
+
+# --------------------------------------------------------------------------- #
+# The memory behind a question or an undo entry was deleted in the meantime
+# --------------------------------------------------------------------------- #
+def _two_questions_about_one_memory():
+    return _FakeConflict([
+        {"conflict_id": c, "user_id": "userA", "semantic_memory_id": "sem1",
+         "prior_confidence": 0.7, "choices": []}
+        for c in ("c1", "c2")
+    ])
+
+
+def test_keep_old_settles_all_questions_about_a_deleted_memory(monkeypatch):
+    conflict = _two_questions_about_one_memory()
+    client = _client(monkeypatch, conflict=conflict)
+    client._fake_backend.gone.add("sem1")
+    resp = client.post("/api/memory/dreaming/conflicts/c1/resolve", json={"choice": "keep_old"})
+    assert resp.status_code == 200 and resp.json()["also_closed"] == ["c2"]
+    assert client._fake_backend.calls == []
+    assert conflict.list_open("userA") == []
+
+
+def test_accept_new_settles_other_questions_about_the_replaced_memory(monkeypatch):
+    client = _client(monkeypatch, conflict=_two_questions_about_one_memory())
+    resp = client.post("/api/memory/dreaming/conflicts/c1/resolve", json={"choice": "accept_new"})
+    assert resp.json()["also_closed"] == ["c2"]
+    assert client.get("/api/memory/dreaming/conflicts").json()["conflicts"] == []
+
+
+def test_keep_old_leaves_other_questions_about_an_existing_memory_open(monkeypatch):
+    client = _client(monkeypatch, conflict=_two_questions_about_one_memory())
+    resp = client.post("/api/memory/dreaming/conflicts/c1/resolve", json={"choice": "keep_old"})
+    assert resp.json()["also_closed"] == []
+    assert [c["conflict_id"] for c in client.get("/api/memory/dreaming/conflicts").json()["conflicts"]] == ["c2"]
+
+
+class _UnreachableBackend(_FakeBackend):
+    def read_memory_text(self, memory_id):
+        raise ConnectionError("qdrant down")
+
+
+def test_unreachable_store_is_not_mistaken_for_a_deleted_memory(monkeypatch):
+    conflict = _two_questions_about_one_memory()
+    client = _client(monkeypatch, conflict=conflict, backend=_UnreachableBackend())
+    for choice in ("keep_old", "accept_new"):
+        resp = client.post("/api/memory/dreaming/conflicts/c1/resolve", json={"choice": choice})
+        assert resp.status_code == 502
+    assert len(conflict.list_open("userA")) == 2
+
+
+def _anchored():
+    return _FakeAudit([
+        {"audit_id": "anchor", "user_id": "userA", "cycle": "preference", "action": "anchor",
+         "target_id": "m1", "before_state": {"cognitive_tier": "episodic"},
+         "reversible_until": NOW + timedelta(days=5)},
+    ])
+
+
+def test_undo_feed_names_the_memory(monkeypatch):
+    client = _client(monkeypatch, audit=_anchored())
+    assert client.get("/api/memory/dreaming/audit").json()["reversible"][0]["text"] == "text of m1"
+    client = _client(monkeypatch, audit=_audit_rows())
+    assert client.get("/api/memory/dreaming/audit").json()["reversible"][0]["text"] == "old memory"
+    client = _client(monkeypatch, audit=_anchored(), backend=_UnreachableBackend())
+    assert client.get("/api/memory/dreaming/audit").json()["reversible"][0]["text"] == ""
+
+
+def test_undo_entry_of_a_deleted_memory_disappears(monkeypatch):
+    client = _client(monkeypatch, audit=_anchored())
+    client._fake_backend.gone.add("m1")
+    assert client.get("/api/memory/dreaming/audit").json()["reversible"] == []
+    assert client.post("/api/memory/dreaming/audit/anchor/undo").status_code == 410
+    assert client._fake_backend.calls == []

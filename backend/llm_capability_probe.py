@@ -140,6 +140,27 @@ class LLMCapabilityProbeRunner:
             results.append(self._probe_target(target))
         return results
 
+    def renew_native(self, store: Any) -> int:
+        """Refresh the results that let models use native tool calling before they expire.
+
+        Leaves alone what this check can't disprove: a model that wrote raw control tokens in
+        a real answer stays downgraded. Metadata the provider didn't report this time (it may
+        be offline) is kept. Returns the number of renewed models.
+        """
+        renewed = 0
+        for target in self._collect_targets():
+            if self._tool_mode(target) != "native":
+                continue
+            known = store.get_probe_result(self._profile_id, target.provider_id, target.model_name) or {}
+            known_metadata = known.get("metadata") or {}
+            if known_metadata.get("runtime_failure"):
+                continue
+            result = self._probe_target(target).model_dump()
+            result["metadata"] = {**known_metadata, **result["metadata"]}
+            store.upsert_probe_result(result)
+            renewed += 1
+        return renewed
+
     def reprobe_for_model(self, model_name: str) -> list[LLMCapabilityProbeResult]:
         """Reprobe only the targets whose model_name matches (curated reprobe).
 
@@ -209,12 +230,15 @@ class LLMCapabilityProbeRunner:
 
         return targets
 
-    def _probe_target(self, target: ProbeTarget) -> LLMCapabilityProbeResult:
+    @staticmethod
+    def _tool_mode(target: ProbeTarget) -> str:
         getter = getattr(target.provider, "get_tool_calling_mode", None)
         if callable(getter):
-            tool_mode = str(getter(target.model_name))
-        else:
-            tool_mode = str(getattr(target.provider, "tool_calling", "structured"))
+            return str(getter(target.model_name))
+        return str(getattr(target.provider, "tool_calling", "structured"))
+
+    def _probe_target(self, target: ProbeTarget) -> LLMCapabilityProbeResult:
+        tool_mode = self._tool_mode(target)
         api_base_raw = getattr(target.provider, "api_base", None)
         api_base = str(api_base_raw) if api_base_raw else None
         metadata: Dict[str, Any] = {

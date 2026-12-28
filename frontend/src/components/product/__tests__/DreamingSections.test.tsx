@@ -68,7 +68,7 @@ describe("DissonanceQueueSection", () => {
 
   it("renders open conflicts and resolves one", async () => {
     m.conflicts.mockResolvedValue([CONFLICT]);
-    m.resolve.mockResolvedValue(undefined);
+    m.resolve.mockResolvedValue([]);
     render(<DissonanceQueueSection />);
 
     expect(await screen.findByText("lives in Munich")).toBeInTheDocument();
@@ -77,6 +77,21 @@ describe("DissonanceQueueSection", () => {
     fireEvent.click(screen.getByText("dreaming.acceptNew"));
     await waitFor(() => expect(m.resolve).toHaveBeenCalledWith("c1", "accept_new"));
     await waitFor(() => expect(screen.queryByText("lives in Munich")).not.toBeInTheDocument());
+  });
+
+  it("also removes questions that were settled along with the answered one", async () => {
+    m.conflicts.mockResolvedValue([
+      CONFLICT,
+      { ...CONFLICT, conflict_id: "c2", contradiction_text: "moved to Rome" },
+      { ...CONFLICT, conflict_id: "c3", semantic_text: "likes tea", contradiction_text: "hates tea" },
+    ]);
+    m.resolve.mockResolvedValue(["c2"]);
+    render(<DissonanceQueueSection />);
+
+    fireEvent.click((await screen.findAllByText("dreaming.acceptNew"))[0]);
+    await waitFor(() => expect(screen.queryByText("moved to Rome")).not.toBeInTheDocument());
+    expect(screen.queryByText("moved to Berlin")).not.toBeInTheDocument();
+    expect(screen.getByText("hates tea")).toBeInTheDocument();
   });
 
   it("shows the empty state and has no a11y violations", async () => {
@@ -128,6 +143,7 @@ describe("ProceduralApprovalsSection", () => {
 describe("MemoryUndoSection", () => {
   const ITEM = {
     audit_id: "a1",
+    text: "old memory",
     cycle: "forgetting",
     action: "delete",
     target_kind: "episodic",
@@ -147,6 +163,21 @@ describe("MemoryUndoSection", () => {
     fireEvent.click(screen.getByText("dreaming.undoButton"));
     await waitFor(() => expect(m.undo).toHaveBeenCalledWith("a1"));
     await waitFor(() => expect(screen.queryByText("dreaming.actionDelete")).not.toBeInTheDocument());
+  });
+
+  it("says what happened to which memory", async () => {
+    m.audit.mockResolvedValue([
+      ITEM,
+      { ...ITEM, audit_id: "a2", action: "anchor", text: "The user is a vegetarian." },
+      { ...ITEM, audit_id: "a3", action: "something_new", text: "" },
+    ]);
+    render(<MemoryUndoSection />);
+
+    expect(await screen.findByText("old memory")).toBeInTheDocument();
+    expect(screen.getByText("dreaming.actionAnchor")).toBeInTheDocument();
+    expect(screen.getByText("The user is a vegetarian.")).toBeInTheDocument();
+    expect(screen.getByText("dreaming.actionOther")).toBeInTheDocument();
+    expect(screen.getAllByText("dreaming.actionDelete")).toHaveLength(1);
   });
 
   it("renders the empty state with no a11y violations", async () => {

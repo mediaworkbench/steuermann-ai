@@ -298,6 +298,17 @@ def test_procedural_promote_is_guarded_to_observing(db_pool, user_id):
     assert store.get(user_id, "format.bullets")["status"] == "rejected"
 
 
+def test_conflicts_about_a_deleted_memory_are_closed(db_pool, user_id):
+    store = MemoryConflictStore(db_pool)
+    ids = [
+        store.open_conflict(user_id=user_id, semantic_memory_id=sem, episodic_memory_id=epi)
+        for sem, epi in (("sem-1", "e1"), ("sem-1", "e2"), ("sem-2", "e3"))
+    ]
+    assert store.close_for_memory(user_id="intruder", semantic_memory_id="sem-1") == []
+    assert sorted(store.close_for_memory(user_id=user_id, semantic_memory_id="sem-1")) == sorted(ids[:2])
+    assert [c["conflict_id"] for c in store.list_open(user_id)] == [ids[2]]
+
+
 def test_conflict_open_is_idempotent_and_resolve_is_scoped(db_pool, user_id):
     store = MemoryConflictStore(db_pool)
     cid1 = store.open_conflict(

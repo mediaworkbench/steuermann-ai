@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -13,6 +14,8 @@ from universal_agentic_framework.config import load_core_config
 from universal_agentic_framework.memory import MemoryDeleteBackend, MemoryRatingBackend
 from universal_agentic_framework.memory.factory import build_memory_backend
 from universal_agentic_framework.monitoring.metrics import track_memory_rated_after_retrieval
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/memories",
@@ -249,6 +252,7 @@ def rate_memory(
 @router.delete("/{memory_id}")
 def delete_memory(
     memory_id: str,
+    request: Request,
     user_id: str = Depends(current_user_id),
 ):
     cfg = load_core_config()
@@ -271,5 +275,13 @@ def delete_memory(
         backend.delete_memory(memory_id=memory_id, user_id=user_id)
     except PermissionError:
         raise HTTPException(status_code=403, detail="Memory does not belong to user")
+
+    # Open "keep or replace this memory?" questions about it are settled.
+    conflicts = getattr(request.app.state, "memory_conflict_store", None)
+    if conflicts is not None:
+        try:
+            conflicts.close_for_memory(user_id=user_id, semantic_memory_id=memory_id)
+        except Exception as exc:  # noqa: BLE001 — the memory is deleted; resolving copes with it
+            logger.warning("Could not close conflicts of deleted memory: %s", exc)
 
     return {"status": "ok", "memory_id": memory_id, "deleted": True}

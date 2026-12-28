@@ -204,3 +204,17 @@ def test_memory_stats_summary(client):
     body = response.json()
     assert body["totals"]["memories"] == 1
     assert "rated_coverage" in body["ratios"]
+
+
+def test_deleting_a_memory_settles_its_open_questions(client):
+    test_client, _ = client
+    closed = []
+
+    class _Conflicts:
+        def close_for_memory(self, *, user_id, semantic_memory_id):
+            closed.append((user_id, semantic_memory_id))
+            raise RuntimeError("database down")  # must not fail the deletion
+
+    test_client.app.state.memory_conflict_store = _Conflicts()
+    assert test_client.delete("/api/memories/mem-1").status_code == 200
+    assert closed == [("u1", "mem-1")]

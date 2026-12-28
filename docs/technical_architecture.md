@@ -619,7 +619,7 @@ Tiers map to storage as follows:
 
 **Data contracts (Postgres, `backend/db.py`, mirroring `CoOccurrenceEdgeStore`):** `procedural_overrides` (PK `(user_id, rule_key)`), `memory_conflicts` (`UNIQUE(user_id, semantic_memory_id, episodic_memory_id)`, idempotent `open_conflict`), `memory_audit_log` (`before/after_state`, `reversible_until`, `last_cycle_run`). Every read filters `user_id`; each store's `aggregate_metrics()` is COUNT/GROUP-BY only (no text/ids) for the admin dashboard.
 
-**Human-in-the-loop (`backend/routers/dreaming.py`):** user-scoped handlers take `user_id` from the session only (never the body) — conflicts list/resolve, procedural approve/reject, audit list/undo — surfaced on `/settings/memory-dreaming`. Admin `/api/admin/dreaming-metrics` (→ `/admin/dreaming-metrics`) returns only aggregate counts (cycles run, vector count, token cost, pending resolutions, deletion/promotion rates), structurally PII-safe. Cross-user access returns 404 (no existence leak).
+**Human-in-the-loop (`backend/routers/dreaming.py`):** user-scoped handlers take `user_id` from the session only (never the body) — conflicts list/resolve, procedural approve/reject, audit list/undo (entries name their memory; questions and entries about a deleted memory are closed) — surfaced on `/settings/memory-dreaming`. Admin `/api/admin/dreaming-metrics` (→ `/admin/dreaming-metrics`) returns only aggregate counts (cycles run, vector count, token cost, pending resolutions, deletion/promotion rates), structurally PII-safe. Cross-user access returns 404 (no existence leak).
 
 ---
 

@@ -1,9 +1,11 @@
 """Tests for shared vision utility helpers."""
 
 import base64
+import io
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from universal_agentic_framework.tools.vision_utils import (
     _build_data_url,
@@ -89,3 +91,59 @@ class TestBuildRequestPayload:
     def test_temperature_string_converted_to_float(self):
         payload = _build_request_payload("m", "0.3", "p", "data:", 128)
         assert isinstance(payload["temperature"], float)
+
+
+# --- Pictures are made readable for the vision model -------------------------------------
+_RED, _BLUE = (220, 20, 20), (20, 20, 220)
+
+
+def _encode(img, fmt, **kwargs) -> bytes:
+    out = io.BytesIO()
+    img.save(out, format=fmt, **kwargs)
+    return out.getvalue()
+
+
+def _sent(data: bytes, mime: str):
+    head, payload = _build_data_url(data, mime).split(",", 1)
+    raw = base64.b64decode(payload)
+    return head, raw, Image.open(io.BytesIO(raw))
+
+
+def _two_colored():
+    """Red on top, blue below."""
+    img = Image.new("RGB", (40, 80), _BLUE)
+    img.paste(_RED, (0, 0, 40, 40))
+    return img
+
+
+@pytest.mark.parametrize("orientation,turn", [(3, Image.Transpose.ROTATE_180), (6, Image.Transpose.ROTATE_90)])
+def test_phone_photos_are_turned_upright(orientation, turn):
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    data = _encode(_two_colored().transpose(turn), "JPEG", exif=exif)
+    head, _raw, img = _sent(data, "image/jpeg")
+    assert head == "data:image/jpeg;base64" and img.size == (40, 80)
+    assert img.getpixel((20, 10))[0] > 150 and img.getpixel((20, 70))[2] > 150
+    assert img.getexif().get(0x0112, 1) == 1  # not turned a second time
+
+
+@pytest.mark.parametrize("fmt", ["WEBP", "GIF"])
+def test_other_formats_become_png(fmt):
+    head, _raw, img = _sent(_encode(_two_colored(), fmt), f"image/{fmt.lower()}")
+    assert head == "data:image/png;base64" and img.format == "PNG"
+
+
+@pytest.mark.parametrize("ink,background", [((0, 0, 0), (255, 255, 255)), ((255, 255, 255), (0, 0, 0))])
+def test_writing_on_transparent_background_stays_visible(ink, background):
+    img = Image.new("RGBA", (60, 60), (0, 0, 0, 0))
+    img.paste((*ink, 255), (20, 20, 40, 40))
+    _head, _raw, sent = _sent(_encode(img, "PNG"), "image/png")
+    assert sent.getpixel((30, 30)) == ink and sent.getpixel((2, 2)) == background
+
+
+def test_ordinary_and_unreadable_pictures_are_sent_unchanged():
+    data = _encode(_two_colored(), "PNG")
+    assert _sent(data, "image/png")[1] == data
+    # The real format counts, not the file name.
+    assert _sent(data, "image/jpeg")[0] == "data:image/png;base64"
+    assert _build_data_url(b"no picture", "image/webp").startswith("data:image/webp;base64,")

@@ -738,7 +738,7 @@ sessions rather than waiting for the 7-day token to expire. `SESSION_EPOCH` (the
 deployment-scoped equivalent for forcing a global re-login on redeploy; rotating `AUTH_SESSION_SECRET`
 achieves the same with no config.
 
-LLM capability probing defaults to enabled. Use `LLM_CAPABILITY_PROBE_ENABLED=false` to disable probing globally, or `LLM_CAPABILITY_PROBE_ON_STARTUP=false` to keep probing enabled but skip the automatic startup probe.
+LLM capability probing defaults to enabled. Use `LLM_CAPABILITY_PROBE_ENABLED=false` to disable probing globally, or `LLM_CAPABILITY_PROBE_ON_STARTUP=false` to keep probing enabled but skip the automatic startup probe. Results count for `LLM_CAPABILITY_PROBE_TTL_SECONDS` (default 3600); for models set to `native`, FastAPI renews them at half that time. A model that wrote raw control tokens in a real answer stays on `structured` until the next start.
 
 **Chat/Workspace notes:**
 

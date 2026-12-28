@@ -140,6 +140,19 @@ describe("SettingsPanel (user controls)", () => {
     });
   });
 
+  test("the first click switches off a tool that has no saved choice", async () => {
+    const onSave = jest.fn().mockResolvedValue(true);
+    render(<SettingsPanel settings={{ ...BASE_SETTINGS, tool_toggles: {} }} loading={false} onSave={onSave} />);
+
+    await screen.findByText("Web Search");
+    fireEvent.click(screen.getByRole("checkbox", { name: /web search/i }));
+    fireEvent.click(screen.getByText("settingsPanel.saveSettings"));
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ tool_toggles: { web_search_mcp: false } }))
+    );
+  });
+
   test("hides tools not allowed for the user's role", async () => {
     const restricted = { ...BASE_SETTINGS, allowed_tools: ["calculator_tool"] };
     render(<SettingsPanel settings={restricted} loading={false} onSave={jest.fn()} />);

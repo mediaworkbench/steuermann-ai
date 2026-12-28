@@ -1972,6 +1972,22 @@ class MemoryConflictStore:
             conn.commit()
         return dict(row) if row else None
 
+    def close_for_memory(self, *, user_id: str, semantic_memory_id: str) -> list[str]:
+        """Close the open conflicts about a memory that no longer exists: there is nothing
+        left to keep or replace. Returns the closed ids."""
+        statement = """
+            UPDATE memory_conflicts
+            SET status = 'resolved', resolution = %s, updated_at = NOW()
+            WHERE user_id = %s AND semantic_memory_id = %s AND status = 'open'
+            RETURNING conflict_id;
+        """
+        with self._db_pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(statement, (extras.Json({"choice": "memory_gone"}), user_id, semantic_memory_id))
+                closed = [str(row[0]) for row in cur.fetchall()]
+            conn.commit()
+        return closed
+
     def reopen(self, *, conflict_id: str, user_id: str) -> bool:
         """Undo a claim made by ``resolve`` when its memory action failed."""
         statement = """
@@ -3101,10 +3117,14 @@ class WorkspaceDocumentStore:
                 row = cur.fetchone()
         return _normalize_version_row(dict(row)) if row else None
 
-    def rename_document(self, document_id: str, user_id: str, filename: str) -> Optional[Dict[str, Any]]:
+    def rename_document(
+        self, document_id: str, user_id: str, filename: str, mime_type: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        """Rename a document; ``mime_type`` also changes its type (None keeps it)."""
         statement = """
             UPDATE workspace_documents
             SET filename = %s,
+                mime_type = COALESCE(%s, mime_type),
                 updated_at = NOW()
             WHERE id = %s AND user_id = %s
             RETURNING id, user_id, filename, stored_path, mime_type,
@@ -3113,7 +3133,7 @@ class WorkspaceDocumentStore:
         """
         with self._db_pool.connection() as conn:
             with conn.cursor(cursor_factory=extras.RealDictCursor) as cur:
-                cur.execute(statement, (filename, document_id, user_id))
+                cur.execute(statement, (filename, mime_type, document_id, user_id))
                 row = cur.fetchone()
             conn.commit()
         return _normalize_workspace_document_row(row) if row else None

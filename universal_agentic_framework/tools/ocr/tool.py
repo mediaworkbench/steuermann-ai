@@ -1,5 +1,6 @@
 """OCR tool — extract text from images using the configured vision model."""
 
+import asyncio
 
 import httpx
 import structlog
@@ -100,7 +101,7 @@ class OcrTool(BaseTool):
             if len(image_bytes) > self.max_image_bytes:
                 return f"Error: Image is too large ({len(image_bytes):,} bytes; limit is {self.max_image_bytes:,} bytes)."
 
-            data_url = _build_data_url(image_bytes, mime_type)
+            data_url = await asyncio.to_thread(_build_data_url, image_bytes, mime_type)
             payload = _build_request_payload(
                 model_id, temperature, "Extract all text from this image.", data_url,
                 max_tokens=4096, system_prompt=_SYSTEM_PROMPT,
