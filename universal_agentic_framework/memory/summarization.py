@@ -6,7 +6,7 @@ and maintain conversation history efficiently.
 
 import logging
 from typing import Dict, List, Optional, Any
-from datetime import datetime, timedelta
+from datetime import datetime
 import uuid
 
 logger = logging.getLogger(__name__)

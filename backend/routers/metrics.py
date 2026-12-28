@@ -5,7 +5,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, Query
 
-from backend.prometheus_client import PrometheusClient, extract_value, extract_values_dict
+from backend.prometheus_client import PrometheusClient, extract_value
 from backend.single_user import require_api_access
 
 

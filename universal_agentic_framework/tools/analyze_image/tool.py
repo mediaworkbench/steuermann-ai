@@ -1,6 +1,5 @@
 """Vision model image analysis tool."""
 
-from typing import Optional
 
 import httpx
 import structlog

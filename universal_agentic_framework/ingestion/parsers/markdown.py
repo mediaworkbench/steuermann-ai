@@ -2,7 +2,6 @@
 
 from pathlib import Path
 from typing import Dict, Any
-import markdown
 
 from universal_agentic_framework.ingestion.parsers.base import DocumentParser
 

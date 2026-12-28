@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, Field, HttpUrl, PositiveInt, conint, confloat, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, Field, PositiveInt, conint, confloat, ConfigDict, field_validator, model_validator
 
 from universal_agentic_framework.llm.provider_registry import normalize_model_id
 

@@ -10,10 +10,9 @@ Implements compression/decompression for cached data:
 import gzip
 import json
 import logging
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Tuple
 from dataclasses import dataclass
 
-from universal_agentic_framework.monitoring.metrics import track_cache_operation
 
 logger = logging.getLogger(__name__)
 

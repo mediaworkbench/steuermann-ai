@@ -15,7 +15,6 @@ from langchain_core.exceptions import (
 )
 
 from universal_agentic_framework.llm.factory import LLMFactory, build_chat_model
-from universal_agentic_framework.llm.provider_registry import normalize_model_id
 
 # Local servers report an overflowing prompt as a plain 400 text, not with OpenAI's
 # ``context_length_exceeded`` code — match the usual phrasings as well.

@@ -38,7 +38,6 @@ See: docs/technical_architecture.md (Memory Architecture) for full memory layer 
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 from typing import Annotated, Any, Dict, List, Optional, Tuple, TypedDict
@@ -1843,7 +1842,6 @@ def node_generate_response(state: GraphState) -> GraphState:
             f"{sources_instruction}"
         )
 
-    workspace_docs_raw = state.get("workspace_documents") or []
     workspace_document_context = state.get("workspace_document_context") or []
     # Key off the document the adapter actually selected for writeback (exactly one
     # eligible text doc, or a new file) so the prompt injection and the adapter's save
@@ -1853,7 +1851,7 @@ def node_generate_response(state: GraphState) -> GraphState:
         system_prompt += _workspace_writeback_instructions(writeback_doc_state)
     
     # Build messages in proper chat format for LangChain
-    from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
+    from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
     all_msgs = state.get("messages") or []
 

@@ -2,8 +2,6 @@
 
 import io
 import json
-from pathlib import Path
-from typing import Optional
 
 import httpx
 import structlog

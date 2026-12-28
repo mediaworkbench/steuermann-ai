@@ -1,6 +1,5 @@
 """OCR tool — extract text from images using the configured vision model."""
 
-from typing import ClassVar, Optional
 
 import httpx
 import structlog

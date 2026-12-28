@@ -10,9 +10,8 @@ Temporal decay ensures older memories become less prominent over time.
 """
 
 import math
-import time
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import logging
 
 logger = logging.getLogger(__name__)

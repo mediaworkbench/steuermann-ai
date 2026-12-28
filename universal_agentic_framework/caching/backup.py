@@ -5,7 +5,6 @@ and data migration scenarios.
 """
 
 import logging
-import os
 import httpx
 from pathlib import Path
 from typing import List, Dict, Any, Optional
@@ -15,7 +14,6 @@ logger = logging.getLogger(__name__)
 
 try:
     from qdrant_client import QdrantClient
-    from qdrant_client.models import SnapshotDescription
     HAS_QDRANT = True
 except ImportError:
     HAS_QDRANT = False

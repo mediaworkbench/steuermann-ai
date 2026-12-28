@@ -9,9 +9,8 @@ Implements various eviction strategies:
 
 import time
 import logging
-from typing import Any, Dict, List, Tuple, Optional
+from typing import Any, Dict, List, Optional
 from abc import ABC, abstractmethod
-from collections import OrderedDict
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)

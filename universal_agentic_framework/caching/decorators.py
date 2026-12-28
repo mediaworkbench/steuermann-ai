@@ -1,6 +1,5 @@
 """Decorators for caching integration in handler functions."""
 
-import asyncio
 import functools
 import logging
 from typing import Callable, Optional, Any

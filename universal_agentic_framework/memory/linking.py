@@ -47,7 +47,7 @@ from __future__ import annotations
 import structlog
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Protocol, Set, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Tuple
 
 logger = structlog.get_logger(__name__)
 
