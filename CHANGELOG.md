@@ -5,6 +5,10 @@
 - feature: the assistant can write into new workspace files ("write your last answer into a markdown file", "save this as notes.csv"); the file opens in the editor, and follow-up requests edit it.
 - fix: asking to save something as a new file no longer overwrites a document used earlier in the conversation, and an answer cut off by the model's output limit is never saved into a document.
 - fix: knowledge-base query rewriting now works with reasoning models; it used to spend its whole token budget on thinking and silently search with the original question.
+- fix: file tools (spreadsheet, image, OCR, …) now receive the paths of the user's files in every tool-calling mode; in native and ReAct mode they could not open them.
+- fix: in ReAct mode the model now sees each tool's arguments; it used to guess their names, and a wrong guess was silently ignored.
+- fix: the vision tools can load images from sites that reject default HTTP clients, such as Wikimedia.
+- chore: removed the unused cache scheduler and its never-filled `cache_size_bytes` metric.
 - docs: the README now describes Steuermann as a runtime for agentic applications instead of multi-agent ones.
 - chore: removed the unused conversation-scoped workspace actions (`workspace_action`, the per-conversation scratch folder and its endpoints, tables and metrics); `CHAT_WORKSPACE_ENABLED` and `CHAT_WORKSPACE_RETENTION_HOURS` are gone, `CHAT_WORKSPACE_ROOT` still sets where workspace documents are stored.
 - chore: model IDs are now the provider's own IDs (e.g. `google/gemma-4-e4b`) without LiteLLM's `openai/` prefix; stored model preferences were reset.

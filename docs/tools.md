@@ -153,7 +153,7 @@ Computes exact aggregates over workspace CSV/spreadsheet files and **JSON lists 
 
 **Numeric coercion:** Tolerant of `1.234,56` (DE) and `1,234.56` (EN) formats, plus leading currency symbols (`€`, `$`, `£`).
 
-**File access:** The tool receives the file's absolute `stored_path` via the structured tool-calling node's system prompt (C0 injection). It validates the path is inside the workspace root (`CHAT_WORKSPACE_ROOT`) before reading — paths outside are rejected. **Structured mode only** in v1 (native/react don't inject the path; known limitation).
+**File access:** The tool receives the file's absolute `stored_path` via the tool-calling node's system prompt (native, structured and react mode). It validates the path is inside the workspace root (`CHAT_WORKSPACE_ROOT`) before reading — paths outside are rejected.
 
 **Intent boost triggers (gated on a CSV or JSON workspace doc being present):** "sum", "total", "average", "mean", "count", "group by", "filter", "how many rows", "how many entries", "value counts", "head", "tail", "unique", "Summe", "Durchschnitt", "Mittelwert", "wie viele Zeilen", "Spalte auswerten", "CSV auswerten", "Tabelle auswerten", "gruppieren", "filtern".
 

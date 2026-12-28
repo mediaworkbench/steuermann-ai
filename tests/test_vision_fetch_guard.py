@@ -112,3 +112,25 @@ async def test_async_fetch_applies_the_same_guard():
         assert await afetch_image_url(client, "https://cdn.example.com/a.png", 1024) == (b"\x89PNG", "image/png")
         with pytest.raises(ValueError, match="non-public"):
             await afetch_image_url(client, "http://qdrant:6333/", 1024)
+
+
+async def _afetch(handler) -> None:
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await afetch_image_url(client, "https://cdn.example.com/a.png", 1024)
+
+
+@pytest.mark.asyncio
+async def test_requests_do_not_use_the_http_library_user_agent():
+    """Wikimedia and others answer 403 to ``python-httpx/x.y``."""
+    agents = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        agents.append(request.headers["user-agent"])
+        return _png(request)
+
+    with _client(handler) as client:
+        fetch_image_url(client, "https://cdn.example.com/a.png", 1024)
+    await _afetch(handler)
+
+    assert len(agents) == 2
+    assert not any("httpx" in agent for agent in agents)

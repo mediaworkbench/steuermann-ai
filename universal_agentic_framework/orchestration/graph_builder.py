@@ -101,7 +101,7 @@ from universal_agentic_framework.orchestration.helpers import (
     record_tool_error,
     build_attachment_context_block,
     build_workspace_document_context_block,
-    build_workspace_tool_paths,
+    build_tool_files_context,
     build_context_manifest,
     allocate_token_budgets,
     context_item_need,
@@ -723,6 +723,24 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
     return state
 
 
+def _tool_args_description(tool: Any) -> str:
+    """The tool's argument schema as text for prompt-based tool calling ("" if it has none)."""
+    schema = getattr(tool, "args_schema", None)
+    if not schema:
+        return ""
+    try:
+        if hasattr(schema, "model_json_schema"):
+            return json.dumps(schema.model_json_schema(), indent=2)
+        if hasattr(schema, "schema"):
+            return json.dumps(schema.schema(), indent=2)
+    except Exception:
+        if hasattr(schema, "model_fields"):
+            return str(schema.model_fields)
+        if hasattr(schema, "__fields__"):
+            return str(schema.__fields__)
+    return ""
+
+
 def node_call_tools_native(state: GraphState) -> GraphState:
     """Layer 2 (native): Bind candidate tools to LLM, let model decide which to call.
 
@@ -786,8 +804,14 @@ def node_call_tools_native(state: GraphState) -> GraphState:
 
             # Build messages for the tool-calling invocation. Recent history is included so
             # referential args (e.g. a city named a turn earlier) can be resolved.
+            files_section = build_tool_files_context(
+                state.get("attachments"), state.get("workspace_documents")
+            )
             messages = [
-                SystemMessage(content="You are a helpful assistant. Use the provided tools when they help answer the user's question."),
+                SystemMessage(content=(
+                    "You are a helpful assistant. Use the provided tools when they help answer the user's question."
+                    f"{files_section}"
+                )),
                 *_recent_history_for_tool_calling(state.get("messages", [])),
                 HumanMessage(content=user_msg),
             ]
@@ -1019,22 +1043,7 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
             for tool in tools:
                 name = getattr(tool, "name", "unknown")
                 desc = getattr(tool, "description", "")
-                schema = getattr(tool, "args_schema", None)
-                args_desc = ""
-                if schema:
-                    try:
-                        if hasattr(schema, "model_json_schema"):
-                            args_desc = json.dumps(schema.model_json_schema(), indent=2)
-                        elif hasattr(schema, "schema"):
-                            args_desc = json.dumps(schema.schema(), indent=2)
-                    except Exception:
-                        if hasattr(schema, "model_fields"):
-                            args_desc = str(schema.model_fields)
-                        elif hasattr(schema, "__fields__"):
-                            args_desc = str(schema.__fields__)
-                        else:
-                            args_desc = ""
-                tool_schemas.append(f"- {name}: {desc}\n  Args: {args_desc}")
+                tool_schemas.append(f"- {name}: {desc}\n  Args: {_tool_args_description(tool)}")
 
             tool_block = "\n".join(tool_schemas)
             # When the user clearly wants a tool (web search or high-confidence candidate),
@@ -1046,11 +1055,9 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
                 if force_tool_use
                 else "If no tool is needed, respond normally in plain text."
             )
-            attachment_block, _ = build_attachment_context_block(state.get("attachments") or [])
-            attachment_section = f"\n\n{attachment_block}" if attachment_block else ""
-
-            csv_paths_block = build_workspace_tool_paths(state.get("workspace_documents") or [])
-            csv_paths_section = f"\n\n{csv_paths_block}" if csv_paths_block else ""
+            files_section = build_tool_files_context(
+                state.get("attachments"), state.get("workspace_documents")
+            )
 
             system_content = (
                 "You are a helpful assistant with access to tools.\n"
@@ -1058,8 +1065,7 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
                 '{"tool": "<tool_name>", "args": {<arguments>}}\n'
                 f"{tool_footer}\n\n"
                 f"Available tools:\n{tool_block}"
-                f"{attachment_section}"
-                f"{csv_paths_section}"
+                f"{files_section}"
             )
 
             # Recent history lets the model resolve referential args (e.g. a city named a
@@ -1262,8 +1268,14 @@ def node_call_tools_react(state: GraphState) -> GraphState:
             for tool in tools:
                 name = getattr(tool, "name", "unknown")
                 desc = getattr(tool, "description", "").split("\n")[0]
-                tool_descs.append(f"- {name}: {desc}")
+                # Without the schema the model guesses argument names; unknown ones are
+                # stripped, so the tool would silently run with its defaults.
+                tool_descs.append(f"- {name}: {desc}\n  Args: {_tool_args_description(tool)}")
             tool_block = "\n".join(tool_descs)
+
+            files_section = build_tool_files_context(
+                state.get("attachments"), state.get("workspace_documents")
+            )
 
             react_prompt = (
                 "Answer the user's question using the available tools.\n"
@@ -1274,6 +1286,7 @@ def node_call_tools_react(state: GraphState) -> GraphState:
                 "... (repeat if needed)\n"
                 "Final Answer: <your answer to the user>\n\n"
                 f"Available tools:\n{tool_block}"
+                f"{files_section}"
             )
 
             # Recent history lets the model resolve referential args (e.g. a city named a

@@ -1,7 +1,6 @@
 """Heartbeat scheduler — one global beat, embedded in the LangGraph service.
 
-Mirrors ``caching/scheduler.py`` (``CacheScheduler``): a plain in-memory
-``AsyncIOScheduler`` running inside the uvicorn event loop. Two jobs:
+A plain in-memory ``AsyncIOScheduler`` running inside the uvicorn event loop. Two jobs:
 
 * ``heartbeat_beat`` — fires every *N* minutes and *enqueues* this beat's work
   (one item per ``global`` task, one per active user for ``per_user`` tasks); a

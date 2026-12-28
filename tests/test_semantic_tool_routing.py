@@ -1174,3 +1174,64 @@ def test_respond_writeback_prompt_includes_raw_csv_instruction(mock_config, mock
     system_prompt_md = fake_model2.invocations[0][0].content
     assert "WORKSPACE WRITEBACK MODE" in system_prompt_md
     assert "raw CSV only" not in system_prompt_md
+
+
+@pytest.mark.parametrize(
+    "node", [node_call_tools_native, node_call_tools_structured, node_call_tools_react]
+)
+@patch("universal_agentic_framework.orchestration.graph_builder.get_model")
+@patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
+def test_every_tool_mode_tells_the_model_where_the_files_are(mock_config, mock_model_factory, node):
+    set_mock_config(mock_config)
+    prompts = []
+
+    class RecordingModel:
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages):
+            prompts.append(messages[0].content)
+            return SimpleNamespace(content="Final Answer: done.", tool_calls=[])
+
+    mock_model_factory.return_value = RecordingModel()
+
+    node({
+        "messages": [{"role": "user", "content": "sum the amounts"}],
+        "candidate_tools": [{"tool": _CaptureExtractTool(), "name": "extract_webpage_mcp", "score": 0.5}],
+        "attachments": [
+            {"original_name": "photo.png", "mime_type": "image/png", "stored_path": "/ws/u1/photo.png"}
+        ],
+        "workspace_documents": [
+            {"filename": "sales.csv", "mime_type": "text/csv", "stored_path": "/ws/u1/sales.csv"}
+        ],
+        "language": "en",
+    })
+
+    assert "Path: /ws/u1/photo.png" in prompts[0]
+    assert "Path: /ws/u1/sales.csv" in prompts[0]
+
+
+@pytest.mark.parametrize("node", [node_call_tools_structured, node_call_tools_react])
+@patch("universal_agentic_framework.orchestration.graph_builder.get_model")
+@patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
+def test_prompt_based_modes_list_tool_arguments(mock_config, mock_model_factory, node):
+    """A guessed argument name is stripped, so the tool would silently run with defaults."""
+    from universal_agentic_framework.tools.csv_analyze.tool import CsvAnalyzeTool
+
+    set_mock_config(mock_config)
+    prompts = []
+
+    class RecordingModel:
+        def invoke(self, messages):
+            prompts.append(messages[0].content)
+            return SimpleNamespace(content="Final Answer: done.")
+
+    mock_model_factory.return_value = RecordingModel()
+
+    node({
+        "messages": [{"role": "user", "content": "average amount"}],
+        "candidate_tools": [{"tool": CsvAnalyzeTool(), "name": "csv_analyze_tool", "score": 0.5}],
+        "language": "en",
+    })
+
+    assert '"aggregation"' in prompts[0]

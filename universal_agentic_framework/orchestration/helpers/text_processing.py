@@ -501,8 +501,8 @@ def build_context_manifest(
 def build_workspace_tool_paths(workspace_documents: List[Dict[str, Any]]) -> str:
     """Build a system-prompt section listing CSV / JSON workspace docs with their stored paths.
 
-    Used by the structured tool-calling node so the model can pass the correct
-    file_path argument to csv_analyze_tool.
+    Part of ``build_tool_files_context``, so the model can pass the correct file_path
+    argument to csv_analyze_tool.
     """
     data_docs = [d for d in (workspace_documents or []) if is_data_file_doc(d)]
     if not data_docs:
@@ -525,6 +525,21 @@ def build_workspace_tool_paths(workspace_documents: List[Dict[str, Any]]) -> str
     )
     lines.append("=== END DATA FILE WORKSPACE DOCUMENTS ===")
     return "\n".join(lines)
+
+
+def build_tool_files_context(
+    attachments: Optional[List[Dict[str, Any]]],
+    workspace_documents: Optional[List[Dict[str, Any]]],
+) -> str:
+    """This turn's files for a tool-calling system prompt: attachments (images with their
+    stored path) plus data-file workspace documents with theirs.
+
+    Shared by the native, structured and react nodes: without it the model has no valid
+    path to pass to a file tool. Returns "" or a section led by a blank line.
+    """
+    attachment_block, _ = build_attachment_context_block(attachments or [])
+    sections = [attachment_block, build_workspace_tool_paths(workspace_documents or [])]
+    return "".join(f"\n\n{section}" for section in sections if section)
 
 
 def latest_user_message(messages: Optional[List[Dict[str, Any]]]) -> str:

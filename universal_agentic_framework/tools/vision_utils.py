@@ -12,6 +12,8 @@ from urllib.parse import urljoin, urlsplit
 
 # Redirect hops followed (each one re-validated) when fetching a remote image.
 _MAX_IMAGE_REDIRECTS = 3
+# Some hosts (e.g. Wikimedia) answer 403 to an HTTP library's default User-Agent.
+_IMAGE_REQUEST_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; ImageFetcher/1.0)"}
 
 
 class ImageTooLargeError(ValueError):
@@ -68,7 +70,9 @@ def fetch_image_url(client: Any, url: str, max_bytes: int) -> tuple[bytes, str]:
     instead of being buffered whole. Returns ``(bytes, mime_type)``."""
     for _ in range(_MAX_IMAGE_REDIRECTS + 1):
         _assert_public_url(url)
-        with client.stream("GET", url, follow_redirects=False) as response:
+        with client.stream(
+            "GET", url, headers=_IMAGE_REQUEST_HEADERS, follow_redirects=False
+        ) as response:
             if response.is_redirect:
                 url = urljoin(url, response.headers.get("location", ""))
                 continue
@@ -89,7 +93,9 @@ async def afetch_image_url(client: Any, url: str, max_bytes: int) -> tuple[bytes
     """Async twin of :func:`fetch_image_url` for an ``httpx.AsyncClient``."""
     for _ in range(_MAX_IMAGE_REDIRECTS + 1):
         await asyncio.to_thread(_assert_public_url, url)  # DNS lookup off the event loop
-        async with client.stream("GET", url, follow_redirects=False) as response:
+        async with client.stream(
+            "GET", url, headers=_IMAGE_REQUEST_HEADERS, follow_redirects=False
+        ) as response:
             if response.is_redirect:
                 url = urljoin(url, response.headers.get("location", ""))
                 continue
