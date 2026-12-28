@@ -453,7 +453,7 @@ def test_config_contract_check_detects_flag_drift(tmp_path: Path, monkeypatch: p
         "policies": {"docs_mutation": "disabled", "manual_config_editing": "supported", "ingest_interface": "steuermann_ingest_only", "json_output_stability": "required"},
         "severity_policy": {"blocking": "error", "advisory": "warning"},
         "profile_safety": {
-            "allowed_core_prefixes": ["profile.language", "profile.locale", "profile.timezone", "profile.supported_languages", "llm", "prompts", "tool_routing", "rag", "tokens", "memory.embeddings", "memory.retention"],
+            "allowed_core_prefixes": ["profile.language", "profile.locale", "profile.timezone", "profile.supported_languages", "llm", "prompts", "tool_routing", "rag", "tokens", "memory.embeddings"],
             "disallowed_feature_flags": ["authentication"],  # missing ingestion_service, monitoring
         },
     }
@@ -506,7 +506,6 @@ def test_config_contract_check_detects_bundle_compatibility_drift(
                 "rag",
                 "tokens",
                 "memory.embeddings",
-                "memory.retention",
             ],
             "disallowed_feature_flags": ["authentication", "ingestion_service", "monitoring"],
         },
@@ -564,7 +563,6 @@ def test_config_contract_check_detects_mutator_surface_drift(
                 "rag",
                 "tokens",
                 "memory.embeddings",
-                "memory.retention",
             ],
             "disallowed_feature_flags": ["authentication", "ingestion_service", "monitoring"],
         },
@@ -859,7 +857,6 @@ def test_docs_check_classifies_bundle_compat_drift_domain(
                         "rag",
                         "tokens",
                         "memory.embeddings",
-                        "memory.retention",
                     ],
                     "disallowed_feature_flags": ["authentication", "ingestion_service", "monitoring"],
                 },

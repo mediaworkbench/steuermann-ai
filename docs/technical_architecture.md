@@ -724,7 +724,7 @@ The framework uses a **three-tier tool selection architecture** that combines se
 **Layer 2 — Model-Driven Tool Calling (configurable per provider):**
 
 - `native`: Tools bound via `bind_tools()` — the LLM decides which to call (or none)
-- `structured`: Tool JSON schemas injected into system prompt — LLM outputs JSON tool call. The system prompt footer is conditional: when `force_tool_use=True` (explicit web search intent from `prefilter_intents`, or top candidate score ≥ 0.75) the footer reads "You MUST call one of the available tools listed above. Do not respond with plain text — output ONLY the JSON tool call." Otherwise it reads "If no tool is needed, respond normally in plain text." When `force_tool_use=True` and the model responds with plain text instead of a JSON tool call (silent declination), the node appends a stricter retry message ("You did not call a tool. You MUST call one of the listed tools now.") and re-invokes the model — up to `max_retries` (2) retry attempts, counted against the same budget as parse-failure retries.
+- `structured`: Tool JSON schemas injected into system prompt — LLM outputs a JSON tool call, or `{"tool": null}` when no tool fits. The call runs without the model's reasoning. Only an explicit web search (`force_tool_use` in `prefilter_intents`, with `web_search_mcp` among the candidates) obliges the model to call a tool: the prompt then says "You MUST call one of the available tools", and a declined call is repeated with a stricter message, up to `max_retries` (2), counted against the same budget as parse-failure retries. A high score never forces a tool.
 - `react`: ReAct loop (Thought → Action → Observation) — for weaker models
 
 **Layer 3 — Output Validation + Retry (built into Layer 2 nodes):**

@@ -10,7 +10,6 @@ from universal_agentic_framework.config.schemas import (
     LLMProviders,
     ProviderModelMap,
     ProviderSettings,
-    RetentionSettings,
     TokensSettings,
     VectorStoreSettings,
     MemorySettings,
@@ -62,7 +61,6 @@ def _core_config(primary_model: str = "local-model") -> CoreConfig:
         memory=MemorySettings(
             vector_store=VectorStoreSettings(type="mem0", host="qdrant", port=6333, collection_prefix="starter"),
             embeddings=EmbeddingSettings(dimension=384, batch_size=32),
-            retention=RetentionSettings(session_memory_days=90, user_memory_days=365),
         ),
         tokens=TokensSettings(default_budget=10000, per_node_budgets={}),
         ingestion=IngestionSettings(collection_name="starter-rag"),

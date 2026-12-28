@@ -57,12 +57,14 @@ def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
 
     user_msg_lower = user_msg.casefold()
 
-    # Datetime: date/time patterns or keywords
+    # Datetime: clock times, time zones and questions for the date. Not "now", "today" or
+    # "time" alone: they are in every other message ("now make it shorter"), and the
+    # answering prompt states the current date and time anyway.
     datetime_keywords = [
-        "heute", "gestern", "morgen", "uhr", "time", "date", "datum",
-        "geboren", "clock", "heure", "maintenant", "day", "today",
-        "welcher tag", "what day", "quel jour", "current date",
-        "aktuelles datum", "jetzt", "now", "how old", "age",
+        "uhr", "uhrzeit", "o'clock", "heure", "time zone", "timezone", "zeitzone", "fuseau horaire",
+        "what day", "which day", "welcher tag", "welcher wochentag", "quel jour",
+        "what date", "the date today", "today's date", "today’s date", "current date",
+        "welches datum", "das datum", "aktuelles datum", "heutiges datum",
     ]
     # Always offer the clock tool then: the answering prompt states the local time, but models
     # convert it to other time zones unreliably.
@@ -77,8 +79,7 @@ def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
         user_msg_lower,
     ))
     mentions_datetime = asks_current_time or bool(
-        re.search(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b", user_msg_lower)
-        or re.search(r"\b\d{1,2}:\d{2}\b", user_msg_lower)
+        re.search(r"\b\d{1,2}:\d{2}\b|\b\d{1,2} ?(?:am|pm)\b", user_msg_lower)
         or any(re.search(rf"\b{re.escape(k)}\b", user_msg_lower) for k in datetime_keywords)
     )
 
@@ -99,7 +100,7 @@ def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
     # Explicit web-search intent: require unambiguous "search the web" phrasing.
     # Bare "search" or "find" are too common in non-web contexts (code search, file search).
     mentions_web_search = bool(
-        re.search(r"\b(search\s+(?:the\s+)?(?:web|internet)|web\s*search|look\s*up|google|search\s+for)\b", user_msg_lower)
+        re.search(r"\b(search\s+(?:the\s+)?(?:web|internet)|web\s*search|look\s*up(?!\s+to\b)|google|search\s+for)\b", user_msg_lower)
         or re.search(r"\b(im\s+web|im\s+internet|online\s+suchen|web\s+suchen)\b", user_msg_lower)
         or re.search(r"\b(search|look|suche?|recherchiere?)\s+(?:mal\s+|bitte\s+)?online\b", user_msg_lower)
         or re.search(r"\b(recherche|rechercher|chercher\s+sur\s+le\s+web)\b", user_msg_lower)
@@ -276,8 +277,8 @@ def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
     )
     skip_rag = bool((_short and _is_trivial and not mentions_web_search) or asks_about_tools)
 
-    # Force-tool-use: structured-mode models must not be allowed to opt out when
-    # the user has clearly requested a web search.
+    # Structured-mode models must not opt out when the user clearly asked for a web search.
+    # Everything else is their decision: "how do I calculate my self-worth?" needs no calculator.
     force_tool_use = bool(mentions_web_search)
 
     return {

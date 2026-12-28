@@ -36,6 +36,10 @@
 - fix: memories only hold what the user revealed about themselves, no longer the assistant's replies, weather forecasts, file contents or one-time requests; storing them also takes less time.
 - fix: a map that can't be loaded says so and has a Retry button; one failed load no longer leaves all later maps blank.
 - feat: chats with more than 500 messages have a "Show earlier messages" button; before, the oldest messages were missing without a notice.
+- fix: ordinary messages with words like "now", "today" or "calculate" no longer start an unsuitable tool, and choosing a tool takes much less time; such answers arrive up to twice as fast.
+- fix: the calculator knows the usual unit names (miles, pounds, °C, Kilometer, Pfund) as well as time, speed, area and energy units, and names the real reason when it can't convert.
+- fix: the history of automatic memory changes, including the text of deleted memories, is deleted after `audit_retention_days` (90 days) as documented.
+- chore: removed the settings `memory.retention` and `tool_routing.force_tool_use_score`; the first never had an effect.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates

@@ -62,9 +62,6 @@ memory:
     collection_prefix: base
   embeddings:
     dimension: 384
-  retention:
-    session_memory_days: 90
-    user_memory_days: 365
 checkpointing:
   enabled: false
         """,
@@ -168,9 +165,6 @@ memory:
     collection_prefix: base
   embeddings:
     dimension: 384
-  retention:
-    session_memory_days: 90
-    user_memory_days: 365
 checkpointing:
   enabled: false
         """,

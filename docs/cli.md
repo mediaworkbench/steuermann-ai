@@ -193,7 +193,8 @@ On failure after writing, the original file is automatically restored from backu
 | `rag` | RAG collection, chunk, and retrieval settings |
 | `tokens` | Token budget settings |
 | `memory.embeddings` | Embedding model/provider endpoint overrides |
-| `memory.retention` | Memory retention periods |
+| `memory.mem0` | Memory extraction and search settings |
+| `memory.cognitive` | Memory clean-up and learning (Dreaming Engine) settings |
 
 All other keys are considered deployment-global and will be rejected. `config set` also refuses settings that do not exist (for example `core.rag.topk`) and suggests the closest match.
 

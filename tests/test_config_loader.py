@@ -97,9 +97,6 @@ memory:
     collection_prefix: base
   embeddings:
     dimension: 384
-  retention:
-    session_memory_days: 90
-    user_memory_days: 365
         """,
         encoding="utf-8",
     )
@@ -172,9 +169,6 @@ memory:
     collection_prefix: base
   embeddings:
     dimension: 384
-  retention:
-    session_memory_days: 90
-    user_memory_days: 365
 tokens:
   default_budget: 10000
         """,

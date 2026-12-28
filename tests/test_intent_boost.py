@@ -175,3 +175,23 @@ def test_photo_questions_ask_for_the_metadata(question):
 def test_describing_a_photo_does_not_ask_for_the_metadata():
     for question in ("Was ist auf dem Foto zu sehen?", "Describe this image"):
         assert not detect_tool_routing_intents(question)["mentions_image_metadata"]
+
+
+# ── the clock tool ────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("message,wanted", [
+    ("Now make it shorter", False),
+    ("I had a hard time at work today, any advice?", False),
+    ("Give me ideas for a first date", False),
+    ("Was kann ich heute kochen?", False),
+    ("Schreib das jetzt auf Deutsch", False),
+    ("How old is the universe?", False),
+    ("What time is it in Tokyo?", True),
+    ("Wenn es in Berlin 15 Uhr ist, wie spät ist es in New York?", True),
+    ("When it's 3 pm in London, what is it in Sydney?", True),
+    ("Which time zone is Lisbon in?", True),
+    ("Welches Datum ist morgen?", True),
+    ("What day is it today?", True),
+])
+def test_only_questions_about_time_boost_the_clock_tool(message, wanted):
+    assert detect_tool_routing_intents(message)["mentions_datetime"] is wanted

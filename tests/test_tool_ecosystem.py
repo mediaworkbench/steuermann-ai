@@ -149,7 +149,7 @@ class TestCalculatorConvert:
         assert "= 3600 " in result
 
     def test_liter_to_gallon(self, calc):
-        result = calc._run(operation="convert", value=3.78541, from_unit="l", to_unit="gal")
+        result = calc._run(operation="convert", value=3.785411784, from_unit="l", to_unit="gal")
         assert "= 1 " in result
 
     def test_missing_params(self, calc):

@@ -68,7 +68,7 @@ class _TextOnlyModel:
         self.text = text
         self.invocations = []
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.invocations.append(messages)
         return SimpleNamespace(content=self.text)
 
@@ -79,7 +79,7 @@ class _SequencedModel:
         self.responses = list(responses)
         self.invocations = []
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.invocations.append(messages)
         resp = self.responses.pop(0) if self.responses else ""
         return SimpleNamespace(content=resp)
@@ -128,6 +128,7 @@ class TestForceToolUseIntentFlag:
         "What tools do you have?",
         "Find the online column in sales.csv",
         "Is the shop online?",
+        "Look up to people who inspire you - is this correct English?",
     ])
     def test_non_web_query_does_not_set_force_tool_use(self, msg):
         intents = _detect_intents(msg)
@@ -153,7 +154,7 @@ class TestMandatoryPromptContent:
         captured_messages = []
 
         class CapturingModel:
-            def invoke(self, messages):
+            def invoke(self, messages, **_):
                 captured_messages.extend(messages)
                 return SimpleNamespace(content='{"tool": "web_search_mcp", "args": {"query": "test"}}')
 
@@ -170,7 +171,7 @@ class TestMandatoryPromptContent:
         assert system_msg is not None, "Expected mandatory 'MUST' instruction in system prompt"
         assert "MUST call" in system_msg.content
         # Opt-out must be absent
-        assert "If no tool is needed, respond normally" not in system_msg.content
+        assert "If no tool is needed" not in system_msg.content
 
     @patch("universal_agentic_framework.orchestration.graph_builder.get_model")
     @patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
@@ -180,7 +181,7 @@ class TestMandatoryPromptContent:
         captured_messages = []
 
         class CapturingModel:
-            def invoke(self, messages):
+            def invoke(self, messages, **_):
                 captured_messages.extend(messages)
                 return SimpleNamespace(content="I'll answer directly.")
 
@@ -195,61 +196,42 @@ class TestMandatoryPromptContent:
 
         system_msg = next((m for m in captured_messages if hasattr(m, "content") and "tool" in m.content.lower()), None)
         assert system_msg is not None
-        assert "If no tool is needed, respond normally in plain text" in system_msg.content
+        assert 'respond with ONLY {"tool": null}' in system_msg.content
         assert "MUST" not in system_msg.content
 
     @patch("universal_agentic_framework.orchestration.graph_builder.get_model")
     @patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
-    def test_high_score_alone_triggers_mandatory_prompt(self, mock_config, mock_model):
-        """A candidate with score ≥ 0.75 should trigger force_tool_use even without web intent."""
+    def test_a_high_score_alone_never_forces_a_tool(self, mock_config, mock_model):
+        """"How do I calculate my self-worth?" scores 0.86 for the calculator; forced, the
+        model computed "0" after declining twice, which doubled the waiting time."""
         _set_mock_config(mock_config)
-
-        captured_messages = []
-
-        class CapturingModel:
-            def invoke(self, messages):
-                captured_messages.extend(messages)
-                return SimpleNamespace(content='{"tool": "web_search_mcp", "args": {"query": "x"}}')
-
-        mock_model.return_value = CapturingModel()
-        # Score ≥ 0.75, no explicit web intent
-        state, _ = _structured_state(
-            "Tell me about metformin",
-            score=0.80,
-            intents={"force_tool_use": False},
+        model = _TextOnlyModel('{"tool": null}')
+        mock_model.return_value = model
+        state, tool = _structured_state(
+            "How do I calculate my self-worth?", score=0.95, intents={"force_tool_use": False}
         )
 
-        node_call_tools_structured(state)
+        result = node_call_tools_structured(state)
 
-        system_msg = next((m for m in captured_messages if hasattr(m, "content") and "MUST" in m.content), None)
-        assert system_msg is not None, "Expected mandatory prompt for high-score candidate"
+        assert len(model.invocations) == 1
+        assert not any("MUST" in m.content for m in model.invocations[0])
+        assert not tool.calls and not result["tool_results"]
 
     @patch("universal_agentic_framework.orchestration.graph_builder.get_model")
     @patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
-    def test_custom_force_tool_use_score_is_honored(self, mock_config, mock_model):
-        """A configured force_tool_use_score below the 0.75 default lowers the obligation bar."""
-        config = _set_mock_config(mock_config)
-        config.tool_routing.force_tool_use_score = 0.6
-
-        captured_messages = []
-
-        class CapturingModel:
-            def invoke(self, messages):
-                captured_messages.extend(messages)
-                return SimpleNamespace(content='{"tool": "web_search_mcp", "args": {"query": "x"}}')
-
-        mock_model.return_value = CapturingModel()
-        # Score 0.65: below the 0.75 default (would not force) but at/above the custom 0.6.
+    def test_nothing_is_forced_when_web_search_is_not_allowed(self, mock_config, mock_model):
+        """Without the web search (role or user setting), another tool must not take its place."""
+        _set_mock_config(mock_config)
+        model = _TextOnlyModel('{"tool": null}')
+        mock_model.return_value = model
         state, _ = _structured_state(
-            "Tell me about metformin",
-            score=0.65,
-            intents={"force_tool_use": False},
+            "search the web for test", score=0.93, intents={"force_tool_use": True}
         )
+        state["candidate_tools"][0]["name"] = "map_tool"
 
         node_call_tools_structured(state)
 
-        system_msg = next((m for m in captured_messages if hasattr(m, "content") and "MUST" in m.content), None)
-        assert system_msg is not None, "Expected mandatory prompt when score >= custom force_tool_use_score"
+        assert len(model.invocations) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +278,7 @@ class TestRetryOnDeclination:
         class TrackingModel:
             call_count = 0
 
-            def invoke(self, messages):
+            def invoke(self, messages, **_):
                 all_messages.append(list(messages))
                 TrackingModel.call_count += 1
                 if TrackingModel.call_count == 1:
@@ -406,7 +388,7 @@ class TestRecentHistoryReachesToolCalling:
         captured = []
 
         class CapturingModel:
-            def invoke(self, messages):
+            def invoke(self, messages, **_):
                 captured.extend(messages)
                 return SimpleNamespace(
                     content='{"tool": "weather_tool", "args": {"operation": "current", "location": "Schwerin"}}'

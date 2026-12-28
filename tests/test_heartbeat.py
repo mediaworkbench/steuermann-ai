@@ -9,6 +9,7 @@ scheduler timing (the beat interval is minutes, so it never fires mid-test).
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 import pytest
@@ -374,6 +375,33 @@ async def test_per_user_task_without_user_store_enqueues_nothing():
     sched._tasks = sched._build_tasks()
     await sched._beat()
     assert sched._queue.qsize() == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retention,undo,days", [(90, 7, 90), (5, 7, 7)])
+async def test_old_memory_changes_are_deleted(monkeypatch, retention, undo, days):
+    """They hold the text of deleted memories; changes that can be undone stay."""
+    from universal_agentic_framework.heartbeat import scheduler as module
+
+    cognitive = SimpleNamespace(audit_retention_days=retention, undo_window_days=undo)
+    monkeypatch.setattr(
+        module, "load_core_config", lambda: SimpleNamespace(memory=SimpleNamespace(cognitive=cognitive))
+    )
+    cutoffs = []
+    audit_store = SimpleNamespace(prune=lambda *, cutoff: cutoffs.append(cutoff) or 3)
+    sched = HeartbeatScheduler(
+        _config(rate=5),
+        run_store=_FakeRunStore(),
+        settings_store=_FakeSettingsStore(None),
+        audit_store=audit_store,
+        build_default_stores=False,
+    )
+    sched._control_ticks = PRUNE_EVERY_CONTROL_TICKS - 1
+    await sched._control()
+
+    age = datetime.now(timezone.utc) - cutoffs[0]
+    assert len(cutoffs) == 1 and abs(age - timedelta(days=days)) < timedelta(minutes=1)
+
 
 
 @pytest.mark.asyncio

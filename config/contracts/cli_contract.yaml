@@ -39,7 +39,6 @@ profile_safety:
     - heartbeat
     - memory.embeddings
     - memory.mem0
-    - memory.retention
     - memory.cognitive
   disallowed_feature_flags:
     - authentication

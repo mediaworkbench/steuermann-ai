@@ -26,6 +26,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
 from backend.db import HEARTBEAT_COOLDOWNS_SETTING_KEY, HEARTBEAT_RATE_SETTING_KEY
+from universal_agentic_framework.config import load_core_config
 from universal_agentic_framework.config.schemas import HeartbeatSettings
 from universal_agentic_framework.heartbeat.task import HeartbeatTask, RunStore, TickContext
 from universal_agentic_framework.monitoring.logging import get_logger
@@ -300,6 +301,7 @@ class HeartbeatScheduler:
         self._control_ticks += 1
         if self._control_ticks % PRUNE_EVERY_CONTROL_TICKS == 0:
             await self._prune_runs()
+            await self._prune_memory_audit()
 
         # Per-task cooldown overrides are picked up live (no restart), like the rate.
         await asyncio.to_thread(self._sync_cooldowns)
@@ -328,6 +330,22 @@ class HeartbeatScheduler:
             return
         if pruned:
             logger.info("heartbeat_runs_pruned", pruned=pruned)
+
+    async def _prune_memory_audit(self) -> None:
+        """Forget old memory changes: their rows hold the text of deleted memories."""
+        if self._audit_store is None:
+            return
+        try:
+            cognitive = load_core_config().memory.cognitive
+            # Never remove a change that can still be undone.
+            days = max(cognitive.audit_retention_days, cognitive.undo_window_days)
+            cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+            pruned = await asyncio.to_thread(self._audit_store.prune, cutoff=cutoff)
+        except Exception as exc:  # noqa: BLE001 — retention is best-effort
+            logger.warning("memory_audit_prune_failed", error=str(exc))
+            return
+        if pruned:
+            logger.info("memory_audit_pruned", pruned=pruned)
 
     # --- Helpers ------------------------------------------------------------
 

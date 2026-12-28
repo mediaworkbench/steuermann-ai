@@ -58,7 +58,7 @@ class DummyModel:
         self.output = output
         self.invocations = []
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.invocations.append(messages)
         return SimpleNamespace(content=self.output)
 
@@ -70,7 +70,7 @@ class SequencedDummyModel:
         self.outputs = list(outputs)
         self.invocations = []
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.invocations.append(messages)
         if self.outputs:
             return SimpleNamespace(content=self.outputs.pop(0))
@@ -83,7 +83,7 @@ class ListContentStructuredModel:
     def __init__(self):
         self.invocations = []
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.invocations.append(messages)
         return SimpleNamespace(
             content=[
@@ -98,7 +98,7 @@ class DictContentStructuredModel:
     def __init__(self):
         self.invocations = []
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.invocations.append(messages)
         return SimpleNamespace(
             content={"type": "text", "text": '{"tool": "datetime_tool", "args": {}}'}
@@ -111,7 +111,7 @@ class MixedContentStructuredModel:
     def __init__(self):
         self.invocations = []
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.invocations.append(messages)
         return SimpleNamespace(
             content=[
@@ -132,7 +132,7 @@ class DummyNativeModel:
         self.bound_tools = tools
         return self
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         return SimpleNamespace(content="", tool_calls=self.tool_calls)
 
 
@@ -146,7 +146,7 @@ class SequencedNativeModel:
     def bind_tools(self, tools):
         return self
 
-    def invoke(self, messages):
+    def invoke(self, messages, **_):
         self.invocations += 1
         tc = self.sequence.pop(0) if self.sequence else []
         return SimpleNamespace(content="", tool_calls=tc)
@@ -376,7 +376,7 @@ class TestRoutingIntentDetection:
 
     def test_detects_datetime_and_save_intents(self):
         intents = _detect_tool_routing_intents(
-            user_msg="How old am I and save this result please",
+            user_msg="Welcher Wochentag ist heute? Save this result please",
         )
 
         assert intents["mentions_datetime"] is True
@@ -470,7 +470,7 @@ def test_structured_extract_injects_request_url_when_missing(mock_config, mock_m
     fake_tool = _CaptureExtractTool()
 
     class StructuredNoUrlModel:
-        def invoke(self, messages):
+        def invoke(self, messages, **_):
             return SimpleNamespace(
                 content='{"tool": "extract_webpage_mcp", "args": {"selector": "#teaser"}}'
             )
@@ -684,9 +684,7 @@ def test_prefilter_spread_gate_keeps_override_tool_in_near_tie(
 ):
     """An override-protected tool (weather) must survive the spread gate in a boosted near-tie.
 
-    Regression for the broad "how warm is it today" case: both weather_tool and datetime_tool
-    fire intents and get the +0.2 boost, landing within min_spread of each other (0.882 vs
-    0.872). The spread gate would clear *all* candidates, leaving the model with no live tool,
+    A second tool can score within min_spread of the boosted one (0.882 vs 0.872). The spread gate would clear *all* candidates, leaving the model with no live tool,
     so it answered "I don't have real-time weather data". weather_tool's explicit intent now
     protects it through the gate so Layer 2 can call it.
     """
@@ -696,10 +694,10 @@ def test_prefilter_spread_gate_keeps_override_tool_in_near_tie(
     fake_provider.encode.return_value = np.array([0.1, 0.2, 0.3])
     mock_embedding_provider.return_value = (fake_provider, "fake-embedding")
 
-    # Base scores (pre-boost). weather + datetime both get +0.2 → 0.882 / 0.872 (spread 0.01).
+    # Base scores; weather gets +0.2 → 0.882 against 0.872 (spread 0.01).
     scores = {
         "weather_tool": 0.682,
-        "datetime_tool": 0.672,
+        "datetime_tool": 0.872,
         "calculator_tool": 0.50,
         "file_ops_tool": 0.50,
         "map_tool": 0.50,
@@ -1048,7 +1046,7 @@ def test_structured_node_injects_csv_stored_path(mock_config, mock_model_factory
     captured_messages: list = []
 
     class CapturingModel:
-        def invoke(self, messages):
+        def invoke(self, messages, **_):
             captured_messages.extend(messages)
             return SimpleNamespace(content='{"tool": "csv_analyze_tool", "args": {"file_path": "/tmp/ws/sales.csv", "operation": "aggregate", "column": "amount", "aggregation": "sum"}}')
 
@@ -1174,7 +1172,7 @@ def test_every_tool_mode_tells_the_model_where_the_files_are(mock_config, mock_m
         def bind_tools(self, tools):
             return self
 
-        def invoke(self, messages):
+        def invoke(self, messages, **_):
             prompts.append(messages[0].content)
             return SimpleNamespace(content="Final Answer: done.", tool_calls=[])
 
@@ -1207,7 +1205,7 @@ def test_prompt_based_modes_list_tool_arguments(mock_config, mock_model_factory,
     prompts = []
 
     class RecordingModel:
-        def invoke(self, messages):
+        def invoke(self, messages, **_):
             prompts.append(messages[0].content)
             return SimpleNamespace(content="Final Answer: done.")
 

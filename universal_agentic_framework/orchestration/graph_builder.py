@@ -1011,17 +1011,12 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
     if not user_msg:
         return state
 
-    # Determine whether this turn requires the model to call a tool.
-    # High-confidence web search intents (explicit "search the web" phrasing) and
-    # any candidate scoring at/above the configured floor both count as obligation signals.
+    # Only an explicit web search obliges the model to call a tool, never a high score:
+    # ordinary messages reach high scores too, and the model knows better whether a tool fits.
     intents = state.get("prefilter_intents") or {}
-    # Use max() rather than candidates[0]: candidates are only score-sorted when top_k is set
-    # (apply_top_k_scored_tools), so with top_k unset they arrive in load order.
-    top_score = max((c.get("score", 0.0) for c in candidates), default=0.0)
-    force_tool_use_score = getattr(
-        getattr(config, "tool_routing", None), "force_tool_use_score", 0.75
+    force_tool_use = bool(intents.get("force_tool_use")) and any(
+        c.get("name") == "web_search_mcp" for c in candidates
     )
-    force_tool_use = bool(intents.get("force_tool_use") or top_score >= force_tool_use_score)
 
     logger.info(
         "Layer 2 structured tool calling",
@@ -1055,14 +1050,15 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
                 tool_schemas.append(f"- {name}: {desc}\n  Args: {_tool_args_description(tool)}")
 
             tool_block = "\n".join(tool_schemas)
-            # When the user clearly wants a tool (web search or high-confidence candidate),
+            # When the user explicitly asked for a web search,
             # replace the opt-out footer with a mandatory instruction so the model cannot
             # silently skip the call.
             tool_footer = (
                 "You MUST call one of the available tools listed above. "
                 "Do not respond with plain text — output ONLY the JSON tool call."
                 if force_tool_use
-                else "If no tool is needed, respond normally in plain text."
+                else "If no tool is needed, for example for explanations, texts, opinions or general "
+                "knowledge, respond with ONLY {\"tool\": null}. Do not answer the question itself here."
             )
             files_section = build_tool_files_context(
                 state.get("attachments"), state.get("workspace_documents")
@@ -1117,7 +1113,10 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
                 return "\n".join(part for part in _extract_parts(raw_content) if part)
 
             for attempt in range(max_retries + 1):
-                response = (retry_model if attempt > 0 else model).invoke(messages)
+                # Thinking doesn't improve this choice, but makes every such turn seconds slower.
+                response = without_reasoning(
+                    (retry_model if attempt > 0 else model).invoke, reasoning_effort="none"
+                )(messages)
                 response_text = _normalize_structured_response_text(
                     response.content if hasattr(response, "content") else response
                 )
@@ -1125,7 +1124,7 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
                 # Try to parse JSON tool call from response
                 tool_call = extract_json_object(response_text)
 
-                if not tool_call or "tool" not in tool_call:
+                if not tool_call or str(tool_call.get("tool") or "none").lower() in ("none", "null"):
                     if force_tool_use and attempt < max_retries:
                         logger.info(
                             "Model declined tool call despite force_tool_use; retrying with stricter prompt",

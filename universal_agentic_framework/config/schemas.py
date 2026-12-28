@@ -276,11 +276,6 @@ class EmbeddingSettings(BaseModel):
     remote_endpoint: Optional[str] = None  # e.g., http://localhost:8000/v1
 
 
-class RetentionSettings(BaseModel):
-    session_memory_days: PositiveInt = 90
-    user_memory_days: PositiveInt = 365
-
-
 class Mem0Settings(BaseModel):
     search_limit: PositiveInt = 10
     custom_instructions: Optional[str] = None
@@ -353,7 +348,6 @@ class CognitiveMemorySettings(BaseModel):
 class MemorySettings(BaseModel):
     vector_store: VectorStoreSettings
     embeddings: EmbeddingSettings
-    retention: RetentionSettings
     mem0: Mem0Settings = Field(default_factory=Mem0Settings)
     cognitive: CognitiveMemorySettings = Field(default_factory=CognitiveMemorySettings)
 
@@ -366,8 +360,6 @@ class ToolRoutingSettings(BaseModel):
     max_retries: PositiveInt = 2
     min_top_score: confloat(ge=0.0, le=1.0) = 0.7
     min_spread: confloat(ge=0.0, le=1.0) = 0.10
-    # Structured mode: force a tool call when the top candidate scores at/above this.
-    force_tool_use_score: confloat(ge=0.0, le=1.0) = 0.75
 
 
 class QueryRewritingConfig(BaseModel):

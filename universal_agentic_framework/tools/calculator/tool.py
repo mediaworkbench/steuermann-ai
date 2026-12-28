@@ -5,7 +5,7 @@ import math
 import operator
 import re
 import statistics
-from typing import Dict, List, Literal, Optional, Union
+from typing import Dict, List, Literal, Optional, Tuple, Union
 
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
@@ -72,83 +72,140 @@ _SAFE_MATH_FUNCTIONS = {
     "inf": math.inf,
 }
 
-# Unit conversion tables
-_UNIT_CONVERSIONS: Dict[str, Dict[str, float]] = {
-    # Length (base: meters)
-    "length": {
-        "mm": 0.001,
-        "cm": 0.01,
-        "m": 1.0,
-        "km": 1000.0,
-        "in": 0.0254,
-        "inch": 0.0254,
-        "ft": 0.3048,
-        "foot": 0.3048,
-        "feet": 0.3048,
-        "yd": 0.9144,
-        "yard": 0.9144,
-        "mi": 1609.344,
-        "mile": 1609.344,
+# Units by kind: factor to the first unit's base, and every name (English, German, short).
+# Plural endings, upper case, dots and spaces don't matter (see _unit_key).
+_UNIT_NAMES: Dict[str, Dict[float, str]] = {
+    "length": {  # meters
+        0.001: "mm millimeter millimetre",
+        0.01: "cm centimeter centimetre zentimeter",
+        1.0: "m meter metre",
+        1000.0: "km kilometer kilometre",
+        0.0254: "in inch zoll",
+        0.3048: "ft foot feet fuss",
+        0.9144: "yd yds yard",
+        1609.344: "mi mile meile",
+        1852.0: "nmi nauticalmile seemeile",
     },
-    # Weight (base: grams)
-    "weight": {
-        "mg": 0.001,
-        "g": 1.0,
-        "kg": 1000.0,
-        "oz": 28.3495,
-        "lb": 453.592,
-        "pound": 453.592,
-        "t": 1_000_000.0,
-        "ton": 1_000_000.0,
+    "weight": {  # grams
+        0.001: "mg milligram milligramm",
+        1.0: "g gram gramm",
+        1000.0: "kg kgs kilo kilogram kilogramm",
+        28.349523125: "oz ounce unze",
+        453.59237: "lb lbs pound",
+        500.0: "pfund",
+        6350.29318: "stone",
+        1_000_000.0: "t ton tonne",
     },
-    # Temperature (special handling)
-    "temperature": {
-        "c": "celsius",
-        "celsius": "celsius",
-        "f": "fahrenheit",
-        "fahrenheit": "fahrenheit",
-        "k": "kelvin",
-        "kelvin": "kelvin",
+    "volume": {  # liters
+        0.001: "ml milliliter millilitre",
+        0.01: "cl centiliter centilitre zentiliter",
+        0.1: "dl deciliter decilitre deziliter",
+        1.0: "l liter litre",
+        3.785411784: "gal gallon gallone",
+        0.946352946: "qt quart",
+        0.473176473: "pt pint",
+        0.2365882365: "cup",
+        0.0295735295625: "floz fluidounce",
+        0.01478676478125: "tbsp tablespoon",
+        0.00492892159375: "tsp teaspoon",
     },
-    # Volume (base: liters)
-    "volume": {
-        "ml": 0.001,
-        "l": 1.0,
-        "liter": 1.0,
-        "gal": 3.78541,
-        "gallon": 3.78541,
-        "qt": 0.946353,
-        "quart": 0.946353,
-        "pt": 0.473176,
-        "pint": 0.473176,
-        "cup": 0.236588,
-        "tbsp": 0.0147868,
-        "tsp": 0.00492892,
+    "time": {  # seconds
+        0.001: "ms millisecond millisekunde",
+        1.0: "s sec second sek sekunde",
+        60.0: "min minute",
+        3600.0: "h hr hrs hour std stunde",
+        86400.0: "d day tag",
+        604800.0: "week wk woche",
+        2_592_000.0: "month monat",
+        31_536_000.0: "year yr jahr",
     },
-    # Time (base: seconds)
-    "time": {
-        "ms": 0.001,
-        "s": 1.0,
-        "sec": 1.0,
-        "min": 60.0,
-        "h": 3600.0,
-        "hr": 3600.0,
-        "hour": 3600.0,
-        "day": 86400.0,
-        "week": 604800.0,
-        "month": 2_592_000.0,
-        "year": 31_536_000.0,
+    "speed": {  # meters per second; other pairs such as "km/h" are worked out in _find_unit
+        1000 / 3600: "kmh kph",
+        0.44704: "mph",
+        1852 / 3600: "kn kt knot knoten",
     },
-    # Data (base: bytes)
-    "data": {
-        "b": 1,
-        "byte": 1,
-        "kb": 1024,
-        "mb": 1024**2,
-        "gb": 1024**3,
-        "tb": 1024**4,
+    "area": {  # square meters; "m2", "square feet" etc. are worked out in _find_unit
+        1.0: "qm sqm",
+        1_000_000.0: "qkm sqkm",
+        0.09290304: "sqft",
+        100.0: "ar",
+        10_000.0: "ha hectare hektar",
+        4046.8564224: "ac acre",
+    },
+    "energy": {  # joules
+        1.0: "j joule",
+        1000.0: "kj kilojoule",
+        1_000_000.0: "mj megajoule",
+        4.184: "cal calorie kalorie",
+        4184.0: "kcal kilocalorie kilokalorie",
+        3600.0: "wh watthour wattstunde",
+        3_600_000.0: "kwh kilowatthour kilowattstunde",
+    },
+    "data": {  # bytes
+        0.125: "bit",
+        1: "b byte",
+        1024: "kb kib kilobyte",
+        1024**2: "mb mib megabyte",
+        1024**3: "gb gib gigabyte",
+        1024**4: "tb tib terabyte",
     },
 }
+_UNITS: Dict[str, Tuple[str, float]] = {
+    name: (kind, factor)
+    for kind, factors in _UNIT_NAMES.items()
+    for factor, names in factors.items()
+    for name in names.split()
+}
+_TEMPERATURES = {"c": "celsius", "celsius": "celsius", "f": "fahrenheit", "fahrenheit": "fahrenheit",
+                 "k": "kelvin", "kelvin": "kelvin"}
+# Names that mean different things to different people: say which one was used.
+_UNIT_NOTES = {
+    "pfund": "1 Pfund = 500 g; the US/UK pound is 'lb'",
+    "calorie": "1 calorie = 4.184 J; food calories are 'kcal'",
+    "kalorie": "1 calorie = 4.184 J; food calories are 'kcal'",
+}
+
+
+def _unit_key(unit: str) -> str:
+    """'Square Meters', 'm²' and '°C' in the spelling used for the lookup."""
+    key = unit.casefold().replace("ß", "ss").replace("²", "2").replace("³", "3")
+    key = re.sub(r"\b(?:per|pro|je)\b", "/", key)
+    key = re.sub(r"[\s.^°_-]+", "", key)
+    return re.sub(r"^(?:degrees?|grad)(?=.)", "", key)
+
+
+def _singular(key: str) -> str:
+    """The known name for a plural: miles, inches, Meilen, Tage."""
+    if key in _UNITS or key in _TEMPERATURES or len(key) < 4:
+        return key
+    for ending in ("s", "es", "n", "en", "e"):
+        if key.endswith(ending) and key[: -len(ending)] in _UNITS:
+            return key[: -len(ending)]
+    return key
+
+
+def _find_unit(unit: str) -> Optional[Tuple[str, float, str]]:
+    """(kind, factor, name) of a unit, or None if it is unknown."""
+    key = _singular(_unit_key(unit))
+    if key in _TEMPERATURES:
+        return "temperature", 1.0, _TEMPERATURES[key]
+    if key in _UNITS:
+        return (*_UNITS[key], key)
+    if "/" in key:  # km/h, meters per second
+        distance, _, duration = key.partition("/")
+        length, time = _UNITS.get(_singular(distance)), _UNITS.get(_singular(duration))
+        if length and time and length[0] == "length" and time[0] == "time":
+            return "speed", length[1] / time[1], key
+        return None
+    power = re.fullmatch(r"(?:(square|sq|quadrat)|(cubic|cu|kubik))(.+)|(.+)([23])", key)
+    if power:
+        square, cubic, base, short, exponent = power.groups()
+        length = _UNITS.get(_singular(base or short))
+        if length and length[0] == "length":
+            if square or exponent == "2":
+                return "area", length[1] ** 2, key
+            return "volume", length[1] ** 3 * 1000, key  # a cubic meter has 1000 liters
+    return None
 
 
 class CalculatorInput(BaseModel):
@@ -355,31 +412,27 @@ class CalculatorTool(BaseTool):
         if value is None or from_unit is None or to_unit is None:
             return "Error: Conversion requires 'value', 'from_unit', and 'to_unit'. Example: value=100, from_unit='km', to_unit='mi'"
 
-        from_unit_lower = from_unit.lower().strip()
-        to_unit_lower = to_unit.lower().strip()
+        logger.info("Unit conversion", value=value, from_unit=from_unit, to_unit=to_unit)
 
-        logger.info("Unit conversion", value=value, from_unit=from_unit_lower, to_unit=to_unit_lower)
+        source, target = _find_unit(from_unit), _find_unit(to_unit)
+        for unit, found in ((from_unit, source), (to_unit, target)):
+            if found is None:
+                known = ", ".join(names.split()[0] for f in _UNIT_NAMES.values() for names in f.values())
+                return f"Error: Unknown unit '{unit}'. Known units: {known}, C, F, K, and forms like m2, m3 and km/h."
+        if source[0] != target[0]:
+            return f"Error: '{from_unit}' measures {source[0]}, '{to_unit}' measures {target[0]}; they can't be converted into each other."
+        if source[0] == "temperature":
+            return self._convert_temperature(value, from_unit, to_unit, source[2], target[2])
 
-        # Find the conversion category
-        for category, units in _UNIT_CONVERSIONS.items():
-            if from_unit_lower in units and to_unit_lower in units:
-                if category == "temperature":
-                    return self._convert_temperature(value, from_unit_lower, to_unit_lower)
-                # Standard ratio-based conversion
-                from_factor = units[from_unit_lower]
-                to_factor = units[to_unit_lower]
-                result = value * from_factor / to_factor
-                formatted = self._format(result)
-                return f"Result: {value} {from_unit} = {formatted} {to_unit}"
+        formatted = self._format(value * source[1] / target[1])
+        notes = [_UNIT_NOTES[name] for name in dict.fromkeys((source[2], target[2])) if name in _UNIT_NOTES]
+        note = f" ({'; '.join(notes)})" if notes else ""
+        return f"Result: {value} {from_unit} = {formatted} {to_unit}{note}"
 
-        return f"Error: Cannot convert from '{from_unit}' to '{to_unit}'. Units must be in the same category."
-
-    def _convert_temperature(self, value: float, from_unit: str, to_unit: str) -> str:
+    def _convert_temperature(
+        self, value: float, from_unit: str, to_unit: str, from_type: str, to_type: str
+    ) -> str:
         """Handle temperature conversions (non-linear)."""
-        temps = _UNIT_CONVERSIONS["temperature"]
-        from_type = temps[from_unit]
-        to_type = temps[to_unit]
-
         if from_type == to_type:
             return f"Result: {value} {from_unit} = {value} {to_unit} (same unit)"
 
@@ -388,20 +441,16 @@ class CalculatorTool(BaseTool):
             celsius = value
         elif from_type == "fahrenheit":
             celsius = (value - 32) * 5 / 9
-        elif from_type == "kelvin":
-            celsius = value - 273.15
         else:
-            return f"Error: Unknown temperature unit: {from_unit}"
+            celsius = value - 273.15
 
         # Convert from Celsius to target
         if to_type == "celsius":
             result = celsius
         elif to_type == "fahrenheit":
             result = celsius * 9 / 5 + 32
-        elif to_type == "kelvin":
-            result = celsius + 273.15
         else:
-            return f"Error: Unknown temperature unit: {to_unit}"
+            result = celsius + 273.15
 
         formatted = self._format(result)
         return f"Result: {value} {from_unit} = {formatted} {to_unit}"

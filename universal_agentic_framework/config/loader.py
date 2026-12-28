@@ -39,7 +39,6 @@ _PROFILE_CORE_ALLOWED_PREFIXES = {
     "heartbeat",
     "memory.embeddings",
     "memory.mem0",
-    "memory.retention",
     "memory.cognitive",
 }
 

@@ -251,7 +251,7 @@ For common patterns, intent detection **boosts** a tool's similarity score (does
 
 | Tool | Trigger patterns | Boost |
 | ------ | ----------------- | ------- |
-| `datetime_tool` | Date patterns (`12.05.2026`), time (`14:30`), keywords (`heute`, `time`, `date`) | +0.2 |
+| `datetime_tool` | Clock times (`14:30`, `3 pm`, `15 Uhr`), time zones, questions for the date (`what day`, `welches Datum`) | +0.2 |
 | `calculator_tool` | Math expressions (`2 + 3`), functions (`sqrt(16)`), keywords (`berechne`, `calculate`) | +0.2 |
 | `extract_webpage_mcp` | URL present (`https://...`) | +0.2 |
 

@@ -212,10 +212,6 @@ memory:
     remote_endpoint: "${EMBEDDING_SERVER}" # Required when provider=remote
     batch_size: 32 # Embeddings per batch
 
-  retention:
-    session_memory_days: 90 # Delete session memories after N days
-    user_memory_days: 365 # Delete user memories after N days
-
   mem0:
     search_limit: 10 # Internal Mem0 retrieval window before local reranking
     infer_enabled: true # Enables Mem0 extraction/inference before persistence
@@ -299,7 +295,7 @@ memory:
     procedural_tier2_min_samples: 3
     # Human-in-the-loop.
     undo_window_days: 7                   # every autonomous change is undoable for this long
-    audit_retention_days: 90              # prune audit rows older than this (> undo window)
+    audit_retention_days: 90              # delete the history of memory changes (incl. the text of deleted memories) after this
 ```
 
 **Notes:**
@@ -430,7 +426,6 @@ tool_routing:
   max_retries: 2 # Layer 3 retry count on parse failure
   min_top_score: 0.7 # Skip Layer 2 if no tool scores above this
   min_spread: 0.10 # Clear candidates unless the top tool leads the runner-up by at least this
-  force_tool_use_score: 0.75 # Structured mode: force a tool call when the top candidate scores at/above this
 ```
 
 **Architecture:**
@@ -452,7 +447,6 @@ Tool selection uses a three-tier architecture:
 - `similarity_threshold: 0.55` — Filters the noise floor (unrelated tools typically score 0.42-0.57 with multilingual embeddings).
 - `min_top_score: 0.7` — Requires at least one confident match. With `intent_boost: 0.2`, target tools typically score 0.84-1.0.
 - `min_spread: 0.10` — Requires the top tool to lead the runner-up by this margin; catches flat distributions where no tool stands out.
-- `force_tool_use_score: 0.75` — In structured mode, a top candidate scoring at/above this forces a tool call (the model may not silently opt out). Lower it if a profile's scores skew low; raise it to make forcing stricter.
 - Lower `similarity_threshold` for more candidates (recall↑); raise for fewer (precision↑).
 - `intent_boost` adds score to tools matching detected intents (datetime, calculation, file ops, URL extraction).
 - `top_k` limits candidates sent to the model — fewer = better accuracy, less token cost.
@@ -993,9 +987,8 @@ memory:
     dimension: 768
   mem0:
     infer_enabled: true
-  retention:
-    session_memory_days: 30   # shorter retention for compliance
-    user_memory_days: 90
+  cognitive:
+    audit_retention_days: 30  # shorter history of memory changes for compliance
 
 rag:
   enabled: true

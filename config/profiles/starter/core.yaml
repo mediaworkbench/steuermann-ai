@@ -55,9 +55,6 @@ memory:
     provider: "remote"
     remote_endpoint: $EMBEDDING_SERVER
     batch_size: 32
-  retention:
-    session_memory_days: 90
-    user_memory_days: 365
   mem0:
     search_limit: 10
     # Sharpen extraction toward clean, atomic first-person preference facts (helps the
@@ -151,7 +148,6 @@ tool_routing:
   max_retries: 2
   min_top_score: 0.7
   min_spread: 0.10
-  force_tool_use_score: 0.75
 
 # Heartbeat: a virtual cron that wakes on a schedule and runs each task's tick
 # (observe → reason → act). Phases are no-op scaffolding for now. The beat rate
