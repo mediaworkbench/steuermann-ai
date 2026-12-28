@@ -1,6 +1,6 @@
-# Steuermann — Profile-Driven Runtime for Multi-Agent AI Applications
+# Steuermann — Profile-Driven Runtime for Agentic AI Applications
 
-**Build domain-specific, multi-agent AI systems — entirely on your own infrastructure.**
+**Build domain-specific AI agents — entirely on your own infrastructure.**
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph](https://img.shields.io/badge/LangGraph-%E2%89%A51.1-green.svg)](https://github.com/langchain-ai/langgraph)
@@ -8,7 +8,7 @@
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg)](https://docs.docker.com/compose/)
 ![Status](https://img.shields.io/badge/status-experimental%20beta-orange.svg)
 
-Steuermann (German for steersman) is a **self-hosted runtime** for deploying and operating multi-agent AI systems **on-prem-first**. It combines graph-based orchestration, persistent memory, retrieval pipelines, tool routing, and operational infrastructure into a reusable deployment architecture.
+Steuermann (German for steersman) is a **self-hosted runtime** for deploying and operating agentic AI systems **on-prem-first**. It combines graph-based orchestration, persistent memory, retrieval pipelines, tool routing, and operational infrastructure into a reusable deployment architecture.
 
 One codebase, many deployments. Each domain deployment — medical, financial, operational, analytical — is driven by a **profile overlay**: YAML configuration files that customize every layer of behavior without touching runtime code.
 

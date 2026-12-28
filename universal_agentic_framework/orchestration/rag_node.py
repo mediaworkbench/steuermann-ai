@@ -20,11 +20,17 @@ from universal_agentic_framework.orchestration.helpers.rag_retrieval import (
     resolve_rag_config,
     search_qdrant,
 )
+from universal_agentic_framework.orchestration.respond.text_cleanup import strip_reasoning_blocks
 
 if TYPE_CHECKING:
     from universal_agentic_framework.orchestration.graph_builder import GraphState
 
 logger = get_logger(__name__)
+
+# Leaves room for models that think even when asked not to: a tight cap is spent on
+# reasoning and returns empty content.
+_REWRITE_MAX_TOKENS = 1024
+_REWRITE_TIMEOUT = httpx.Timeout(15.0, connect=3.0)
 
 
 def _rewrite_query_for_rag(user_message: str, config, lang: str, num_variants: int = 1) -> list[str]:
@@ -40,7 +46,6 @@ def _rewrite_query_for_rag(user_message: str, config, lang: str, num_variants: i
                 "Output ONLY the rewritten query.\n\n"
                 f"Query: {user_message}\nRewritten:"
             )
-            max_tokens = 128
         else:
             prompt = (
                 f"Generate exactly {num_variants} semantically varied search queries for document retrieval. "
@@ -48,20 +53,34 @@ def _rewrite_query_for_rag(user_message: str, config, lang: str, num_variants: i
                 f"Output ONLY the {num_variants} queries, one per line, no numbering or extra text.\n\n"
                 f"Query: {user_message}"
             )
-            max_tokens = 80 * num_variants
-        with httpx.Client(timeout=8.0) as client:
-            resp = client.post(
-                f"{api_base}/chat/completions",
-                headers={"Authorization": f"Bearer {provider.api_key or 'no-key'}"},
-                json={"model": model_name, "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens},
-            )
+        url = f"{api_base}/chat/completions"
+        headers = {"Authorization": f"Bearer {provider.api_key or 'no-key'}"}
+        payload = {
+            "model": model_name,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": _REWRITE_MAX_TOKENS,
+        }
+        with httpx.Client(timeout=_REWRITE_TIMEOUT) as client:
+            # This call blocks the chat turn, so ask reasoning models to skip thinking.
+            resp = client.post(url, headers=headers, json={**payload, "reasoning_effort": "none"})
+            if resp.status_code in (400, 422):  # provider/model rejects the parameter
+                resp = client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"].strip()
-            if num_variants <= 1:
-                return [content] if content else [user_message]
-            variants = [line.strip() for line in content.splitlines() if line.strip()]
-            return variants[:num_variants] if variants else [user_message]
-    except Exception:
+            choice = resp.json()["choices"][0]
+        content = strip_reasoning_blocks(choice["message"].get("content") or "").strip()
+        if not content:
+            logger.warning(
+                "RAG: query rewrite returned no text, using original query",
+                model=model_name,
+                finish_reason=choice.get("finish_reason"),
+            )
+            return [user_message]
+        if num_variants <= 1:
+            return [content]
+        variants = [line.strip() for line in content.splitlines() if line.strip()]
+        return variants[:num_variants]
+    except Exception as exc:
+        logger.warning("RAG: query rewrite failed, using original query", error=str(exc) or type(exc).__name__)
         return [user_message]
 
 
@@ -116,8 +135,9 @@ def node_retrieve_knowledge(state: GraphState) -> GraphState:
         lang = state.get("language") or getattr(config.profile, "language", "en")
         num_variants = getattr(_qr_cfg, "num_variants", 1)
         queries = _rewrite_query_for_rag(user_msg, config, lang, num_variants)
-        state.pop("query_embedding", None)  # invalidate prefilter cache; force re-embed of rewritten queries
-        logger.info("RAG: query rewritten for retrieval", num_variants=len(queries), first_query_length=len(queries[0]))
+        if queries != [user_msg]:
+            state.pop("query_embedding", None)  # invalidate prefilter cache; force re-embed of rewritten queries
+            logger.info("RAG: query rewritten for retrieval", num_variants=len(queries), first_query_length=len(queries[0]))
 
     logger.info("Retrieving knowledge", profile_name=profile_name, num_queries=len(queries))
 

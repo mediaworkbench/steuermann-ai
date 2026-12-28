@@ -330,7 +330,7 @@ rag:
 - `rag.collection_name` is the single collection identifier for both ingestion and retrieval (see [docs/ingestion.md](docs/ingestion.md)).
 - `pill_score_threshold` filters low-similarity results client-side and server-side. Default `0.72` (applied in `rag_node.py` when unset) prevents irrelevant documents from leaking into the context. This is the single retrieval threshold — there is no separate `rag.score_threshold` config key. Set to `null` to disable.
 - `with_payload` can be `true` (all fields) or a list of specific payload fields.
-- `query_rewriting.num_variants` controls how many semantically varied search queries are generated. `1` rewrites the query once; `2` or `3` produces multiple variants whose Qdrant results are unioned before deduplication, improving recall for ambiguous or short queries. Uses `llm.roles.auxiliary`.
+- `query_rewriting.num_variants` controls how many semantically varied search queries are generated. `1` rewrites the query once; `2` or `3` produces multiple variants whose Qdrant results are unioned before deduplication, improving recall for ambiguous or short queries. Uses `llm.roles.auxiliary` with reasoning switched off (`reasoning_effort: none`, dropped for providers that reject it) to keep the added latency low; if the call fails or returns nothing, the original query is used.
 
 ### User-Level RAG Override (`rag_config` in user settings)
 
