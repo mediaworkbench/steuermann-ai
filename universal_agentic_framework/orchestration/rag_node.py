@@ -6,8 +6,10 @@ pattern as performance_nodes.py.
 
 from __future__ import annotations
 
+import re
+from typing import TYPE_CHECKING, Optional, Sequence
+
 import httpx
-from typing import TYPE_CHECKING
 
 from universal_agentic_framework.config import load_core_config, load_features_config
 from universal_agentic_framework.monitoring.logging import get_logger
@@ -33,31 +35,57 @@ _REWRITE_MAX_TOKENS = 1024
 _REWRITE_TIMEOUT = httpx.Timeout(15.0, connect=3.0)
 
 
-def _rewrite_query_for_rag(user_message: str, config, lang: str, num_variants: int = 1) -> list[str]:
+# Earlier questions that show what a follow-up ("and how is it dosed?") refers to.
+_REWRITE_PREVIOUS_QUESTIONS = 3
+_REWRITE_PREVIOUS_MAX_CHARS = 300
+_LIST_MARKER_RE = re.compile(r"^(?:[-*•]|\d{1,2}[.)])\s+")
+
+
+def _previous_questions(messages: Optional[list]) -> list[str]:
+    """The user's last few questions before the current one, oldest first."""
+    questions = [
+        str(m.get("content") or "").strip()[:_REWRITE_PREVIOUS_MAX_CHARS]
+        for m in messages or []
+        if isinstance(m, dict) and m.get("role") == "user"
+    ]
+    return [q for q in questions[:-1] if q][-_REWRITE_PREVIOUS_QUESTIONS:]
+
+
+def _rewrite_query_for_rag(
+    user_message: str, config, lang: str, num_variants: int = 1, previous_questions: Sequence[str] = ()
+) -> list[str]:
     """Rewrite/expand user query for better semantic retrieval via auxiliary model. Fails open."""
     try:
         provider = config.llm.get_role_provider("auxiliary")
         api_base = str(provider.api_base or "").rstrip("/")
         model_name = config.llm.get_role_model_name("auxiliary", lang)
-        if num_variants <= 1:
-            prompt = (
-                "Rewrite this query to improve semantic document retrieval. "
-                "Resolve pronouns, expand abbreviations, keep it concise. "
-                "Output ONLY the rewritten query.\n\n"
-                f"Query: {user_message}\nRewritten:"
+        task = (
+            "Rewrite the question as one search query"
+            if num_variants <= 1
+            else f"Write exactly {num_variants} differently worded search queries for the question"
+        )
+        prompt = (
+            f"{task}, to find the passages that answer it in a document collection. "
+            "Expand abbreviations, keep it concise. "
+        )
+        if previous_questions:
+            prompt += (
+                "The question may be a follow-up: replace words like 'it', 'they', 'es', 'sie' or 'das' "
+                "with the topic they refer to in the earlier questions. If the question names its own topic, "
+                "ignore the earlier questions. "
             )
-        else:
-            prompt = (
-                f"Generate exactly {num_variants} semantically varied search queries for document retrieval. "
-                "Resolve pronouns, expand abbreviations. "
-                f"Output ONLY the {num_variants} queries, one per line, no numbering or extra text.\n\n"
-                f"Query: {user_message}"
-            )
+        prompt += "Output ONLY the search text, one query per line, no numbering or extra text.\n\n"
+        if previous_questions:
+            prompt += "Earlier questions:\n" + "\n".join(f"- {q}" for q in previous_questions) + "\n\n"
+        # Last, because small models otherwise translate into the language of these instructions,
+        # and a translated query scores worse against documents in the user's language.
+        prompt += f"Question: {user_message}\n\nSearch text, in the same language as the question above:"
         url = f"{api_base}/chat/completions"
         headers = {"Authorization": f"Bearer {provider.api_key or 'no-key'}"}
         payload = {
             "model": model_name,
             "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
             "max_tokens": _REWRITE_MAX_TOKENS,
         }
         with httpx.Client(timeout=_REWRITE_TIMEOUT) as client:
@@ -75,10 +103,8 @@ def _rewrite_query_for_rag(user_message: str, config, lang: str, num_variants: i
                 finish_reason=choice.get("finish_reason"),
             )
             return [user_message]
-        if num_variants <= 1:
-            return [content]
-        variants = [line.strip() for line in content.splitlines() if line.strip()]
-        return variants[:num_variants]
+        variants = [_LIST_MARKER_RE.sub("", line.strip()) for line in content.splitlines() if line.strip()]
+        return variants[:max(num_variants, 1)]
     except Exception as exc:
         logger.warning("RAG: query rewrite failed, using original query", error=str(exc) or type(exc).__name__)
         return [user_message]
@@ -134,10 +160,12 @@ def node_retrieve_knowledge(state: GraphState) -> GraphState:
     if _qr_cfg is not None and _qr_cfg.enabled:
         lang = state.get("language") or getattr(config.profile, "language", "en")
         num_variants = getattr(_qr_cfg, "num_variants", 1)
-        queries = _rewrite_query_for_rag(user_msg, config, lang, num_variants)
-        if queries != [user_msg]:
-            state.pop("query_embedding", None)  # invalidate prefilter cache; force re-embed of rewritten queries
-            logger.info("RAG: query rewritten for retrieval", num_variants=len(queries), first_query_length=len(queries[0]))
+        rewritten = _rewrite_query_for_rag(
+            user_msg, config, lang, num_variants, _previous_questions(state.get("messages"))
+        )
+        # The original question always searches too, so a poor rewrite can only add results.
+        queries = list(dict.fromkeys([user_msg, *rewritten]))
+        logger.info("RAG: query rewritten for retrieval", queries=len(queries))
 
     logger.info("Retrieving knowledge", profile_name=profile_name, num_queries=len(queries))
 
@@ -184,9 +212,11 @@ def node_retrieve_knowledge(state: GraphState) -> GraphState:
                 label = f"variant_{i}" if len(query_embeddings) > 1 else "full_query"
                 raw_results.extend(_search(embedding, label))
 
-            # Dual-query: focused keyword search merged with variant results (keyed on primary query)
-            keyword = extract_rag_keyword(queries[0])
-            if keyword and keyword != queries[0].lower():
+            # Dual-query: focused keyword search merged with variant results. Keyed on the first
+            # rewrite when there is one, because it names the topic of a follow-up question.
+            keyword_query = queries[1] if len(queries) > 1 else queries[0]
+            keyword = extract_rag_keyword(keyword_query)
+            if keyword and keyword != keyword_query.lower():
                 kw_results = _search(embedder.encode(keyword), "keyword")
                 if kw_results:
                     raw_results = raw_results + kw_results

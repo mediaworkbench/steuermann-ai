@@ -8,6 +8,7 @@
 - fix: file tools (spreadsheet, image, OCR, …) now receive the paths of the user's files in every tool-calling mode; in native and ReAct mode they could not open them.
 - fix: in ReAct mode the model now sees each tool's arguments; it used to guess their names, and a wrong guess was silently ignored.
 - fix: questions that need a calculation over a spreadsheet or JSON file ("what is the average …", "highest …", "höchster …") now always get the spreadsheet tool; the model used to estimate some of them and gave wrong numbers.
+- fix: knowledge-base search always includes the original question, and follow-up questions ("and how is it dosed?") are searched with their topic; German questions could find nothing because they were translated into English.
 - feature: web search now runs on a SearXNG server inside the stack, which asks several search engines; the previous DuckDuckGo search was blocked and returned nothing. Set `SEARXNG_URL` and `WEB_FETCH_MCP_URL` instead of `WEB_SEARCH_MCP_URL`; `SEARCH_REGION` is gone.
 - fix: "search online …" and "suche online …" now start a web search, and the page-reading tool is no longer described to the model as a search tool.
 - fix: links in answers are no longer replaced with "source omitted" when they are in bold, code, quotes or angle brackets, and source links that contain parentheses stay complete.
