@@ -125,9 +125,9 @@ _WORKSPACE_MIME_TYPES: frozenset[str] = frozenset({
 _INTENT_CLASSIFICATION_PROMPT = (
     "You classify workspace document intent. {context}\n"
     "Rules:\n"
-    '- "edit": true when the user asks to improve, rewrite, revise, translate, fix, polish, expand, shorten, or otherwise transform the document content.\n'
+    '- "edit": true when the user asks to improve, rewrite, revise, translate, fix, polish, expand, shorten, or otherwise transform the document content, or to add, change or remove something in it.\n'
     '- "save": true when the result should be written back to the document — this includes ANY request to edit/improve/rewrite/translate the document, because the user expects the improved version to replace or version the original. Exception: pure review or feedback requests ("what do you think?", "review this", "give me suggestions") where no new version is expected.\n'
-    '- "new_file": true when the user wants content written into a NEW workspace file — e.g. saving an answer, summary, list or table as a file, or saving the result "as a new file" / "into a markdown file". False when only the open document should be updated, and false when the user just wants content (even a table or code) shown in the chat.\n'
+    '- "new_file": true when the user wants content written into a NEW workspace file — e.g. saving an answer, summary, list or table as a file, or saving the result "as a new file" / "into a markdown file". False when an existing document should be updated — also when the user names that file ("add a point to notes.md") — and false when the user just wants content (even a table or code) shown in the chat.\n'
     "Respond with JSON only, no other text.\n\n"
     "Examples:\n"
     'Message: "improve this document" -> {{"edit": true, "save": true, "new_file": false}}\n'
@@ -136,6 +136,11 @@ _INTENT_CLASSIFICATION_PROMPT = (
     'Message: "fix the grammar and save it" -> {{"edit": true, "save": true, "new_file": false}}\n'
     'Message: "improve and save as a new version" -> {{"edit": true, "save": true, "new_file": false}}\n'
     'Message: "improve it and save the result as a new file" -> {{"edit": true, "save": true, "new_file": true}}\n'
+    'Message: "add a paragraph about costs to notes.md" -> {{"edit": true, "save": true, "new_file": false}}\n'
+    'Message: "Füge in liste.md einen Eintrag hinzu: Milch" -> {{"edit": true, "save": true, "new_file": false}}\n'
+    'Message: "remove the second row from data.csv" -> {{"edit": true, "save": true, "new_file": false}}\n'
+    'Message: "turn report.csv into a markdown file" -> {{"edit": false, "save": true, "new_file": true}}\n'
+    'Message: "what is in notes.md?" -> {{"edit": false, "save": false, "new_file": false}}\n'
     'Message: "save it" -> {{"edit": false, "save": true, "new_file": false}}\n'
     'Message: "write your last answer into a markdown file" -> {{"edit": false, "save": true, "new_file": true}}\n'
     'Message: "save this summary as notes.md" -> {{"edit": false, "save": true, "new_file": true}}\n'
@@ -644,20 +649,24 @@ async def _classify_workspace_intent_llm(
             message=safe_message,
             context=_INTENT_CONTEXT_DOCUMENT_OPEN if document_open else _INTENT_CONTEXT_NO_DOCUMENT,
         )
+        url = f"{api_base}/chat/completions"
+        headers = {"Authorization": f"Bearer {provider.api_key or 'no-key'}"}
+        payload = {
+            "model": model_name,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            # Room for models that think even when asked not to: a tight cap is spent on
+            # reasoning and returns empty content.
+            "max_tokens": 512,
+        }
         async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(
-                f"{api_base}/chat/completions",
-                json={
-                    "model": model_name,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.0,
-                    "max_tokens": 64,
-                },
-                headers={"Authorization": f"Bearer {provider.api_key or 'no-key'}"},
-            )
+            # This call blocks the chat turn, so ask reasoning models to skip thinking.
+            resp = await client.post(url, json={**payload, "reasoning_effort": "none"}, headers=headers)
+            if resp.status_code in (400, 422):  # provider/model rejects the parameter
+                resp = await client.post(url, json=payload, headers=headers)
             resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"]
-            parsed = extract_json_object(content)
+            choice = resp.json()["choices"][0]
+            parsed = extract_json_object(strip_reasoning_blocks(choice["message"].get("content") or ""))
             if parsed and parsed.get("save") is not None:
                 def _to_bool(v: Any) -> bool:
                     if isinstance(v, bool):
@@ -670,6 +679,10 @@ async def _classify_workspace_intent_llm(
                     "save": _to_bool(parsed.get("save", False)),
                     "new_file": _to_bool(parsed.get("new_file", False)),
                 }
+            logger.warning(
+                "Workspace intent classifier returned no usable JSON (finish_reason=%s), falling back to regex",
+                choice.get("finish_reason"),
+            )
     except Exception as exc:
         logger.warning("Workspace intent LLM classification failed, falling back to regex: %s", exc)
     return {
