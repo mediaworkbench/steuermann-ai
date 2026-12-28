@@ -122,6 +122,7 @@ def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
     mentions_web_search = bool(
         re.search(r"\b(search\s+(?:the\s+)?(?:web|internet)|web\s*search|look\s*up|google|search\s+for)\b", user_msg_lower)
         or re.search(r"\b(im\s+web|im\s+internet|online\s+suchen|web\s+suchen)\b", user_msg_lower)
+        or re.search(r"\b(search|look|suche?|recherchiere?)\s+(?:mal\s+|bitte\s+)?online\b", user_msg_lower)
         or re.search(r"\b(recherche|rechercher|chercher\s+sur\s+le\s+web)\b", user_msg_lower)
     )
 

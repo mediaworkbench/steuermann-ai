@@ -502,37 +502,23 @@ class ToolRegistry:
         
         Priority:
         1. Language-specific description from config entry
-        2. Tool-specific language description (for tools that expose multiple sub-tools)
-        3. Language-specific description from manifest (descriptions.{language})
-        4. Generic description from config entry
-        5. Generic description from manifest
-        6. Tool name as fallback
+        2. Language-specific description from manifest (descriptions.{language})
+        3. Generic description from manifest
+        4. Tool name as fallback
         """
         # Get profile language from loaded config
         profile_language = self._get_profile_language()
         
-        # Check config entry for override; also capture default_tool for sub-tool description lookup
-        tool_specific_key = None
+        # Check config entry for override
         for entry in self._tools_entries():
             if entry.get("name") == manifest.name:
                 if entry.get("description"):
                     return entry["description"]
-                tool_specific_key = entry.get("default_tool")
                 break
 
-        # Check manifest for tool-specific language descriptions
+        # Check manifest for language-specific descriptions
         manifest_data = manifest.config
         if isinstance(manifest_data, dict):
-            if tool_specific_key:
-                tool_descriptions = manifest_data.get("tool_descriptions", {})
-                if isinstance(tool_descriptions, dict):
-                    tool_desc = tool_descriptions.get(tool_specific_key, {})
-                    if isinstance(tool_desc, dict) and profile_language in tool_desc:
-                        return tool_desc[profile_language]
-                    if isinstance(tool_desc, dict) and "en" in tool_desc:
-                        return tool_desc["en"]
-            
-            # Check generic language-specific descriptions
             descriptions = manifest_data.get("descriptions", {})
             if isinstance(descriptions, dict):
                 # Try profile language

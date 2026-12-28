@@ -479,7 +479,6 @@ _GRAPH_NODE_NAMES: frozenset[str] = frozenset()  # populated in _lifespan after 
 
 _TOOL_LABELS: dict[str, str] = {
     "web_search_mcp": "Searching the web...",
-    "duckduckgo_search": "Searching the web...",
     "extract_webpage_mcp": "Reading webpage...",
     "calculator_tool": "Calculating...",
     "datetime_tool": "Checking date & time...",

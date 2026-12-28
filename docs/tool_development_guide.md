@@ -443,8 +443,8 @@ Add any new vision-LLM tools to this set. Library-based tools (`image_metadata_t
 | ------ | ------ | ---------- | ----------- |
 | `datetime_tool` | LangChain | Utilities | current_time, convert_timezone (with optional `time` + `from_timezone` for explicit conversion) |
 | `calculator_tool` | LangChain | Utilities | evaluate, convert, statistics, percentage |
-| `web_search_mcp` | MCP | Information | search ([DuckDuckGo MCP server](https://github.com/nickclyde/duckduckgo-mcp-server)) |
-| `extract_webpage_mcp` | MCP | Information | fetch_content |
+| `web_search_mcp` | LangChain | Information | Web search through the stack's [SearXNG](https://docs.searxng.org/) service |
+| `extract_webpage_mcp` | MCP | Information | fetch_content ([DuckDuckGo MCP server](https://github.com/nickclyde/duckduckgo-mcp-server)) |
 | `analyze_image_tool` | LangChain | Vision | Describe / analyze an image. Requires `llm.roles.vision`. |
 | `ocr_tool` | LangChain | Vision | Extract text verbatim from an image. Requires `llm.roles.vision`. |
 | `analyze_document_tool` | LangChain | Vision | Extract structured JSON from invoices, receipts, forms, contracts. Requires `llm.roles.vision`. |
@@ -464,5 +464,5 @@ Add any new vision-LLM tools to this set. Library-based tools (`image_metadata_t
 ### Naming conventions
 
 - LangChain tools: `<name>_tool` (e.g., `calculator_tool`)
-- MCP tools: `<name>_mcp` (e.g., `web_search_mcp`)
+- MCP tools: `<name>_mcp` (e.g., `extract_webpage_mcp`); `web_search_mcp` keeps its old name because stored role permissions refer to it
 - Test files: `test_<name>.py` or `test_tool_ecosystem.py` for Week 32 suite

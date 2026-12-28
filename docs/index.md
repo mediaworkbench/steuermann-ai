@@ -58,7 +58,8 @@ Steuermann is a domain-agnostic, on-premise agentic AI template built around Lan
 | PostgreSQL       | 5432 (internal only)  | Conversations, checkpoints, users          |
 | Qdrant           | 6333 (internal only)  | RAG vector store and Mem0 internal storage |
 | Redis            | 6379 (internal only)  | Response caching                           |
-| DuckDuckGo MCP   | 8000 (internal only)  | Web search MCP server                      |
+| SearXNG          | 8080 (internal only)  | Web search                                 |
+| DuckDuckGo MCP   | 8000 (internal only)  | Page fetch MCP server                      |
 
 Use `docker-compose.override.yml` (copy from `.example`) to expose internal ports for local development.
 

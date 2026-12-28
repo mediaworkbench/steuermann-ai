@@ -407,7 +407,7 @@ Profile customization is declarative — profiles override configs and register 
 
 **Service Topology** (source of truth: `docker-compose.yml` at the repo root):
 
-The stack runs 9 services on the `steuermann-network` Docker network:
+The stack runs 10 services on the `steuermann-network` Docker network:
 
 | Service | Image / Build | Exposed port | Role |
 | --- | --- | --- | --- |
@@ -419,11 +419,12 @@ The stack runs 9 services on the `steuermann-network` Docker network:
 | `redis` | `redis:8.10-alpine` | `6379` (internal) | LLM response cache, memory cache, summary cache |
 | `qdrant` | `qdrant/qdrant:v1.20.0` | `6333` (internal) | Vector store for RAG and Mem0 memory |
 | `prometheus` | `prom/prometheus:v3.15.1` | `9090` (internal) | Metrics scraping (LangGraph `/metrics` every 15 s) |
-| `duckduckgo-mcp` | `ghcr.io/nickclyde/duckduckgo-mcp-server:0.7.0` | `8000` (internal) | DuckDuckGo web search + page fetch MCP server (blocks private/internal URLs) |
+| `duckduckgo-mcp` | `ghcr.io/nickclyde/duckduckgo-mcp-server:0.7.0` | `8000` (internal) | Page fetch MCP server (blocks private/internal URLs) |
+| `searxng` | `searxng/searxng:2026.12.26-34c191342` | `8080` (internal) | Web search (metasearch over several engines); settings in `docker/searxng/settings.yml` |
 
 **Key wiring details:**
 
-- `langgraph` connects to `postgres`, `qdrant`, `redis`, and `duckduckgo-mcp` (health-checked before start)
+- `langgraph` connects to `postgres`, `qdrant`, `redis`, and `duckduckgo-mcp` (health-checked before start); it uses `searxng` for web search but doesn't wait for it
 - `fastapi` connects to `langgraph` (health-checked) and `prometheus` for metrics proxying
 - `nextjs` connects to `fastapi` (health-checked)
 - `ingestion` connects to `qdrant` and the profile config; mounts `./data/rag-data` read-only

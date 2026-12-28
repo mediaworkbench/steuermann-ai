@@ -113,6 +113,8 @@ class TestForceToolUseIntentFlag:
         "look up the latest news about AI",
         "google current exchange rate EUR USD",
         "search for rosuvastatin drug interactions",
+        "Search online for this week's news about LangGraph",
+        "Such mal online nach Flügen nach Rom",
     ])
     def test_web_search_sets_force_tool_use(self, msg):
         intents = _detect_intents(msg, language="en")
@@ -124,6 +126,8 @@ class TestForceToolUseIntentFlag:
         "Hello there",
         "What is 5 * 12?",
         "What tools do you have?",
+        "Find the online column in sales.csv",
+        "Is the shop online?",
     ])
     def test_non_web_query_does_not_set_force_tool_use(self, msg):
         intents = _detect_intents(msg, language="en")

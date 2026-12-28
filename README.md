@@ -153,7 +153,8 @@ Steuermann ships a curated set of tools that route automatically — no explicit
 | `datetime_tool` | Current date/time, timezone conversion | "What time is it in Tokyo?" |
 | `map_tool` | Geocode cities/regions/continents, measure distances, interactive map widget | "Where is Kyoto?", "How far is London from Madrid?" |
 | `weather_tool` | Current conditions, compare two places, multi-day forecast (Open-Meteo) — inline weather widget | "How's the weather in Barcelona?", "How much warmer is Barcelona than Berlin?" |
-| `web_search_mcp` | DuckDuckGo web search + webpage content extraction (MCP server) | "Search for the latest LangGraph release" |
+| `web_search_mcp` | Web search through a self-hosted [SearXNG](https://docs.searxng.org/) server | "Search for the latest LangGraph release" |
+| `extract_webpage_mcp` | Reads the content of a web page (MCP server) | "Summarize https://example.com" |
 | `analyze_image_tool` | Describe and analyze images via a vision LLM | "What's in this photo?" |
 | `ocr_tool` | Extract text from screenshots and document images | "Read the text in this screenshot" |
 | `analyze_document_tool` | Structured extraction from invoices, receipts, and forms | "Parse this invoice and list the line items" |
@@ -227,7 +228,7 @@ docker compose up -d
 | <http://localhost:6333/dashboard>    | Qdrant dashboard (requires `docker-compose.override.yml`) |
 | <http://localhost:9090>              | Prometheus (requires `docker-compose.override.yml`)       |
 
-Under the hood, `docker compose up -d` also starts **PostgreSQL** (5432), **Redis** (6379), **DuckDuckGo MCP** (internal), and the **Ingestion** worker (watches `RAG_DATA_PATH` for documents). LangGraph (8000), Qdrant (6333), Prometheus (9090), PostgreSQL (5432), and Redis (6379) are internal-only by default and not exposed to the host unless you use the override file.
+Under the hood, `docker compose up -d` also starts **PostgreSQL** (5432), **Redis** (6379), **SearXNG** web search (internal), the **page fetch MCP server** (internal), and the **Ingestion** worker (watches `RAG_DATA_PATH` for documents). LangGraph (8000), Qdrant (6333), Prometheus (9090), PostgreSQL (5432), and Redis (6379) are internal-only by default and not exposed to the host unless you use the override file.
 
 ### 3. (Optional) Enable authentication
 

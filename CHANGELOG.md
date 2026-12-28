@@ -8,6 +8,10 @@
 - fix: file tools (spreadsheet, image, OCR, …) now receive the paths of the user's files in every tool-calling mode; in native and ReAct mode they could not open them.
 - fix: in ReAct mode the model now sees each tool's arguments; it used to guess their names, and a wrong guess was silently ignored.
 - fix: questions that need a calculation over a spreadsheet or JSON file ("what is the average …", "highest …", "höchster …") now always get the spreadsheet tool; the model used to estimate some of them and gave wrong numbers.
+- feature: web search now runs on a SearXNG server inside the stack, which asks several search engines; the previous DuckDuckGo search was blocked and returned nothing. Set `SEARXNG_URL` and `WEB_FETCH_MCP_URL` instead of `WEB_SEARCH_MCP_URL`; `SEARCH_REGION` is gone.
+- fix: "search online …" and "suche online …" now start a web search, and the page-reading tool is no longer described to the model as a search tool.
+- fix: links in answers are no longer replaced with "source omitted" when they are in bold, code, quotes or angle brackets, and source links that contain parentheses stay complete.
+- fix: chat titles appear faster and more reliably, and the Dreaming Engine no longer loses results, with reasoning models; both calls now skip the thinking step.
 - improvement: answers now follow the language of the question instead of always using the language from the settings (which is still the fallback).
 - security: updated Next.js and other frontend packages, clearing all known vulnerabilities in the production dependencies.
 - fix: the high-latency alert now fires above 60 seconds instead of 5, which normal answers from local models exceeded all the time.

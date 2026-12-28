@@ -1,4 +1,4 @@
-"""Integration tests for Web Search MCP Server with ToolRegistry."""
+"""Web search (SearXNG) and page fetching (MCP server) as loaded by the ToolRegistry."""
 
 import os
 from pathlib import Path
@@ -9,8 +9,9 @@ from unittest.mock import patch, MagicMock, AsyncMock
 from universal_agentic_framework.tools.registry import ToolRegistry, MCPServerTool
 from universal_agentic_framework.config import load_tools_config
 
-# Force deterministic MCP URL for these tests regardless of outer environment.
-os.environ["WEB_SEARCH_MCP_URL"] = "http://localhost:8000/mcp"
+# Force deterministic service URLs for these tests regardless of outer environment.
+os.environ["WEB_FETCH_MCP_URL"] = "http://localhost:8000/mcp"
+os.environ["SEARXNG_URL"] = "http://localhost:8080"
 
 
 def _repo_root() -> Path:
@@ -48,29 +49,31 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-class TestWebSearchMCPIntegration:
-    """Tests for web_search_mcp integration with ToolRegistry."""
+class TestExtractWebpageMCPIntegration:
+    """Tests for extract_webpage_mcp integration with ToolRegistry."""
 
-    def test_registry_discovers_web_search_mcp(self):
-        """ToolRegistry should discover and load web_search_mcp tool."""
+    def test_registry_discovers_extract_webpage_mcp(self):
+        """ToolRegistry should discover and load extract_webpage_mcp tool."""
         tools_config = load_tools_config(config_dir=_repo_root() / "config")
         registry = ToolRegistry(config=tools_config, base_dir=_repo_root())
         registry.discover_and_load()
 
         # Check tool is discovered
-        assert "web_search_mcp" in registry.tools
-        tool = registry.tools["web_search_mcp"]
+        assert "extract_webpage_mcp" in registry.tools
+        tool = registry.tools["extract_webpage_mcp"]
 
         # Verify it's an MCP server tool
         assert isinstance(tool, MCPServerTool)
-        assert tool.name == "web_search_mcp"
+        assert tool.name == "extract_webpage_mcp"
+        # Described as page reading, not as web search (they once shared one manifest).
+        assert "specific URL" in tool.description
 
-    def test_web_search_mcp_has_correct_server_url(self):
-        """web_search_mcp should have configured server_url."""
+    def test_extract_webpage_mcp_has_correct_server_url(self):
+        """extract_webpage_mcp should have configured server_url."""
         tools_config = load_tools_config(config_dir=_repo_root() / "config")
         registry = ToolRegistry(config=tools_config, base_dir=_repo_root())
         registry.discover_and_load()
-        tool = registry.tools["web_search_mcp"]
+        tool = registry.tools["extract_webpage_mcp"]
 
         # The tool should have server_url attribute from config
         assert hasattr(tool, "server_url")
@@ -78,10 +81,10 @@ class TestWebSearchMCPIntegration:
 
     @patch("mcp.ClientSession")
     @patch("mcp.client.streamable_http.streamable_http_client")
-    def test_web_search_mcp_invocation(self, mock_http_client, mock_session_cls):
-        """web_search_mcp should invoke MCP call_tool with correct arguments."""
+    def test_extract_webpage_mcp_invocation(self, mock_http_client, mock_session_cls):
+        """extract_webpage_mcp should invoke MCP call_tool with correct arguments."""
         call_result = _make_call_tool_result(
-            '[{"title": "Result 1", "url": "https://example.com", "snippet": "Test"}]'
+            "Page text"
         )
         mock_http_ctx, mock_session_ctx, mock_session = _make_mock_mcp_context(call_result)
         mock_http_client.side_effect = mock_http_ctx
@@ -90,20 +93,20 @@ class TestWebSearchMCPIntegration:
         tools_config = load_tools_config(config_dir=_repo_root() / "config")
         registry = ToolRegistry(config=tools_config, base_dir=_repo_root())
         registry.discover_and_load()
-        tool = registry.tools["web_search_mcp"]
+        tool = registry.tools["extract_webpage_mcp"]
 
-        result = tool._run(query="test query")
+        result = tool._run(request_url="https://example.com")
 
         # Verify call_tool was invoked with the default tool name
         mock_session.call_tool.assert_called_once()
         call_args = mock_session.call_tool.call_args
-        assert call_args[0][0] == "search"  # default tool
-        assert call_args[1]["arguments"]["query"] == "test query"
+        assert call_args[0][0] == "fetch_content"  # default tool
+        assert call_args[1]["arguments"] == {"url": "https://example.com"}
 
     @patch("mcp.ClientSession")
     @patch("mcp.client.streamable_http.streamable_http_client")
-    def test_web_search_mcp_handles_error(self, mock_http_client, mock_session_cls):
-        """web_search_mcp should handle MCP tool errors gracefully."""
+    def test_extract_webpage_mcp_handles_error(self, mock_http_client, mock_session_cls):
+        """extract_webpage_mcp should handle MCP tool errors gracefully."""
         call_result = _make_call_tool_result("Rate limit exceeded", is_error=True)
         mock_http_ctx, mock_session_ctx, mock_session = _make_mock_mcp_context(call_result)
         mock_http_client.side_effect = mock_http_ctx
@@ -112,17 +115,17 @@ class TestWebSearchMCPIntegration:
         tools_config = load_tools_config(config_dir=_repo_root() / "config")
         registry = ToolRegistry(config=tools_config, base_dir=_repo_root())
         registry.discover_and_load()
-        tool = registry.tools["web_search_mcp"]
+        tool = registry.tools["extract_webpage_mcp"]
 
-        result = tool._run(query="test query")
+        result = tool._run(request_url="https://example.com")
 
         # Result should indicate error
         assert "error" in result.lower()
 
     @patch("mcp.ClientSession")
     @patch("mcp.client.streamable_http.streamable_http_client")
-    def test_web_search_mcp_connection_failure(self, mock_http_client, mock_session_cls):
-        """web_search_mcp should handle connection failures gracefully."""
+    def test_extract_webpage_mcp_connection_failure(self, mock_http_client, mock_session_cls):
+        """extract_webpage_mcp should handle connection failures gracefully."""
         @asynccontextmanager
         async def _failing_client(url):
             raise ConnectionError("Connection refused")
@@ -133,9 +136,9 @@ class TestWebSearchMCPIntegration:
         tools_config = load_tools_config(config_dir=_repo_root() / "config")
         registry = ToolRegistry(config=tools_config, base_dir=_repo_root())
         registry.discover_and_load()
-        tool = registry.tools["web_search_mcp"]
+        tool = registry.tools["extract_webpage_mcp"]
 
-        result = tool._run(query="test query")
+        result = tool._run(request_url="https://example.com")
 
         assert "failed" in result.lower()
 

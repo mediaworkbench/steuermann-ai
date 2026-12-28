@@ -137,6 +137,8 @@ Services start in dependency order. The full health-check chain:
 postgres → qdrant → redis → duckduckgo-mcp → langgraph → fastapi → nextjs
 ```
 
+`searxng` (web search) starts alongside; the stack doesn't wait for it.
+
 Startup takes ~30–60 seconds on first run (image pulls + LangGraph initialization). On subsequent starts it is faster.
 
 Watch the orchestration service until it is ready:

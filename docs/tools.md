@@ -26,7 +26,8 @@ For the full selection architecture, see [tool_development_guide.md](tool_develo
 | `datetime_tool` | Utility | No | Yes — date/time patterns, `heute`, `time`, `date` |
 | `map_tool` | Utility | No | Yes — "where is", "map of", "how far", "distance between", "locate" |
 | `weather_tool` | Utility | No | Yes — "weather", "wetter", "temperature", "forecast", "how warm", "warmer than" |
-| `web_search_mcp` | Network (MCP) | No | No direct boost — URL detection boosts content extraction routing |
+| `web_search_mcp` | Network | No | Yes — "search the web", "search online", "look up", "im Internet", "suche online" |
+| `extract_webpage_mcp` | Network (MCP) | No | Yes — any URL in the message |
 | `analyze_image_tool` | Vision | **Yes** | Yes — image URL (`.jpg/.png/.gif/.webp`) in message or image attachment in state |
 | `ocr_tool` | Vision | **Yes** | Yes — "read text", "OCR", "Text erkennen" |
 | `analyze_document_tool` | Vision | **Yes** | Yes — "scan invoice", "Rechnung scannen", "analyse document" |
@@ -163,35 +164,41 @@ Computes exact aggregates over workspace CSV/spreadsheet files and **JSON lists 
 
 ---
 
-## Network / MCP Tools
+## Network Tools
 
 These tools communicate with external services over the Docker network.
 
 ### `web_search_mcp`
 
-Searches the web via DuckDuckGo and optionally fetches page content. Runs as a Model Context Protocol (MCP) server inside the Docker stack (`duckduckgo-mcp:8000`).
+Searches the web through [SearXNG](https://docs.searxng.org/), a metasearch server that runs inside the Docker stack (`searxng:8080`, no published port). SearXNG asks several search engines at once, so a single engine that blocks or rate-limits requests doesn't stop the search. The search query is sent to those engines.
 
-**Capabilities:**
+**Arguments:** `query`, `max_results` (1–25, default 10), `time_range` (`day`, `week`, `month`, `year`). SearXNG detects the language from the query.
 
-- Keyword and natural-language web search via DuckDuckGo
-- Fetches and extracts text content from a URL
-- Region-configurable results (default: `de-de`)
+**Returns:** JSON `{"query", "results": [{"title", "url", "snippet"}]}`. When nothing is found because the engines didn't answer, the result starts with `"Error: …"` and names them.
 
-**Exposed operations:** `search` (returns titles, snippets, URLs) and `fetch_content` (returns extracted page text for a given URL).
-
-**URL intent routing:** When a URL is detected anywhere in the user's message, the routing layer applies a +0.2 intent boost to content-extraction routing. This is handled generically by URL pattern detection — not tied to a single tool — so the model can use `web_search_mcp` to fetch the page.
-
-**Returns:** Search results as a structured list of (title, snippet, URL) tuples, or page content as raw text.
-
-**Configuration keys** in the tool manifest (`config/profiles/<id>/tools.yaml`):
+**Configuration keys** in the profile's `tools.yaml`:
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `server_url` | `http://duckduckgo-mcp:8000/mcp` | MCP server endpoint |
-| `region` | `de-de` | BCP-47 region tag for DuckDuckGo results |
-| `max_results` | `5` | Maximum search results returned |
+| `server_url` | `$SEARXNG_URL` (`http://searxng:8080`) | SearXNG base URL |
+| `timeout` | `15` | Request timeout in seconds |
 
-> **Note:** The `duckduckgo-mcp` container must be healthy for this tool to function. Check with `docker compose logs duckduckgo-mcp` if search fails.
+**Search engines and safe search** are set in `docker/searxng/settings.yml` (then `docker compose restart searxng`). To use another SearXNG instance, set `SEARXNG_URL` in `.env`; that instance must allow the `json` format.
+
+> **Note:** If search fails, check `docker compose logs searxng`. A `CAPTCHA` or `too many requests` entry means a search engine blocked your address for a while; the others keep answering.
+
+### `extract_webpage_mcp`
+
+Fetches one web page and returns its text. Runs as a Model Context Protocol (MCP) server inside the Docker stack (`duckduckgo-mcp:8000`), which refuses private and internal addresses.
+
+**URL intent routing:** When a URL is detected anywhere in the user's message, the routing layer applies a +0.2 intent boost to this tool.
+
+**Configuration keys** in the profile's `tools.yaml`:
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `server_url` | `$WEB_FETCH_MCP_URL` (`http://duckduckgo-mcp:8000/mcp`) | MCP server endpoint |
+| `default_tool` | `fetch_content` | Operation called on that server |
 
 ---
 
@@ -318,11 +325,10 @@ A profile's `config/profiles/<profile_id>/tools.yaml` is the **catalog** — the
 ```yaml
 # config/profiles/my-profile/tools.yaml
 tools:
-  - name: web_search_mcp
-    path: universal_agentic_framework/tools/web_search
+  - name: weather_tool
+    path: universal_agentic_framework/tools/weather
     config:
-      region: en-us       # profile-specific config override
-      max_results: 10
+      temperature_unit: fahrenheit   # profile-specific config override
 ```
 
 **Who may use each tool is decided at runtime, not in config:**
@@ -341,4 +347,4 @@ The profile's `tools.yaml` is the sole source of truth for the catalog — there
 
 - **[tool_development_guide.md](tool_development_guide.md)** — building custom tools, MCP integrations, tool manifest schema
 - **[configuration.md](configuration.md)** — full configuration reference including `tools.yaml` schema
-- **[deployment_guide.md](deployment_guide.md)** — Docker service topology (where `duckduckgo-mcp` runs)
+- **[deployment_guide.md](deployment_guide.md)** — Docker service topology (where `searxng` and `duckduckgo-mcp` run)

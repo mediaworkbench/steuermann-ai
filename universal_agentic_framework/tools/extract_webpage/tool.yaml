@@ -1,0 +1,21 @@
+# Reads one web page through the MCP server in the stack (service `duckduckgo-mcp`), which
+# refuses private and internal addresses. Web search itself runs on SearXNG (tools/web_search).
+
+name: "extract_webpage_mcp"
+version: "1.0.0"
+category: "text"
+type: "mcp_server"
+description: "Fetch a web page and return its text content"
+
+# Language-specific descriptions (used by semantic tool routing)
+descriptions:
+  en: "Extract and read content from a specific URL/webpage. Use when user provides a URL and wants to know what's on that page."
+  de: "Inhalte von einer spezifischen URL/Webseite extrahieren und lesen. Verwenden wenn der Nutzer eine URL bereitstellt und wissen möchte was auf dieser Seite ist."
+  fr: "Extraire et lire le contenu d'une URL/page web spécifique. À utiliser quand l'utilisateur fournit une URL et veut savoir ce qui est sur cette page."
+
+# server_url comes from the profile's tools.yaml.
+config:
+  default_tool: "fetch_content"
+
+permissions:
+  - "network:outbound"

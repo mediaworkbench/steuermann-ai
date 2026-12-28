@@ -1,0 +1,23 @@
+# SearXNG settings for the in-network web search (only LangGraph talks to it).
+# Everything not set here uses SearXNG's defaults:
+# https://docs.searxng.org/admin/settings/index.html
+use_default_settings:
+  engines:
+    remove:
+      # Need a public contact address (general.contact_url) or the Tor network.
+      - wikipedia
+      - wikidata
+      - openstreetmap
+      - ahmia
+      - torch
+
+search:
+  safe_search: 1        # 0 = off, 1 = moderate, 2 = strict
+  autocomplete: ""
+  formats:
+    - html
+    - json              # used by web_search_mcp
+
+server:
+  limiter: false        # bot protection is for public instances
+  public_instance: false

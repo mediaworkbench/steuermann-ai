@@ -27,16 +27,12 @@ tools:
   - name: web_search_mcp
     path: universal_agentic_framework/tools/web_search
     config:
-      server_url: $WEB_SEARCH_MCP_URL
-      timeout: 30
-      default_tool: search
-      save_to_rag: false
-      rag_data_path: ""
+      server_url: $SEARXNG_URL
 
   - name: extract_webpage_mcp
-    path: universal_agentic_framework/tools/web_search
+    path: universal_agentic_framework/tools/extract_webpage
     config:
-      server_url: $WEB_SEARCH_MCP_URL
+      server_url: $WEB_FETCH_MCP_URL
       timeout: 30
       default_tool: fetch_content
       save_to_rag: false

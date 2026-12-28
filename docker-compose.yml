@@ -26,7 +26,8 @@ services:
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - CHECKPOINTER_POSTGRES_DSN=${CHECKPOINTER_POSTGRES_DSN:-postgresql://framework:${POSTGRES_PASSWORD}@postgres:5432/framework}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-lm-studio}
-      - WEB_SEARCH_MCP_URL=${WEB_SEARCH_MCP_URL:-http://duckduckgo-mcp:8000/mcp}
+      - SEARXNG_URL=${SEARXNG_URL:-http://searxng:8080}
+      - WEB_FETCH_MCP_URL=${WEB_FETCH_MCP_URL:-http://duckduckgo-mcp:8000/mcp}
       - PROMPT_SYSTEM_EN=${PROMPT_SYSTEM_EN:-}
       - PROMPT_SYSTEM_DE=${PROMPT_SYSTEM_DE:-}
       - PROMPT_TOOLING_MODE=${PROMPT_TOOLING_MODE:-}
@@ -52,6 +53,9 @@ services:
         condition: service_healthy
       duckduckgo-mcp:
         condition: service_healthy
+      # Chat works without web search, so don't wait for it.
+      searxng:
+        condition: service_started
     restart: unless-stopped
 
   fastapi:
@@ -227,16 +231,31 @@ services:
       timeout: 5s
       retries: 3
 
+  # Web search (web_search_mcp). Internal only: no published port.
+  searxng:
+    image: searxng/searxng:2026.12.26-34c191342@sha256:65fbc80818551d6709ec3e231a4c33fa10fa51102be750fae1cffa0f5d29103b
+    # The secret only signs links in SearXNG's own web pages, which nobody opens here, so a
+    # fresh random one per start is enough.
+    entrypoint: ["/bin/sh", "-c", "SEARXNG_SECRET=$$(head -c 32 /dev/urandom | base64) exec /usr/local/searxng/entrypoint.sh"]
+    volumes:
+      - ./docker/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  # Page fetching (extract_webpage_mcp); its own search tool is not used.
   duckduckgo-mcp:
     # Upstream image (github.com/nickclyde/duckduckgo-mcp-server) 0.7.0, pinned by digest.
     image: ghcr.io/nickclyde/duckduckgo-mcp-server:0.7.0@sha256:c3710a7e6252609851690430350761183e22739dedb7956bca157209f37a6721
     # DNS-rebinding protection stays on: only the in-network service name is accepted.
     command: ["--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000", "--allowed-hosts", "duckduckgo-mcp:8000", "duckduckgo-mcp:*"]
     environment:
-      - DDG_SAFE_SEARCH=MODERATE
-      - DDG_REGION=${SEARCH_REGION:-de-de}
-      # Keep full URLs in search results (0.7 otherwise shortens long ones to ref://
-      # tokens, which would break citations and the untrusted-URL filter).
+      # Keep full URLs (0.7 otherwise shortens long ones to ref:// tokens, which would
+      # break citations and the untrusted-URL filter).
       - DDG_REF_URL_THRESHOLD=0
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; s=socket.socket(); s.settimeout(5); s.connect(('localhost', 8000)); s.close()"]
