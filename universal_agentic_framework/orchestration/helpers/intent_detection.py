@@ -7,6 +7,27 @@ from typing import Any, Dict
 # heuristic. Tune here if false positives emerge — do not inline this threshold.
 _RAG_SKIP_SHORT_QUERY_CHARS: int = 35
 
+# A short message skips RAG only when it has no word beyond these. A keyword alone says too
+# little: "Statin dose per day?" and "Wie viel Prozent haben Reizdarm?" are knowledge questions.
+_FILLER_WORDS = frozenset(
+    "a the is it s what whats which of me you your we do have got please tell now and there "
+    "der die das den dem ein eine ist es wir haben was wie welcher welche welches welchen bitte mir mal für "
+    "le la est il quel quelle".split()
+)
+_GREETING_WORDS = _FILLER_WORDS | frozenset(
+    "hello hi hey yo good morning evening how are doing today hallo guten tag morgen abend geht dir ihnen heute "
+    "bonjour salut ciao ça va".split()
+)
+_DATE_WORDS = _FILLER_WORDS | frozenset(
+    "today yesterday tomorrow current date day weekday week month year time right "
+    "heute gestern morgen jetzt gerade aktuelle aktuelles datum tag wochentag woche monat jahr uhr zeit uhrzeit "
+    "jour date heure maintenant aujourd hui sommes nous".split()
+)
+_CALCULATION_WORDS = _FILLER_WORDS | frozenset(
+    "calculate compute how much sum plus minus times divided by percent sqrt log sin cos tan factorial square root x "
+    "berechne rechne viel sind ergibt von mal geteilt durch prozent quadratwurzel aus de".split()
+)
+
 
 def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
     """Detect routing intents and query enrichments in one place.
@@ -299,23 +320,21 @@ def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
         enhanced_web_query = f"{ticker} coin crypto sentiment market outlook social media news"
 
     # RAG short-circuit: skip Qdrant entirely for trivial queries that cannot benefit
-    # from knowledge retrieval regardless of what the knowledge base contains.
+    # from knowledge retrieval regardless of what the knowledge base contains. When in doubt
+    # it searches: a needless search costs little, a skipped one loses the sources.
     _short = len(user_msg_lower.strip()) < _RAG_SKIP_SHORT_QUERY_CHARS
+    _words = set(re.findall(r"[^\W\d_]+", user_msg_lower))
     _is_greeting = bool(re.search(
         r"^(hello|hi|hey|hallo|guten\s*tag|guten\s*morgen|bonjour|salut|ciao|yo)\b",
         user_msg_lower.strip(),
     ))
-    # Greeting skip is gated on `_short`: the graph-level early-exit
-    # (node_prefilter_tools) is full-message anchored, but `_is_greeting` is only
-    # start-anchored, so a greeting-prefixed substantive query ("Hi, what's our
-    # refund policy?") would otherwise skip RAG. Requiring `_short` confines the
-    # skip to messages that are essentially just a greeting.
-    skip_rag = bool(
-        (_is_greeting and _short)
-        or (_short and mentions_calculation and not mentions_web_search)
-        or (_short and mentions_datetime and not mentions_web_search)
-        or asks_about_tools
+    _is_trivial = (
+        (_is_greeting and _words <= _GREETING_WORDS)
+        or asks_current_time
+        or (mentions_datetime and _words <= _DATE_WORDS)
+        or (mentions_calculation and bool(re.search(r"\d", user_msg)) and _words <= _CALCULATION_WORDS)
     )
+    skip_rag = bool((_short and _is_trivial and not mentions_web_search) or asks_about_tools)
 
     # Force-tool-use: structured-mode models must not be allowed to opt out when
     # the user has clearly requested a web search.

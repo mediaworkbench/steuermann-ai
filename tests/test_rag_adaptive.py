@@ -104,6 +104,8 @@ class TestSkipRagIntentDetection:
         "What time is it?",           # "time" is in datetime_keywords
         "What's today's date?",       # "date" is in datetime_keywords
         "What day is it heute?",      # "heute" is in datetime_keywords
+        "Welches Datum ist heute?",
+        "Wie spät ist es in Tokio?",
         "Wie viel Uhr ist es?",       # "uhr" is in datetime_keywords
     ])
     def test_short_datetime_without_web_triggers_skip_rag(self, msg):
@@ -130,6 +132,15 @@ class TestSkipRagIntentDetection:
         "Explain the mechanism of action of metformin",
         "How does aspirin inhibit COX enzymes?",
         "Was sind die Symptome von Herzinsuffizienz?",
+        # Short, with a date, calculation or greeting word next to the actual topic
+        "How much alcohol per day is ok?",
+        "What is the age limit for statins?",
+        "Statin side effects now?",
+        "Reizdarm heute behandeln?",
+        "Wie viel Prozent haben Reizdarm?",
+        "How much is it per day?",
+        "Statin 5-10 mg?",
+        "Hi, Symptome Reizdarm?",
     ])
     def test_knowledge_query_does_not_skip_rag(self, msg):
         intents = _detect_intents(msg, language="en")

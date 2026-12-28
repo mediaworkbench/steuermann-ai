@@ -354,7 +354,7 @@ Per-user RAG settings are stored in the `user_settings` table and saved via `POS
 
 The frontend chat bar `Database` button and the Settings "Enable Knowledge Base" checkbox both write to this field. The toggle handler must spread the full current `rag_config` object (not just `{enabled: ...}`) to avoid wiping `collection` and `top_k`.
 
-**Adaptive skip:** in addition to the user toggle, RAG is automatically skipped for trivial queries (greetings, pure math/datetime, tool meta-questions) regardless of `enabled`. See `docs/technical_architecture.md` section 4.4 for the three-layer skip logic.
+**Adaptive skip:** in addition to the user toggle, RAG is automatically skipped for trivial queries (messages under 35 characters that contain nothing but a greeting, a date/time question or a calculation, and tool meta-questions) regardless of `enabled`. See `docs/technical_architecture.md` section 4.4 for the three-layer skip logic.
 
 ### Database Configuration
 
