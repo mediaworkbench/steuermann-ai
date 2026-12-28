@@ -30,9 +30,6 @@ class _FakeMemory:
         self.last_search_user_id: Optional[str] = None
         self.last_search_top_k: Optional[int] = None
         self.last_search_limit: Optional[int] = None
-        self.last_get_all_user_id: Optional[str] = None
-        self.last_get_all_top_k: Optional[int] = None
-        self.last_get_all_limit: Optional[int] = None
         self.last_delete_all_user_id: Optional[str] = None
         self.last_get_memory_id: Optional[str] = None
         self.last_delete_memory_id: Optional[str] = None
@@ -97,18 +94,13 @@ class _FakeMemory:
         self,
         *,
         filters: Optional[Dict[str, Any]] = None,
-        user_id: Optional[str] = None,
-        top_k: Optional[int] = None,
-        limit: Optional[int] = None,
+        top_k: int = 20,
+        **ignored: Any,
     ) -> dict:
+        """Like Mem0: unknown parameters are swallowed, and the default is 20 entries."""
         self.last_get_all_filters = dict(filters or {})
-        self.last_get_all_user_id = user_id
-        self.last_get_all_top_k = top_k
-        self.last_get_all_limit = limit
-        effective_user_id = user_id or self.last_get_all_filters.get("user_id")
-        effective_limit = top_k if top_k is not None else (limit if limit is not None else 100)
-        results = [v for v in self._store.values() if v["user_id"] == effective_user_id][:effective_limit]
-        return {"results": results}
+        user_id = self.last_get_all_filters.get("user_id")
+        return {"results": [v for v in self._store.values() if v["user_id"] == user_id][:top_k]}
 
     def get(self, memory_id: str) -> Optional[dict]:
         self.last_get_memory_id = memory_id
@@ -452,7 +444,6 @@ def test_clear_removes_all_user_memories():
     backend.upsert("u2", "other user kept")
 
     backend.clear("u1")
-    assert backend._memory.last_get_all_filters == {"user_id": "u1"}
     # Mem0 v2.x delete_all uses user_id= directly, not filters=
     assert backend._memory.last_delete_all_user_id == "u1"
 
@@ -465,14 +456,33 @@ def test_get_all_uses_filters_delete_all_uses_user_id():
     backend = _make_backend()
     backend.upsert("u1", "to clear")
 
+    backend.load("u1", top_k=5)
     backend.clear("u1")
 
     assert backend._memory.last_get_all_filters == {"user_id": "u1"}
-    assert backend._memory.last_get_all_user_id is None
-    assert backend._memory.last_get_all_top_k is None
-    assert backend._memory.last_get_all_limit == 10000
     assert backend._memory.last_delete_all_user_id == "u1"
     assert backend._memory.last_delete_all_filters == {}
+
+
+def test_listing_is_not_cut_off_at_mem0s_default_and_starts_with_the_newest():
+    backend = _make_backend()
+    for i in range(60):
+        backend.upsert("u1", f"fact {i}", metadata={"created_at": f"2026-12-01T00:{i:02d}:00+00:00"})
+
+    assert len(backend.load("u1", top_k=200)) == 60
+    assert len(backend.get_all_for_dreaming("u1", limit=1000)) == 60
+    newest = {r["text"] for r in backend._recent_memories("u1", 10)}
+    assert newest == {f"fact {i}" for i in range(50, 60)}
+
+
+def test_installed_mem0_still_takes_top_k():
+    """get_all() ignores parameters it doesn't know, so a rename would go unnoticed."""
+    import inspect
+
+    from mem0 import Memory
+
+    assert "top_k" in inspect.signature(Memory.get_all).parameters
+    assert "top_k" in inspect.signature(Memory.search).parameters
 
 
 def test_clear_removes_rated_memories_without_cache_state():

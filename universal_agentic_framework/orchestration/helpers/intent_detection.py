@@ -214,12 +214,14 @@ def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
 
     # Image metadata / EXIF: user wants file metadata, not visual analysis
     mentions_image_metadata = bool(
-        re.search(r"\b(exif|metadata|metadaten)\b", user_msg_lower)
-        or any(k in user_msg_lower for k in [
-            "when was this photo taken", "where was this taken", "what camera",
-            "what resolution", "gps location of photo", "photo metadata",
-            "wann wurde das foto", "welche kamera", "bildgröße",
-        ])
+        re.search(
+            r"\b(exif|metadata|metadaten|gps|geotags?|bildgröße"
+            r"|aufgenommen|fotografiert|aufnahme(datum|zeit|ort))\b",
+            user_msg_lower,
+        )
+        or re.search(r"\b(what|which|welche[rmns]?)\s+(camera|kamera|resolution|auflösung)\b", user_msg_lower)
+        # "when/where was this (photo) taken", "the date the picture was taken"
+        or re.search(r"\b(when|where|date|photos?|pictures?|images?)\b.*\btaken\b", user_msg_lower)
     )
 
     # Barcode / QR code: user wants to decode a barcode or QR code

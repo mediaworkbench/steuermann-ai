@@ -12,7 +12,8 @@ import { toast } from "sonner";
 import type { MemoryItem, MemoryStats } from "@/lib/types";
 import { Brain, Trash2, RefreshCw } from "lucide-react";
 
-const PAGE_SIZE = 50;
+// All memories at once (the most the server returns); the table splits them into pages.
+const MAX_MEMORIES = 5000;
 
 function StatCard({
   label,
@@ -51,7 +52,7 @@ export default function MemoriesPage() {
     async () => {
       setLoading(true);
       const [list, st] = await Promise.all([
-        fetchMemories(PAGE_SIZE, 0),
+        fetchMemories(MAX_MEMORIES),
         stats === null ? fetchMemoryStats() : Promise.resolve(stats),
       ]);
       if (list) {

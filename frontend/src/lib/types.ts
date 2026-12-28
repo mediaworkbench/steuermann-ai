@@ -266,9 +266,7 @@ export interface MemoryItem {
 export interface MemoryListResponse {
   items: MemoryItem[];
   count: number;
-  user_id: string;
   limit: number;
-  offset: number;
 }
 
 export interface MemoryStats {

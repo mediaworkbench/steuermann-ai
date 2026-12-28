@@ -19,14 +19,14 @@ from backend.auth import CurrentUser, resolve_current_user
 from backend.single_user import require_api_access
 from backend.workspace_files import (
     ALLOWED_EXTENSIONS as _ALLOWED_EXTENSIONS,
-    EXT_ALLOWED_MIMES as _EXT_ALLOWED_MIMES,
-    EXT_TO_MIME as _EXT_TO_MIME,
     IMAGE_EXTENSIONS as _IMAGE_EXTENSIONS,
     WORKSPACE_MAX_FILE_BYTES as _WORKSPACE_MAX_FILE_BYTES,
     clean_filename,
     is_valid_filename,
     normalize_filename,
+    upload_mime_type,
 )
+from universal_agentic_framework.text_decoding import decode_text
 
 logger = logging.getLogger(__name__)
 
@@ -162,30 +162,22 @@ def _validate_text_file(filename: str, content_type: Optional[str] = None) -> st
             f"Image files must be uploaded as images, not text documents. Use the image upload path for '{ext}' files."
         )
 
-    normalized_content_type = (content_type or "").strip().lower().split(";")[0].strip()
-    if not normalized_content_type:
-        normalized_content_type = _EXT_TO_MIME.get(ext, "text/plain")
-    elif normalized_content_type not in _EXT_ALLOWED_MIMES.get(ext, frozenset()):
-        raise AttachmentValidationError(
-            f"Content type '{normalized_content_type}' is not allowed for '{ext}' files."
-        )
-
-    return normalized_content_type
+    mime_type = upload_mime_type(filename, content_type)
+    if mime_type is None:
+        raise AttachmentValidationError(f"Content type '{content_type}' is not allowed for '{ext}' files.")
+    return mime_type
 
 
-def _validate_utf8_text(content: bytes) -> str:
-    """Validate and decode UTF-8 text content.
+def _decode_text(content: bytes) -> str:
+    """Decode an uploaded text file.
 
     Raises:
-        AttachmentValidationError: If content is not valid UTF-8
+        AttachmentValidationError: If the content is not text
     """
-    if b"\x00" in content:
-        raise AttachmentValidationError("Binary content is not allowed for text files.")
-
     try:
-        return content.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise AttachmentValidationError("File must be valid UTF-8 text.") from exc
+        return decode_text(content)
+    except ValueError as exc:
+        raise AttachmentValidationError(str(exc)) from exc
 
 
 def _validate_image_file(filename: str, content_type: Optional[str] = None) -> str:
@@ -205,18 +197,10 @@ def _validate_image_file(filename: str, content_type: Optional[str] = None) -> s
             f"Supported: {', '.join(sorted(_IMAGE_EXTENSIONS))}"
         )
 
-    normalized_content_type = (content_type or "").strip().lower().split(";")[0].strip()
-    if not normalized_content_type:
-        normalized_content_type = _EXT_TO_MIME[ext]
-    elif normalized_content_type not in _EXT_ALLOWED_MIMES.get(ext, frozenset()):
-        # browsers occasionally send application/octet-stream for images — accept it
-        if normalized_content_type != "application/octet-stream":
-            raise AttachmentValidationError(
-                f"Content type '{normalized_content_type}' is not allowed for '{ext}' files."
-            )
-        normalized_content_type = _EXT_TO_MIME[ext]
-
-    return normalized_content_type
+    mime_type = upload_mime_type(filename, content_type)
+    if mime_type is None:
+        raise AttachmentValidationError(f"Content type '{content_type}' is not allowed for '{ext}' files.")
+    return mime_type
 
 
 def _thumb_path(stored_path: str) -> Path:
@@ -254,7 +238,8 @@ async def upload_document(
             content_text = ""
         else:
             normalized_mime_type = _validate_text_file(filename, file.content_type)
-            content_text = _validate_utf8_text(content)
+            content_text = _decode_text(content)
+            content = content_text.encode("utf-8")  # tools read the stored copy as UTF-8
 
         stored_metadata = file_manager.store_document_file(
             user_id=effective_user_id,
@@ -372,7 +357,8 @@ async def update_document(
         # Read and validate new content
         content = await read_upload_capped(file, _WORKSPACE_MAX_FILE_BYTES)
         normalized_mime_type = _validate_text_file(file.filename or existing_doc["filename"], file.content_type)
-        content_text = _validate_utf8_text(content)
+        content_text = _decode_text(content)
+        content = content_text.encode("utf-8")
 
         # Compute metadata from content directly so we can do the DB write (with its
         # version check) BEFORE touching the filesystem. This prevents a conflict 409
@@ -585,7 +571,7 @@ def get_document_thumbnail(
     Thumbnails are generated lazily on first request and cached on disk alongside the
     original file as ``<stored_path>.thumb.jpg``.
     """
-    from PIL import Image as PilImage  # noqa: PLC0415 — lazy import; Pillow is optional dep
+    from PIL import Image as PilImage, ImageOps  # noqa: PLC0415 — lazy import; Pillow is optional dep
 
     document_store = _get_document_store(request)
     effective_user_id = current_user.user_id
@@ -603,7 +589,8 @@ def get_document_thumbnail(
     thumb = _thumb_path(stored_path)
     if not thumb.exists():
         try:
-            img = PilImage.open(stored_path).convert("RGB")
+            # Phones store portrait photos sideways plus a note on how to turn them.
+            img = ImageOps.exif_transpose(PilImage.open(stored_path)).convert("RGB")
             img.thumbnail((320, 240))
             img.save(str(thumb), format="JPEG", quality=85, optimize=True)
         except Exception as exc:

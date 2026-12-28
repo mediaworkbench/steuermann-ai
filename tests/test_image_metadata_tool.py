@@ -11,7 +11,6 @@ from tests.vision_mocks import as_astream, as_stream
 from universal_agentic_framework.tools.image_metadata.tool import (
     ImageMetadataInput,
     ImageMetadataTool,
-    _decode_exif,
     _extract_metadata,
     _safe_value,
 )
@@ -86,6 +85,34 @@ class TestExtractMetadata:
         assert meta["height"] == 50
         assert meta["format"] == "JPEG"
         assert meta["mode"] == "RGB"
+
+    def test_capture_date_and_position_are_read(self):
+        from PIL import Image
+
+        exif = Image.Exif()
+        exif[0x0110] = "EOS R6"
+        exif.get_ifd(0x8769).update({0x9003: "2026:07:14 10:22:33", 0x829A: 0.004, 0x927C: b"\x01" * 5000})
+        exif.get_ifd(0x8825).update({1: "S", 2: (33.0, 51.0, 24.0), 3: "E", 4: (151.0, 12.0, 54.0)})
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 20)).save(buf, format="JPEG", exif=exif)
+
+        meta = json.loads(json.dumps(_extract_metadata(buf.getvalue(), "photo.jpg"), allow_nan=False))["exif"]
+
+        assert meta["Model"] == "EOS R6"
+        assert meta["DateTimeOriginal"] == "2026:07:14 10:22:33"
+        assert meta["ExposureTime"] == pytest.approx(0.004)
+        assert (meta["GPS"]["latitude"], meta["GPS"]["longitude"]) == (-33.856667, 151.215)
+        assert not {"MakerNote", "GPSInfo", "ExifOffset"} & set(meta)
+
+    def test_unusable_position_is_left_out(self):
+        from PIL import Image
+
+        exif = Image.Exif()
+        exif.get_ifd(0x8825).update({1: "N", 3: "E"})
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 20)).save(buf, format="JPEG", exif=exif)
+
+        assert "latitude" not in _extract_metadata(buf.getvalue(), "photo.jpg")["exif"].get("GPS", {})
 
     def test_pillow_missing_returns_error(self):
         with patch.dict("sys.modules", {"PIL": None, "PIL.Image": None}):

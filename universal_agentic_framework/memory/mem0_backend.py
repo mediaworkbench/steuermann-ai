@@ -353,11 +353,26 @@ class Mem0MemoryBackend(MemoryBackend):
     def _get_all_memories(self, user_id: str, limit: int) -> Any:
         """Get all memories using Mem0 filters API (v3+)."""
         try:
-            return self._memory.get_all(filters={"user_id": user_id}, limit=limit)
+            # The parameter is top_k: get_all() silently ignores unknown names such as
+            # "limit" and then returns its default of 20.
+            return self._memory.get_all(filters={"user_id": user_id}, top_k=limit)
         except TypeError as exc:
             raise RuntimeError(
                 "Mem0 get_all signature mismatch: expected filters-based API (v3+)."
             ) from exc
+
+    # Mem0 lists memories in no particular order, so finding the newest means reading all.
+    _LIST_ALL_LIMIT = 10_000
+
+    def _recent_memories(self, user_id: str, limit: int) -> List[Dict[str, Any]]:
+        """The user's newest memories (normalized), newest first."""
+        response = self._get_all_memories(user_id=user_id, limit=self._LIST_ALL_LIMIT)
+        records = [self._normalize_item(item) for item in self._extract_results(response)]
+        records.sort(
+            key=lambda item: str(item["metadata"].get("created_at") or ""),
+            reverse=True,
+        )
+        return records[:limit]
 
     def _delete_all_memories(self, user_id: str) -> None:
         """Delete all memories for a user.
@@ -397,22 +412,9 @@ class Mem0MemoryBackend(MemoryBackend):
                     top_k=top_k,
                     search_limit=self.search_limit,
                 )
-                recent_response = self._get_all_memories(
-                    user_id=user_id,
-                    limit=max(top_k * 2, self.search_limit),
-                )
-                records = [self._normalize_item(item) for item in self._extract_results(recent_response)]
-                records.sort(
-                    key=lambda item: str(item["metadata"].get("created_at") or ""),
-                    reverse=True,
-                )
+                records = self._recent_memories(user_id, max(top_k * 2, self.search_limit))
         else:
-            response = self._get_all_memories(user_id=user_id, limit=max(top_k * 2, self.search_limit))
-            records = [self._normalize_item(item) for item in self._extract_results(response)]
-            records.sort(
-                key=lambda item: str(item["metadata"].get("created_at") or ""),
-                reverse=True,
-            )
+            records = self._recent_memories(user_id, max(top_k * 2, self.search_limit))
 
         if self._importance_scorer:
             ranked = self._importance_scorer.rank_memories(records, min_score=0.0)
@@ -486,19 +488,9 @@ class Mem0MemoryBackend(MemoryBackend):
                     user_id=user_id,
                     fetch_limit=fetch_limit,
                 )
-                recent_response = self._get_all_memories(user_id=user_id, limit=fetch_limit)
-                records = [self._normalize_item(item) for item in self._extract_results(recent_response)]
-                records.sort(
-                    key=lambda item: str(item["metadata"].get("created_at") or ""),
-                    reverse=True,
-                )
+                records = self._recent_memories(user_id, fetch_limit)
         else:
-            response = self._get_all_memories(user_id=user_id, limit=fetch_limit)
-            records = [self._normalize_item(item) for item in self._extract_results(response)]
-            records.sort(
-                key=lambda item: str(item["metadata"].get("created_at") or ""),
-                reverse=True,
-            )
+            records = self._recent_memories(user_id, fetch_limit)
 
         if self._importance_scorer:
             return self._importance_scorer.rank_memories(records, min_score=0.0)
@@ -1002,8 +994,6 @@ class Mem0MemoryBackend(MemoryBackend):
         return memory_id
 
     def clear(self, user_id: str) -> None:
-        # Keep explicit list-before-delete flow so API contract checks observe filters-based get_all usage.
-        self._get_all_memories(user_id=user_id, limit=10_000)
         self._delete_all_memories(user_id=user_id)
 
     def find_memory_point(self, memory_id: str) -> Optional[dict[str, Any]]:

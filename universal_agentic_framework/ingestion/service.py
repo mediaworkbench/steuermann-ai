@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional, cast
 from dataclasses import dataclass, field
 import os
+import re
 import uuid
 import hashlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -27,6 +28,21 @@ _INGEST_NAMESPACE = uuid.UUID("8f3b1c2a-4d5e-4f60-9a7b-2c1d0e5f6a7b")
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({
     ".pdf", ".docx", ".md", ".markdown", ".txt"
 })
+
+_MAX_DOCUMENT_NAME = 120
+
+
+def _document_name(title: Any, file_path: Path) -> str:
+    """What a document is about: its title, or its file name in plain words.
+
+    Embedded in front of each passage (not stored in its text), so a passage that
+    never names its topic, like the second address of a list, is still found.
+    """
+    name = " ".join(str(title or "").split())
+    if not name:
+        stem = re.sub(r"^[0-9a-fA-F]{16,}[-_]", "", file_path.stem)  # id of a crawled page
+        name = " ".join(re.sub(r"[-_]+", " ", stem).split())
+    return name[:_MAX_DOCUMENT_NAME]
 
 
 @dataclass
@@ -578,7 +594,8 @@ class IngestionService:
         
         # Embed chunks
         embed_start = self._now()
-        embeddings = self._encode_chunks(chunks)
+        document_name = _document_name(metadata.get("title"), file_path)
+        embeddings = self._encode_chunks([f"{document_name}\n\n{chunk}" for chunk in chunks])
         timings_ms["embed"] = self._elapsed_ms(embed_start)
         
         # Prepare points for Qdrant

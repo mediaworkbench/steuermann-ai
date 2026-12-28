@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Dict, Any
 
-from universal_agentic_framework.ingestion.parsers.base import DocumentParser
+from universal_agentic_framework.ingestion.parsers.base import DocumentParser, read_text_file
 
 
 class MarkdownParser(DocumentParser):
@@ -18,11 +18,8 @@ class MarkdownParser(DocumentParser):
         Returns:
             Markdown content as plain text
         """
-        with open(file_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-        
         # Return raw markdown (could convert to HTML if needed)
-        return content
+        return read_text_file(file_path)
     
     def get_metadata(self, file_path: Path) -> Dict[str, Any]:
         """Extract Markdown metadata.
@@ -40,12 +37,11 @@ class MarkdownParser(DocumentParser):
         
         # Try to extract title from first heading
         try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                for line in f:
-                    line = line.strip()
-                    if line.startswith('# '):
-                        metadata["title"] = line[2:].strip()
-                        break
+            for line in read_text_file(file_path).splitlines():
+                line = line.strip()
+                if line.startswith('# '):
+                    metadata["title"] = line[2:].strip()
+                    break
         except Exception:
             pass
         

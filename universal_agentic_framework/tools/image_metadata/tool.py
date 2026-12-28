@@ -2,7 +2,10 @@
 
 import io
 import json
+import math
+import numbers
 from pathlib import Path
+from typing import Optional
 
 import httpx
 import structlog
@@ -17,33 +20,58 @@ from universal_agentic_framework.tools.vision_utils import (
 
 logger = structlog.get_logger()
 
-# EXIF tag names from the TAGS dict in Pillow
-_EXIF_GPS_TAG = 34853  # GPSInfo IFD pointer
+# EXIF keeps most photo data in two sub-directories; the main one only points to them.
+_EXIF_PHOTO_IFD = 0x8769  # capture date, exposure, lens
+_EXIF_GPS_IFD = 0x8825
+_EXIF_SKIPPED_TAGS = {
+    _EXIF_PHOTO_IFD,
+    _EXIF_GPS_IFD,
+    0xA005,  # pointer to the interoperability directory
+    0x927C,  # MakerNote: large vendor-specific binary data
+    0x02BC,  # embedded XMP document
+}
+
+
+def _named_tags(tags: dict, names: dict) -> dict:
+    return {
+        names.get(tag_id, str(tag_id)): _safe_value(value)
+        for tag_id, value in tags.items()
+        if tag_id not in _EXIF_SKIPPED_TAGS
+    }
+
+
+def _decimal_degrees(dms, ref) -> Optional[float]:
+    """Degrees, minutes and seconds plus N/S/E/W as a signed decimal number."""
+    try:
+        degrees, minutes, seconds = (float(part) for part in dms)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    value = degrees + minutes / 60 + seconds / 3600
+    if not math.isfinite(value):
+        return None
+    return round(-value if str(ref).upper() in ("S", "W") else value, 6)
 
 
 def _decode_exif(exif_data) -> dict:
-    """Convert raw Pillow ExifData / dict to a serializable dict."""
+    """Convert Pillow EXIF data to a serializable dict, GPS position under "GPS"."""
     try:
         from PIL.ExifTags import GPSTAGS, TAGS
     except ImportError:
         return {}
 
-    result: dict = {}
-    if exif_data is None:
-        return result
+    if not exif_data:
+        return {}
 
-    for tag_id, value in exif_data.items():
-        tag_name = TAGS.get(tag_id, str(tag_id))
+    result = _named_tags(dict(exif_data.items()), TAGS)
+    result.update(_named_tags(exif_data.get_ifd(_EXIF_PHOTO_IFD), TAGS))
 
-        if tag_id == _EXIF_GPS_TAG and isinstance(value, dict):
-            gps: dict = {}
-            for gps_tag_id, gps_value in value.items():
-                gps_tag_name = GPSTAGS.get(gps_tag_id, str(gps_tag_id))
-                gps[gps_tag_name] = _safe_value(gps_value)
-            result["GPS"] = gps
-            continue
-
-        result[tag_name] = _safe_value(value)
+    gps = _named_tags(exif_data.get_ifd(_EXIF_GPS_IFD), GPSTAGS)
+    if gps:
+        latitude = _decimal_degrees(gps.get("GPSLatitude"), gps.get("GPSLatitudeRef"))
+        longitude = _decimal_degrees(gps.get("GPSLongitude"), gps.get("GPSLongitudeRef"))
+        if latitude is not None and longitude is not None:
+            gps = {"latitude": latitude, "longitude": longitude, **gps}
+        result["GPS"] = gps
 
     return result
 
@@ -51,16 +79,19 @@ def _decode_exif(exif_data) -> dict:
 def _safe_value(v):
     """Return a JSON-serializable representation of an EXIF value."""
     if isinstance(v, bytes):
-        try:
-            return v.decode("utf-8", errors="replace")
-        except Exception:
-            return v.hex()
+        return v.decode("utf-8", errors="replace").strip("\x00")
     if isinstance(v, (int, float, str, bool)) or v is None:
         return v
     if isinstance(v, tuple):
-        return list(_safe_value(x) for x in v)
+        return [_safe_value(x) for x in v]
     if isinstance(v, dict):
         return {str(k): _safe_value(val) for k, val in v.items()}
+    if isinstance(v, numbers.Rational):  # Pillow's IFDRational
+        try:
+            number = float(v)
+        except (ZeroDivisionError, ValueError):
+            return None
+        return number if math.isfinite(number) else None
     return str(v)
 
 

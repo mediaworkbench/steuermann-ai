@@ -1662,11 +1662,11 @@ def node_generate_response(state: GraphState) -> GraphState:
     if knowledge_context:
         context_text = "\n\n".join([
             f"[Source: {_rag_label(doc.get('file_name'))}]\n{doc.get('text', '')}"
-            for doc in knowledge_context[:3]  # Top 3 results
+            for doc in knowledge_context
         ])
         system_prompt += f"\n\n=== KNOWLEDGE BASE ===\n{context_text}\n=== END KNOWLEDGE BASE ===\n"
         _seen_rag_labels = set()
-        for doc in knowledge_context[:3]:
+        for doc in knowledge_context:
             file_name = doc.get("file_name")
             file_path = doc.get("file_path")
             if file_name:

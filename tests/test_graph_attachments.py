@@ -101,6 +101,31 @@ def test_build_attachment_context_block_labels_and_truncates() -> None:
     assert normalized[0]["text"]
 
 
+def test_every_retrieved_passage_reaches_the_model(monkeypatch) -> None:
+    """How many passages are used is the user's top_k setting, applied by the retrieval node."""
+    model = _CapturingModel()
+
+    monkeypatch.setattr(graph_builder, "load_core_config", _fake_config)
+    monkeypatch.setattr(graph_builder, "get_model", lambda config, language, preferred_model=None: model)
+    monkeypatch.setattr(graph_builder, "track_node_execution", lambda *args, **kwargs: nullcontext())
+    monkeypatch.setattr(graph_builder, "track_tokens", lambda *args, **kwargs: None)
+    monkeypatch.setattr(graph_builder, "track_llm_call", lambda *args, **kwargs: None)
+
+    graph_builder.node_generate_response({
+        "messages": [{"role": "user", "content": "Which addresses are there?"}],
+        "language": "en",
+        "user_settings": {},
+        "tool_results": {},
+        "knowledge_context": [
+            {"text": f"Main Street {i}", "file_name": "addresses.md", "score": 0.9} for i in range(1, 6)
+        ],
+        "loaded_memory": [],
+    })
+
+    system_prompt = model.messages[0].content
+    assert all(f"Main Street {i}" in system_prompt for i in range(1, 6))
+
+
 def test_node_generate_response_folds_summary_into_system_prompt(monkeypatch) -> None:
     model = _CapturingModel()
 

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Dict, Any
 
 from docx import Document
+from docx.table import Table
 
 from universal_agentic_framework.ingestion.parsers.base import DocumentParser
 
@@ -23,11 +24,27 @@ class DOCXParser(DocumentParser):
         doc = Document(str(file_path))
         
         text_parts = []
-        for paragraph in doc.paragraphs:
-            if paragraph.text.strip():
-                text_parts.append(paragraph.text)
+        for block in doc.iter_inner_content():  # paragraphs and tables, in reading order
+            text = self._table_text(block) if isinstance(block, Table) else block.text
+            if text.strip():
+                text_parts.append(text)
         
         return "\n\n".join(text_parts)
+    
+    @staticmethod
+    def _table_text(table: Table) -> str:
+        """One line per row, cells separated by " | "."""
+        lines = []
+        for row in table.rows:
+            cells = []
+            previous = None
+            for cell in row.cells:
+                if cell._tc is not previous:  # a merged cell is listed once per column
+                    cells.append(" ".join(cell.text.split()))
+                previous = cell._tc
+            if any(cells):
+                lines.append(" | ".join(cells))
+        return "\n".join(lines)
     
     def get_metadata(self, file_path: Path) -> Dict[str, Any]:
         """Extract DOCX metadata.

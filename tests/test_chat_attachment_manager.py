@@ -103,3 +103,10 @@ def test_delete_stored_file_rejects_paths_outside_root(manager: ChatAttachmentMa
 
     with pytest.raises(AttachmentValidationError, match="escapes attachments root"):
         manager.delete_stored_file(str(outside))
+
+
+def test_validate_upload_when_the_browser_knows_no_type(manager: ChatAttachmentManager) -> None:
+    assert manager.validate_upload("notes.md", b"# T", "application/octet-stream") == ("notes.md", "text/markdown")
+    assert manager.validate_upload("photo.jpg", b"\xff\xd8\x00", None) == ("photo.jpg", "image/jpeg")
+    with pytest.raises(AttachmentValidationError, match="not allowed"):
+        manager.validate_upload("notes.md", b"%PDF", "application/pdf")

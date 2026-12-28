@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Optional
 import unicodedata
 import uuid
 
@@ -41,15 +41,20 @@ EXT_TO_MIME: dict[str, str] = {
     ".webp": "image/webp",
 }
 
-# Per-extension allowed MIME types — text/plain is accepted universally as a browser fallback
+# Per-extension allowed MIME types — text/plain is accepted universally as a browser fallback.
+# Browsers take the type from the operating system: with Excel installed, Windows calls
+# CSV files "application/vnd.ms-excel".
 EXT_ALLOWED_MIMES: dict[str, frozenset[str]] = {
     ".txt": frozenset({"text/plain"}),
     ".md": frozenset({"text/markdown", "text/x-markdown", "text/plain"}),
     ".markdown": frozenset({"text/markdown", "text/x-markdown", "text/plain"}),
-    ".json": frozenset({"application/json", "text/plain"}),
+    ".json": frozenset({"application/json", "text/json", "text/plain"}),
     ".yaml": frozenset({"application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml", "text/plain"}),
     ".yml": frozenset({"application/yaml", "application/x-yaml", "text/yaml", "text/x-yaml", "text/plain"}),
-    ".csv": frozenset({"text/csv", "text/plain"}),
+    ".csv": frozenset({
+        "text/csv", "application/csv", "text/x-csv", "text/comma-separated-values",
+        "application/vnd.ms-excel", "text/plain",
+    }),
     ".html": frozenset({"text/html", "text/plain"}),
     ".xml": frozenset({"text/xml", "application/xml", "text/plain"}),
     ".jpg": frozenset({"image/jpeg"}),
@@ -58,6 +63,20 @@ EXT_ALLOWED_MIMES: dict[str, frozenset[str]] = {
     ".gif": frozenset({"image/gif"}),
     ".webp": frozenset({"image/webp"}),
 }
+
+# What browsers send when the operating system knows no type for the file.
+_UNKNOWN_MIMES = frozenset({"", "application/octet-stream", "binary/octet-stream"})
+
+
+def upload_mime_type(filename: str, content_type: Optional[str]) -> Optional[str]:
+    """The MIME type to store for an upload, or None when the type the browser sent
+    contradicts the file extension."""
+    ext = Path(filename).suffix.lower()
+    declared = (content_type or "").split(";")[0].strip().lower()
+    if declared in _UNKNOWN_MIMES or declared in EXT_ALLOWED_MIMES.get(ext, frozenset()):
+        return EXT_TO_MIME.get(ext, "text/plain")
+    return None
+
 
 WORKSPACE_MAX_FILE_BYTES: int = int(os.getenv("WORKSPACE_MAX_FILE_BYTES", "10485760"))
 

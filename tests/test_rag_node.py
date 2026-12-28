@@ -171,3 +171,20 @@ def test_original_question_is_always_searched_and_keyword_names_the_topic(monkey
 def test_failed_rewrite_searches_the_original_once(monkeypatch):
     searched, _ = _retrieve(monkeypatch, ["Was ist ein Reizdarm?"], [{"role": "user", "content": "Was ist ein Reizdarm?"}])
     assert searched == ["Was ist ein Reizdarm?", "reizdarm"]
+
+
+def test_unreachable_qdrant_leaves_the_answer_without_documents(monkeypatch):
+    import httpx
+
+    from universal_agentic_framework.orchestration import rag_node
+
+    def refused(*args):
+        raise httpx.ConnectError("refused")
+
+    question = [{"role": "user", "content": "Was ist ein Reizdarm?"}]
+    _retrieve(monkeypatch, ["x"], question)  # installs the stubs
+    monkeypatch.setattr(rag_node, "search_qdrant", refused)
+
+    state = rag_node.node_retrieve_knowledge({"messages": question, "user_id": "u"})
+
+    assert (state["knowledge_context"], state["rag_doc_count"]) == ([], 0)

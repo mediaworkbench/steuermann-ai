@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useI18n } from "@/hooks/useI18n"
 
 // TanStack Table v9 only includes what is registered here. Besides the features and row
 // models DataTable uses, register every built-in fn the 'auto' filter/sort resolution can
@@ -94,6 +95,7 @@ export function DataTable<TData extends RowData>({
   pageSize = 50,
   disablePagination,
 }: DataTableProps<TData>) {
+  const { t } = useI18n()
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([])
   const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>({})
@@ -104,6 +106,8 @@ export function DataTable<TData extends RowData>({
     columns,
     // The paginated row model is always registered; manual pagination shows every row.
     manualPagination: !!disablePagination,
+    // Editing or deleting a row must not jump back to the first page.
+    autoResetPageIndex: false,
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: setColumnVisibility,
@@ -122,6 +126,18 @@ export function DataTable<TData extends RowData>({
     } : {}),
   })
 
+  const { pageIndex } = table.state.pagination
+  const pageCount = table.getPageCount()
+  React.useEffect(() => {
+    // The last page is gone after deleting its only row, or while filtering.
+    if (!disablePagination && pageIndex > 0 && pageIndex >= pageCount) {
+      table.setPageIndex(Math.max(pageCount - 1, 0))
+    }
+  }, [disablePagination, pageIndex, pageCount, table])
+  React.useEffect(() => {
+    if (loading && !disablePagination) table.setPageIndex(0) // new data, start at the top
+  }, [loading, disablePagination, table])
+
   return (
     <div>
       {searchColumn && (
@@ -130,9 +146,10 @@ export function DataTable<TData extends RowData>({
             type="search"
             placeholder={searchPlaceholder ?? "Filter..."}
             value={(table.getColumn(searchColumn)?.getFilterValue() as string) ?? ""}
-            onChange={(event) =>
+            onChange={(event) => {
               table.getColumn(searchColumn)?.setFilterValue(event.target.value)
-            }
+              if (!disablePagination) table.setPageIndex(0)
+            }}
             className="max-w-md"
           />
         </div>
@@ -142,6 +159,8 @@ export function DataTable<TData extends RowData>({
         <div className="text-center py-10 text-muted-foreground">
           {loadingText ?? "Loading..."}
         </div>
+      ) : data.length > 0 && table.getFilteredRowModel().rows.length === 0 ? (
+        <div className="text-center py-10 text-muted-foreground">{t("table.noMatch")}</div>
       ) : table.getRowModel().rows.length === 0 ? (
         emptyNode ?? (
           <div className="text-center py-10 text-muted-foreground">
@@ -182,11 +201,15 @@ export function DataTable<TData extends RowData>({
             </Table>
           </div>
 
-          {!disablePagination && (
-            <div className="flex items-center justify-between py-4">
-              <div className="text-sm text-muted-foreground">
-                {table.getFilteredRowModel().rows.length} row(s)
-              </div>
+          {!disablePagination && pageCount > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-4">
+              <span className="text-sm text-muted-foreground">
+                {t("table.pageOfTotal", {
+                  page: pageIndex + 1,
+                  pages: pageCount,
+                  total: table.getFilteredRowModel().rows.length,
+                })}
+              </span>
               <div className="flex items-center gap-2">
                 <Button
                   variant="outline"
@@ -195,19 +218,15 @@ export function DataTable<TData extends RowData>({
                   disabled={!table.getCanPreviousPage()}
                 >
                   <ChevronLeft />
-                  Previous
+                  {t("table.previous")}
                 </Button>
-                <span className="text-sm text-muted-foreground">
-                  Page {table.state.pagination.pageIndex + 1} of{" "}
-                  {table.getPageCount()}
-                </span>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => table.nextPage()}
                   disabled={!table.getCanNextPage()}
                 >
-                  Next
+                  {t("table.next")}
                   <ChevronRight />
                 </Button>
               </div>

@@ -244,6 +244,10 @@ def node_retrieve_knowledge(state: GraphState) -> GraphState:
             )
             state["knowledge_context"] = []
             state["rag_doc_count"] = 0
+        except httpx.TransportError as e:
+            logger.error("RAG: Qdrant is unreachable", error=str(e), profile_name=profile_name)
+            state["knowledge_context"] = []
+            state["rag_doc_count"] = 0
         # EmbeddingProviderUnavailableError and other non-Qdrant exceptions propagate
         # so that provider outages surface as hard errors rather than silent empty context.
 

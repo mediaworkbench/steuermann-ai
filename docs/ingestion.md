@@ -271,6 +271,8 @@ poetry run steuermann ingest ingest \
 - Modified date
 - Last modified by
 
+Tables are read in document order, one line per row with cells separated by ` | `.
+
 **Example:**
 
 ```bash
@@ -303,6 +305,8 @@ poetry run steuermann ingest ingest \
 ### Text Files
 
 **Extensions:** `.txt`
+
+Text and Markdown files may be UTF-8, UTF-16 (with byte order mark) or Windows-1252.
 
 **Metadata extracted:**
 
@@ -526,6 +530,8 @@ ingestion:
 ```
 
 ### Chunking Configuration
+
+Passages contain the document's text unchanged and are never longer than `chunk_size`. A paragraph that is too long is split at a sentence end, otherwise at a line break, otherwise between words. Each passage is embedded together with the document's title (or its file name when it has none), so passages that don't mention their topic are found too; meaningful file names help.
 
 **chunk_size:**
 

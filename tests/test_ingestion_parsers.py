@@ -1,14 +1,15 @@
 """Unit tests for document parsers."""
 
 import pytest
+from docx import Document
 from pathlib import Path
 from unittest.mock import Mock, patch, mock_open
-from io import BytesIO
 
 from universal_agentic_framework.ingestion.parsers import (
     PDFParser,
     DOCXParser,
     MarkdownParser,
+    TextParser,
 )
 
 
@@ -83,25 +84,22 @@ class TestDOCXParser:
         assert not parser.supports_extension(".pdf")
         assert not parser.supports_extension(".md")
     
-    @patch("universal_agentic_framework.ingestion.parsers.docx.Document")
-    def test_parse_simple_docx(self, mock_document):
-        """Test parsing a simple DOCX."""
-        # Mock paragraphs
-        mock_para1 = Mock()
-        mock_para1.text = "First paragraph"
-        
-        mock_para2 = Mock()
-        mock_para2.text = "Second paragraph"
-        
-        mock_doc = Mock()
-        mock_doc.paragraphs = [mock_para1, mock_para2]
-        mock_document.return_value = mock_doc
-        
-        parser = DOCXParser()
-        text = parser.parse(Path("test.docx"))
-        
-        assert "First paragraph" in text
-        assert "Second paragraph" in text
+    def test_parse_reads_paragraphs_and_tables_in_order(self, tmp_path):
+        doc = Document()
+        doc.add_paragraph("Price list")
+        table = doc.add_table(rows=3, cols=2)
+        for row, cells in zip(table.rows, [("Product", "Price"), ("Screw", "0.12"), ("", "")]):
+            for cell, text in zip(row.cells, cells):
+                cell.text = text
+        merged = doc.add_table(rows=1, cols=2)
+        merged.cell(0, 0).merge(merged.cell(0, 1)).text = "All prices\nincl. VAT"
+        doc.add_paragraph("Valid until May")
+        path = tmp_path / "prices.docx"
+        doc.save(str(path))
+
+        assert DOCXParser().parse(path) == (
+            "Price list\n\nProduct | Price\nScrew | 0.12\n\nAll prices incl. VAT\n\nValid until May"
+        )
     
     @patch("universal_agentic_framework.ingestion.parsers.docx.Document")
     def test_get_metadata(self, mock_document):
@@ -142,61 +140,42 @@ class TestMarkdownParser:
         assert not parser.supports_extension(".pdf")
         assert not parser.supports_extension(".docx")
     
-    def test_parse_simple_markdown(self):
+    def test_parse_simple_markdown(self, tmp_path):
         """Test parsing simple markdown."""
-        markdown_content = """# Title
+        path = tmp_path / "test.md"
+        path.write_text("# Title\n\nThis is a paragraph.\n", encoding="utf-8")
 
-This is a paragraph.
+        assert MarkdownParser().parse(path) == "# Title\n\nThis is a paragraph.\n"
 
-## Subtitle
-
-Another paragraph."""
-        
-        parser = MarkdownParser()
-        
-        with patch("builtins.open", mock_open(read_data=markdown_content)):
-            text = parser.parse(Path("test.md"))
-        
-        assert "Title" in text
-        assert "This is a paragraph" in text
-        assert "Subtitle" in text
-    
-    def test_get_metadata(self):
+    def test_get_metadata(self, tmp_path):
         """Test metadata extraction."""
-        markdown_content = """# Document Title
+        path = tmp_path / "test.md"
+        path.write_text("# Document Title\n\nContent here.", encoding="utf-8")
 
-Content here."""
-        
-        parser = MarkdownParser()
-        
-        with patch("builtins.open", mock_open(read_data=markdown_content)):
-            with patch("pathlib.Path.stat") as mock_stat:
-                mock_stat.return_value = Mock(
-                    st_ctime=1705320000.0,
-                    st_mtime=1705320000.0
-                )
-                
-                metadata = parser.get_metadata(Path("test.md"))
-        
-        assert metadata["title"] == "Document Title"
-        assert metadata["file_name"] == "test.md"
-        assert metadata["file_extension"] == ".md"
-    
-    def test_get_metadata_no_title(self):
+        assert MarkdownParser().get_metadata(path) == {
+            "title": "Document Title", "file_name": "test.md", "file_extension": ".md",
+        }
+
+    def test_get_metadata_no_title(self, tmp_path):
         """Test metadata when no heading exists."""
-        markdown_content = """Just content, no heading."""
-        
-        parser = MarkdownParser()
-        
-        with patch("builtins.open", mock_open(read_data=markdown_content)):
-            with patch("pathlib.Path.stat") as mock_stat:
-                mock_stat.return_value = Mock(
-                    st_ctime=1705320000.0,
-                    st_mtime=1705320000.0
-                )
-                
-                metadata = parser.get_metadata(Path("test.md"))
-        
-        # If no title found, it may not be in metadata or be None
-        assert metadata["file_name"] == "test.md"
-        assert metadata["file_extension"] == ".md"
+        path = tmp_path / "test.md"
+        path.write_text("Just content, no heading.", encoding="utf-8")
+
+        assert MarkdownParser().get_metadata(path) == {"file_name": "test.md", "file_extension": ".md"}
+
+
+class TestTextEncodings:
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
+    def test_text_files_in_common_encodings(self, tmp_path, encoding):
+        path = tmp_path / "notes.txt"
+        path.write_bytes("Prüfung für Müller – 5 €\r\nZeile 2".encode(encoding))
+
+        assert TextParser().parse(path) == "Prüfung für Müller – 5 €\nZeile 2"
+        assert TextParser().get_metadata(path)["title"] == "Prüfung für Müller – 5 €"
+
+    def test_binary_content_is_refused(self, tmp_path):
+        path = tmp_path / "notes.txt"
+        path.write_bytes(b"PK\x03\x04\x00\x00")
+
+        with pytest.raises(ValueError, match="Binary"):
+            TextParser().parse(path)

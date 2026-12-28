@@ -69,7 +69,7 @@ def filter_and_deduplicate(
 
     Results arrive concatenated per query variant / keyword pass, so they are sorted
     up front: dedup then keeps each chunk's best score, and the order the respond node
-    injects (it takes the first few) is by relevance even when nothing is truncated.
+    injects is by relevance even when nothing is truncated.
     """
     seen: set = set()
     docs = []

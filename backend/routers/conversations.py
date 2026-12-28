@@ -303,7 +303,10 @@ async def upload_attachment(
             content,
             file.content_type,
         )
-        extracted_text = "" if mime_type.startswith("image/") else attachment_manager.extract_text(content)
+        extracted_text = ""
+        if not mime_type.startswith("image/"):
+            extracted_text = attachment_manager.extract_text(content)
+            content = extracted_text.encode("utf-8")  # tools read the stored copy as UTF-8
 
         attachment_id = str(uuid.uuid4())
         display_name = unused_filename(

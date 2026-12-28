@@ -828,15 +828,10 @@ export async function rateMemory(memoryId: string, rating: number): Promise<bool
 }
 
 export async function fetchMemories(
-  limit: number = 50,
-  offset: number = 0,
+  limit: number,
 ): Promise<import("@/lib/types").MemoryListResponse | null> {
   try {
-    const params = new URLSearchParams({
-      limit: String(limit),
-      offset: String(offset),
-    });
-    const response = await apiFetch(`${API_BASE}/api/memories?${params}`);
+    const response = await apiFetch(`${API_BASE}/api/memories?limit=${limit}`);
     if (!response.ok) {
       console.error(`Failed to fetch memories: ${response.status}`);
       return null;

@@ -8,6 +8,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from backend.workspace_files import upload_mime_type
+from universal_agentic_framework.text_decoding import decode_text
+
 
 _DEFAULT_ATTACHMENTS_ROOT = "/tmp/steuermann-ai/chat-workspaces"
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -30,15 +33,6 @@ class AttachmentManagerConfig:
     allowed_extensions: tuple[str, ...] = (
         ".txt", ".md",
         ".jpg", ".jpeg", ".png", ".gif", ".webp",
-    )
-    allowed_mime_types: tuple[str, ...] = (
-        "text/plain",
-        "text/markdown",
-        "text/x-markdown",
-        "image/jpeg",
-        "image/png",
-        "image/gif",
-        "image/webp",
     )
 
     @classmethod
@@ -98,23 +92,17 @@ class ChatAttachmentManager:
                 f"File too large ({size_bytes:,} bytes, max {self.config.max_file_bytes:,})."
             )
 
-        normalized_content_type = (content_type or self._mime_type_for_suffix(suffix)).strip().lower()
-        if normalized_content_type and normalized_content_type not in self.config.allowed_mime_types:
-            raise AttachmentValidationError(
-                f"Content type '{normalized_content_type}' not allowed. Allowed: {', '.join(self.config.allowed_mime_types)}"
-            )
+        mime_type = upload_mime_type(safe_name, content_type)
+        if mime_type is None:
+            raise AttachmentValidationError(f"Content type '{content_type}' is not allowed for '{suffix}' files.")
 
-        is_image = normalized_content_type.startswith("image/")
-        if not is_image and b"\x00" in content:
-            raise AttachmentValidationError("Binary content is not allowed for text attachments.")
-
-        return safe_name, normalized_content_type or self._mime_type_for_suffix(suffix)
+        return safe_name, mime_type
 
     def extract_text(self, content: bytes) -> str:
         try:
-            return content.decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            raise AttachmentValidationError("Attachment must be valid UTF-8 text.") from exc
+            return decode_text(content)
+        except ValueError as exc:
+            raise AttachmentValidationError(str(exc)) from exc
 
     def build_storage_path(self, conversation_id: str, attachment_id: str, filename: str) -> Path:
         safe_attachment_id = self._validate_identifier(attachment_id, name="attachment_id")
@@ -134,6 +122,7 @@ class ChatAttachmentManager:
             extracted_text = ""
         else:
             extracted_text = self.extract_text(content)
+            content = extracted_text.encode("utf-8")  # tools read the stored copy as UTF-8
         stored_path = self.build_storage_path(conversation_id, attachment_id, safe_name)
         stored_path.write_bytes(content)
 
@@ -168,11 +157,6 @@ class ChatAttachmentManager:
         if not _SAFE_ID_RE.match(value or ""):
             raise AttachmentValidationError(f"Invalid {name}.")
         return value
-
-    def _mime_type_for_suffix(self, suffix: str) -> str:
-        if suffix == ".md":
-            return "text/markdown"
-        return "text/plain"
 
 
 @dataclass(frozen=True)

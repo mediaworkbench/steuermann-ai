@@ -90,6 +90,30 @@ class TestIngestionService:
         # Should not create collection
         mock_qdrant.create_collection.assert_not_called()
     
+    @pytest.mark.parametrize(
+        "file_name, content, document_name",
+        [
+            ("a.md", "# Cushing addresses\n\nMain Street 1", "Cushing addresses"),
+            ("0c912a2b6bc67c9b6b01ffbf767408a6-cushing_addresses.md", "Main Street 1", "cushing addresses"),
+        ],
+    )
+    def test_passages_are_embedded_with_the_document_name(
+        self, sample_config, mock_qdrant, mock_embedder, temp_dir, file_name, content, document_name
+    ):
+        """The name goes into the vector only; the stored text stays the document's own."""
+        test_file = temp_dir / file_name
+        test_file.write_text(content)
+
+        service = IngestionService(sample_config)
+        mock_embedder.encode.reset_mock()
+        result = service.ingest_file(test_file)
+
+        assert result["status"] == "success"
+        embedded = mock_embedder.encode.call_args.args[0]
+        stored = [point.payload["text"] for point in mock_qdrant.upsert.call_args.kwargs["points"]]
+        assert embedded == [f"{document_name}\n\n{text}" for text in stored]
+        assert stored == [content]
+
     @patch("universal_agentic_framework.ingestion.parsers.markdown.MarkdownParser.parse")
     @patch("universal_agentic_framework.ingestion.parsers.markdown.MarkdownParser.get_metadata")
     @patch("universal_agentic_framework.ingestion.validator.detect_langs")

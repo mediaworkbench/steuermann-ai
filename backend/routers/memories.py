@@ -84,7 +84,7 @@ def _serialize_memory_point(point: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("")
 def list_memories(
-    limit: int = Query(default=50, ge=1, le=500),
+    limit: int = Query(default=50, ge=1, le=5000),
     query: Optional[str] = Query(default=None),
     include_related: bool = Query(default=False),
     user_id: str = Depends(current_user_id),
@@ -128,7 +128,7 @@ def list_memories(
 
 @router.get("/stats")
 def memory_stats(
-    sample_limit: int = Query(default=500, ge=1, le=5000),
+    sample_limit: int = Query(default=5000, ge=1, le=5000),
     user_id: str = Depends(current_user_id),
 ):
     cfg = load_core_config()

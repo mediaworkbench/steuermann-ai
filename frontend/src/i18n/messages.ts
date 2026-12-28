@@ -682,6 +682,12 @@ export type Messages = {
     totalFeedback: string;
     noMessageQualityData: string;
   };
+  table: {
+    pageOfTotal: string;
+    previous: string;
+    next: string;
+    noMatch: string;
+  };
   memories: {
     title: string;
     subtitle: string;
@@ -698,16 +704,12 @@ export type Messages = {
     rating: string;
     saved: string;
     loading: string;
-    noMemoriesMatchFilter: string;
     noMemoriesYet: string;
     related: string;
     primary: string;
     deleteMemory: string;
     confirmYes: string;
     confirmNo: string;
-    pageOfTotal: string;
-    previous: string;
-    next: string;
     rateStars: string;
     ratingHelp: string;
     ratingAriaLabel: string;
@@ -1562,6 +1564,12 @@ export const messages: Record<Locale, Messages> = {
       totalFeedback: "Total Feedback",
       noMessageQualityData: "No message quality data yet",
     },
+    table: {
+      pageOfTotal: "Page {page} of {pages} ({total} total)",
+      previous: "Previous",
+      next: "Next",
+      noMatch: "No entries match your filter.",
+    },
     memories: {
       title: "Memory",
       subtitle: "Memories the agent has learned about you",
@@ -1578,16 +1586,12 @@ export const messages: Record<Locale, Messages> = {
       rating: "Rating",
       saved: "Saved",
       loading: "Loading...",
-      noMemoriesMatchFilter: "No memories match your filter.",
       noMemoriesYet: "No memories yet.",
       related: "related",
       primary: "primary",
       deleteMemory: "Delete memory",
       confirmYes: "Yes",
       confirmNo: "No",
-      pageOfTotal: "Page {page} of {pages} ({total} total)",
-      previous: "Previous",
-      next: "Next",
       rateStars: "Rate {count} stars",
       ratingHelp: "Rate memories by how useful they are for future answers.",
       ratingAriaLabel: "Rate memory usefulness for future answers",
@@ -2440,6 +2444,12 @@ export const messages: Record<Locale, Messages> = {
       totalFeedback: "Gesamtfeedback",
       noMessageQualityData: "Noch keine Nachrichtenqualitätsdaten vorhanden",
     },
+    table: {
+      pageOfTotal: "Seite {page} von {pages} ({total} gesamt)",
+      previous: "Zurück",
+      next: "Weiter",
+      noMatch: "Keine Einträge entsprechen deinem Filter.",
+    },
     memories: {
       title: "Speicher",
       subtitle: "Erinnerungen, die der Agent über dich gelernt hat",
@@ -2456,16 +2466,12 @@ export const messages: Record<Locale, Messages> = {
       rating: "Bewertung",
       saved: "Gespeichert",
       loading: "Wird geladen...",
-      noMemoriesMatchFilter: "Keine Erinnerungen entsprechen deinem Filter.",
       noMemoriesYet: "Noch keine Erinnerungen.",
       related: "verwandt",
       primary: "primär",
       deleteMemory: "Speicher löschen",
       confirmYes: "Ja",
       confirmNo: "Nein",
-      pageOfTotal: "Seite {page} von {pages} ({total} gesamt)",
-      previous: "Zurück",
-      next: "Weiter",
       rateStars: "{count} Sterne bewerten",
       ratingHelp: "Bewerte Erinnerungen danach, wie hilfreich sie für zukünftige Antworten sind. Nachrichten-Daumen im Chat bleiben separates Qualitätsfeedback.",
       ratingAriaLabel: "Nützlichkeit dieser Erinnerung für zukünftige Antworten bewerten",

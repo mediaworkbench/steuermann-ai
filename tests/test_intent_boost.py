@@ -156,3 +156,22 @@ def test_override_signalled_false_without_intent():
 
 def test_override_signalled_false_for_non_eligible_tool():
     assert intent_override_signalled("datetime_tool", _intents(mentions_datetime=True)) is False
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Wann und wo wurde das Foto aufgenommen?",
+        "Welche GPS-Daten hat das Bild?",
+        "Mit welcher Kamera wurde das fotografiert?",
+        "When was this picture taken?",
+        "Which camera was used?",
+    ],
+)
+def test_photo_questions_ask_for_the_metadata(question):
+    assert detect_tool_routing_intents(question, "de")["mentions_image_metadata"]
+
+
+def test_describing_a_photo_does_not_ask_for_the_metadata():
+    for question in ("Was ist auf dem Foto zu sehen?", "Describe this image"):
+        assert not detect_tool_routing_intents(question, "en")["mentions_image_metadata"]

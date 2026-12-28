@@ -4,6 +4,13 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Dict, Any
 
+from universal_agentic_framework.text_decoding import decode_text
+
+
+def read_text_file(file_path: Path) -> str:
+    """Read a text file in any common encoding, with "\\n" line ends."""
+    return decode_text(file_path.read_bytes()).replace("\r\n", "\n").replace("\r", "\n")
+
 
 class DocumentParser(ABC):
     """Base class for document parsers."""

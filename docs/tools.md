@@ -58,6 +58,8 @@ Evaluates arithmetic and mathematical expressions.
 
 **Returns:** Computed numeric result with optional unit label.
 
+**Limits:** Results are capped at about 4,000 digits and factorials at 1000, so an expression can't block the service. Decimals need a point (`3.5`, not `3,5`).
+
 **Intent boost triggers:** Numeric expressions with operators (`*`, `/`, `+`, `-`, `^`, `%`), `sqrt(`, `log(`, `calculate`, `berechne`, `calcule`.
 
 **Configuration:** No profile-level config knobs. Enabled/disabled via `config/profiles/<id>/tools.yaml`.
@@ -292,13 +294,13 @@ Extracts EXIF metadata and technical properties from image files using Pillow.
 
 - Image format, dimensions (width × height), color mode, and DPI
 - Camera make and model (from EXIF if present)
-- Capture date and time
-- GPS coordinates (latitude/longitude) if embedded
+- Capture date and time, exposure settings and lens
+- GPS coordinates (decimal latitude/longitude) if embedded
 - Embedded copyright and artist fields
 
 **Returns:** Structured dictionary of metadata fields, omitting absent fields.
 
-**Intent boost triggers:** None — selected via LLM judgment when metadata extraction intent is present.
+**Intent boost triggers:** "exif", "metadata", "Metadaten", "GPS", "when/where was this photo taken", "aufgenommen", "Aufnahmedatum", "Kamera".
 
 ---
 

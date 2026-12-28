@@ -286,6 +286,59 @@ def test_workspace_upload_rejects_unsupported_extension(client) -> None:
     assert "not supported" in response.json()["detail"]
 
 
+@pytest.mark.parametrize(
+    ("filename", "browser_type", "stored_type"),
+    [
+        ("sales.csv", "application/vnd.ms-excel", "text/csv"),  # Windows with Excel installed
+        ("config.yaml", "application/octet-stream", "application/yaml"),  # type unknown to the system
+        ("notes.md", "text/markdown; charset=utf-8", "text/markdown"),
+    ],
+)
+def test_workspace_upload_accepts_the_types_browsers_really_send(client, filename, browser_type, stored_type) -> None:
+    test_client, _ = client
+
+    response = test_client.post(
+        "/api/workspace/documents", files={"file": (filename, b"a;b\n1;2\n", browser_type)}
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["document"]["mime_type"] == stored_type
+
+
+def test_workspace_upload_converts_windows_text_to_utf8(client) -> None:
+    test_client, _ = client
+
+    response = test_client.post(
+        "/api/workspace/documents",
+        files={"file": ("umsatz.csv", "Müller;5 €".encode("cp1252"), "application/vnd.ms-excel")},
+    )
+
+    document_id = response.json()["document"]["id"]
+    stored = test_client.app.state.workspace_document_store._docs[document_id]
+    assert stored["content_text"] == "Müller;5 €"
+    assert Path(stored["stored_path"]).read_text(encoding="utf-8") == "Müller;5 €"
+
+
+def test_thumbnail_of_a_portrait_photo_is_upright(client) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    test_client, _ = client
+    exif = Image.Exif()
+    exif[0x0112] = 6  # stored sideways, to be turned by 90 degrees
+    photo = BytesIO()
+    Image.new("RGB", (400, 200)).save(photo, "JPEG", exif=exif)
+    document_id = test_client.post(
+        "/api/workspace/documents", files={"file": ("photo.jpg", photo.getvalue(), "image/jpeg")}
+    ).json()["document"]["id"]
+
+    thumbnail = test_client.get(f"/api/workspace/documents/{document_id}/thumbnail")
+
+    width, height = Image.open(BytesIO(thumbnail.content)).size
+    assert width < height
+
+
 def test_workspace_upload_rejects_disallowed_mime_type(client) -> None:
     test_client, _ = client
 

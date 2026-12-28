@@ -52,11 +52,12 @@ Third paragraph with additional content."""
         # Should split into multiple chunks
         assert len(chunks) > 1
         
-        # Check overlap exists
-        for i in range(len(chunks) - 1):
-            # Some text should appear in adjacent chunks
-            overlap_text = chunks[i][-10:]
-            assert any(overlap_text in chunks[i+1] for overlap_text in [overlap_text])
+        # The overlap repeats whole words only
+        assert chunks == [
+            "First paragraph with some content.",
+            "content.\n\nSecond paragraph with more content.",
+            "content.\n\nThird paragraph with additional content.",
+        ]
     
     def test_chunk_long_paragraph(self):
         """Test chunking a single long paragraph."""
@@ -154,3 +155,35 @@ Fourth paragraph."""
         # May split or not depending on total length - just verify it works
         assert isinstance(chunks, list)
         assert len(chunks) >= 1
+
+    def test_long_paragraphs_keep_the_text_unchanged(self):
+        """Sentence ends, dates and abbreviations survive, and nothing gets lost."""
+        text = " ".join(
+            f"Punkt {i}: Die Sitzung war am 3. Oktober. Das gilt z. B. für Verträge! Stimmt das? Ja." for i in range(30)
+        )
+
+        chunks = TextChunker(chunk_size=200, chunk_overlap=40).chunk(text)
+
+        assert len(chunks) > 5
+        assert all(len(c) <= 200 for c in chunks)
+        assert all(c in text for c in chunks)
+        assert all(any(f"Punkt {i}:" in c for c in chunks) for i in range(30))
+        # never cut inside a date or an abbreviation
+        assert not any(c.endswith((" 3.", " z.", " B.")) for c in chunks)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "\n".join(f"Artikel {i};Menge {i * 3};Preis {i}" for i in range(300)),
+            " ".join(f"wort{i}" for i in range(2000)),
+            "x" * 5000,
+        ],
+        ids=["table", "no-sentences", "no-spaces"],
+    )
+    def test_no_chunk_is_longer_than_the_limit(self, text):
+        """Embedding models cut off long input, so its end could never be found."""
+        chunks = TextChunker(chunk_size=512, chunk_overlap=50).chunk(text)
+
+        assert all(len(c) <= 512 for c in chunks)
+        assert all(c in text for c in chunks)
+        assert all(any(word in c for c in chunks) for word in text.split()[-3:] if len(word) <= 512)

@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 
 import pytest
 from unittest.mock import MagicMock, patch
@@ -56,6 +57,32 @@ class TestCalculatorEvaluate:
     def test_pi_constant(self, calc):
         result = calc._run(operation="evaluate", expression="pi")
         assert "= 3.14159" in result
+
+    @pytest.mark.parametrize(
+        "expression",
+        ["factorial(1000000)", "(9**1000)**1000", "factorial(1000)*factorial(1000)*factorial(1000)"],
+    )
+    def test_huge_numbers_are_refused_quickly(self, calc, expression):
+        """Computing them would stop the whole service for seconds or minutes."""
+        start = time.perf_counter()
+        result = calc._run(operation="evaluate", expression=expression)
+        assert "too large" in result
+        assert time.perf_counter() - start < 0.5
+
+    def test_large_numbers_within_the_limit(self, calc):
+        assert calc._run(expression="factorial(20)").endswith("= 2432902008176640000")
+        assert calc._run(expression="5! / 3!").startswith("Result: 5! / 3! = 20")
+        assert "Error" in calc._run(expression="1000000!")
+        assert calc._run(expression="2**1000").endswith(f"= {2**1000}")
+        assert "Error" not in calc._run(expression="factorial(1000)")
+
+    def test_very_small_results_are_not_shown_as_zero(self, calc):
+        assert calc._run(expression="1/3e12").endswith("= 3.333333333e-13")
+        assert calc._run(expression="0.1+0.2").endswith("= 0.3")
+        assert calc._run(expression="0.0*5").endswith("= 0")
+
+    def test_decimal_comma_is_an_error_not_a_wrong_result(self, calc):
+        assert "Use a point for decimals" in calc._run(expression="3,5*2")
 
     def test_nested_functions(self, calc):
         result = calc._run(operation="evaluate", expression="sqrt(abs(-25))")

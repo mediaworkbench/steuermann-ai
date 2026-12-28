@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Dict, Any
 
-from universal_agentic_framework.ingestion.parsers.base import DocumentParser
+from universal_agentic_framework.ingestion.parsers.base import DocumentParser, read_text_file
 
 
 class TextParser(DocumentParser):
@@ -18,8 +18,7 @@ class TextParser(DocumentParser):
         Returns:
             File contents as a string
         """
-        with open(file_path, 'r', encoding='utf-8') as f:
-            return f.read()
+        return read_text_file(file_path)
 
     def get_metadata(self, file_path: Path) -> Dict[str, Any]:
         """Extract basic metadata from a text file.
@@ -37,12 +36,11 @@ class TextParser(DocumentParser):
 
         # Try to use the first non-empty line as a title
         try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                for line in f:
-                    title = line.strip()
-                    if title:
-                        metadata["title"] = title[:200]
-                        break
+            for line in read_text_file(file_path).splitlines():
+                title = line.strip()
+                if title:
+                    metadata["title"] = title[:200]
+                    break
         except Exception:
             pass
 

@@ -2,6 +2,14 @@
 
 ## [0.5.1] — components updates
 
+- fix: the Memories page, its numbers and the Dreaming Engine now see all memories of a user; only 20 were ever read. The page can be paged through, and its table footer is translated.
+- fix: the knowledge base stores the text of documents unchanged; full stops were lost in long paragraphs, and long lists and tables were only partly searchable. Run `steuermann ingest reindex` once to read existing documents in again.
+- fix: every retrieved knowledge base passage reaches the model; only the first three did, whatever number was set in the settings. Passages that don't name their topic, such as later entries of an address list, are found as well.
+- fix: tables in Word documents and text files saved with Windows encoding are now part of the knowledge base.
+- fix: questions about when, where or with which camera a photo was taken are answered from the data in the photo; capture date and location were never read. Previews of portrait photos are upright.
+- fix: uploads of CSV and text files no longer fail because of the file type the browser reports (Excel on Windows) or because of Windows encoding.
+- fix: huge calculations such as the factorial of a million are refused instead of blocking the service, very small results are no longer shown as 0, and a decimal comma gives a clear message.
+- fix: when the knowledge base is unreachable, questions are answered without documents instead of failing.
 - security: deleting a user now also deletes their chats, documents, files, memories and settings; only the account used to be removed. If a service is unreachable, the account stays deactivated and can be deleted again.
 - security: the system metrics and usage statistics can only be read by administrators, like the page that shows them.
 - fix: new users see the interface in their browser's language until they choose one in the settings; it used to switch to English after signing in. A language chosen in the settings applies right away.
