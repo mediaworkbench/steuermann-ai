@@ -18,6 +18,8 @@
 - security: the web interface sends protective browser headers; among other things, other sites can no longer embed it.
 - fix: the version history of workspace documents opens again; viewing or restoring an older version ended in a server error.
 - fix: the knowledge base follows changed and renamed files; it kept the old text until a restart. Entries of files that were deleted while the service was stopped are removed at startup.
+- fix: file names keep umlauts and other letters, spaces and parentheses, for attachments, renames and files the assistant creates ("Übersicht.md", "Notes (1).md"); the assistant also understands "namens …" and "unter dem Namen …".
+- fix: asking to turn "the file named report.csv" into a new file no longer overwrites report.csv.
 - security: updated `cryptography` and `opentelemetry-api`, which had known vulnerabilities.
 - fix: removed the "Terms of Service" and "Privacy Policy" links from the login page; the pages never existed.
 - feature: web search now runs on a SearXNG server inside the stack, which asks several search engines; the previous DuckDuckGo search was blocked and returned nothing. Set `SEARXNG_URL` and `WEB_FETCH_MCP_URL` instead of `WEB_SEARCH_MCP_URL`; `SEARCH_REGION` is gone.

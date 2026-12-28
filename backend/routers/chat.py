@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,7 +27,13 @@ from backend.db import SettingsStore, WorkspaceVersionConflictError
 from backend.rate_limit import limiter
 from backend.auth import ADMIN_ROLE, CurrentUser, resolve_current_user
 from backend.single_user import require_api_access
-from backend.workspace_files import EXT_TO_MIME, TEXT_EXTENSIONS, WORKSPACE_MAX_FILE_BYTES
+from backend.workspace_files import (
+    EXT_TO_MIME,
+    TEXT_EXTENSIONS,
+    WORKSPACE_MAX_FILE_BYTES,
+    clean_filename,
+    unused_filename,
+)
 from universal_agentic_framework.config import load_core_config
 from universal_agentic_framework.llm.provider_registry import normalize_model_id
 from universal_agentic_framework.llm.short_call import post_without_reasoning
@@ -203,12 +210,24 @@ _NEW_FILE_FORMAT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 # last one wins. A name mentioned as the source ("summarize report.csv into a markdown
 # file", "what's in notes.md … new file") is deliberately not a target: taking it would
 # overwrite the source document. Bare "in" is excluded for the same reason.
-_NEW_FILE_TARGET_PREFIX = r"\b(?:as|to|into|named|called|als|unter|nach)\s+(?:(?:a\s+)?(?:file|datei)\s+)?"
+_NEW_FILE_TARGET_PREFIX = (
+    r"\b(?:as|to|into|named|called|als|unter|nach|namens|(?:dem\s+)?namen)\s+(?:(?:a\s+)?(?:file|datei)\s+)?"
+)
+# "the file named report.csv" / "die Datei namens report.csv" points at a file that already
+# exists, so it is the source — unless something is written *into* it ("in die Datei namens …").
+_NAMING_WORD_RE = re.compile(r"(?:named|called|namens|(?:dem\s+)?namen)\b", re.IGNORECASE)
+_EXISTING_FILE_RE = re.compile(
+    r"(?P<into>\b(?:into|to|as|create|make|als|erstell\w*|in(?=\s+(?:die|das)\b))\s+)?"
+    r"\b(?:the|this|that|my|der|die|das|dem|den|dies\w*|mein\w*)\s+"
+    r"(?:(?!(?:in|into|to|as|als|an?|the|der|die|das|eine?\w?)\b)[\w\-]+\s+){0,2}?"
+    r"(?:file|document|spreadsheet|table|\w*datei|\w*dokument|\w*tabelle)\s+(?:mit\s+)?$",
+    re.IGNORECASE,
+)
 _NEW_FILE_QUOTED_NAME_RE = re.compile(
     rf"{_NEW_FILE_TARGET_PREFIX}[`\"']([^`\"'\n/\\]{{1,120}}\.{_NEW_FILE_EXTENSIONS_RE})[`\"']", re.IGNORECASE
 )
 _NEW_FILE_BARE_NAME_RE = re.compile(
-    rf"{_NEW_FILE_TARGET_PREFIX}([A-Za-z0-9][\w\-.]{{0,100}}\.{_NEW_FILE_EXTENSIONS_RE})\b", re.IGNORECASE
+    rf"{_NEW_FILE_TARGET_PREFIX}([^\W_][\w\-.]{{0,100}}\.{_NEW_FILE_EXTENSIONS_RE})\b", re.IGNORECASE
 )
 # Any file name — removed before the format-word scan so a source file's extension
 # ("turn data.json into a file") doesn't pick the new file's format.
@@ -447,7 +466,7 @@ _HAS_POTENTIAL_DOC_REF_RE = re.compile(
     r"[0-9a-fA-F]{8}-"  # UUID fragment
     r"|[`\"'][^`\"'\n]{1,255}\.[a-zA-Z]{1,10}[`\"']"  # quoted filename.ext
     r"|\bworkspace\s+document\b"  # explicit phrase
-    r"|\b[A-Za-z0-9_\-]{1,100}\.[a-zA-Z]{2,10}\b",  # bare filename.ext (e.g. flatsplit.md)
+    r"|[\w\-)]{1,100}\.[a-zA-Z]{2,10}\b",  # bare filename.ext (e.g. flatsplit.md)
     re.IGNORECASE,
 )
 
@@ -554,6 +573,13 @@ def _has_new_file_intent(message: str) -> bool:
     return any(pattern.search(text) for pattern in _NEW_FILE_INTENT_PATTERNS)
 
 
+def _names_an_existing_file(text: str, target: re.Match[str]) -> bool:
+    if not _NAMING_WORD_RE.match(target.group(0)):
+        return False
+    existing = _EXISTING_FILE_RE.search(text[: target.start()])
+    return existing is not None and not existing.group("into")
+
+
 def _requested_new_file_spec(message: str) -> Dict[str, Any]:
     """Target name/format of a new-file request: ``{filename, extension, mime_type}``.
 
@@ -561,9 +587,14 @@ def _requested_new_file_spec(message: str) -> Dict[str, Any]:
     mentioned picks the extension (default ``.md``). ``filename`` is None when the
     user named no file — the model then proposes one via its ``FILENAME:`` line.
     """
-    text = message or ""
+    text = unicodedata.normalize("NFC", message or "")
     filename: Optional[str] = None
-    targets = list(_NEW_FILE_QUOTED_NAME_RE.finditer(text)) + list(_NEW_FILE_BARE_NAME_RE.finditer(text))
+    targets = [
+        m
+        for pattern in (_NEW_FILE_QUOTED_NAME_RE, _NEW_FILE_BARE_NAME_RE)
+        for m in pattern.finditer(text)
+        if not _names_an_existing_file(text, m)
+    ]
     explicit = max(targets, key=lambda m: m.start()) if targets else None
     if explicit:
         filename = explicit.group(1).strip()
@@ -1223,7 +1254,6 @@ def _write_response_back_to_workspace_document(
 
 def _resolve_new_document_filename(
     document_store: Any,
-    file_manager: UserWorkspaceFileManager,
     *,
     user_id: str,
     requested_name: Optional[str],
@@ -1231,23 +1261,16 @@ def _resolve_new_document_filename(
 ) -> str:
     """A safe, unused filename with the planned extension.
 
-    Sanitized exactly like the stored file (so the DB name matches the on-disk name),
-    the extension forced to the requested format, and de-duplicated against the
-    user's documents (``notes.md`` → ``notes-2.md``).
+    Cleaned like an uploaded name, the extension forced to the requested format, and
+    de-duplicated against the user's documents (``notes.md`` → ``notes-2.md``).
     """
     raw = Path(requested_name or "").name.strip()
     suffix = Path(raw).suffix.lower()
     stem = raw[: -len(suffix)] if suffix in TEXT_EXTENSIONS else raw
     if not stem:
         stem = f"note-{datetime.now(timezone.utc):%Y-%m-%d}"
-    safe = file_manager.sanitize_filename(f"{stem}{extension}")
-    safe_stem = (safe[: -len(extension)] if safe.lower().endswith(extension) else safe)[:80] or "note"
-    candidate = f"{safe_stem}{extension}"
-    for counter in range(2, 100):
-        if not document_store.filename_exists(user_id=user_id, filename=candidate):
-            return candidate
-        candidate = f"{safe_stem}-{counter}{extension}"
-    return f"{safe_stem}-{uuid.uuid4().hex[:8]}{extension}"
+    name = clean_filename(f"{stem[:80].strip(' ._-')}{extension}", default=f"note{extension}")
+    return unused_filename(document_store, user_id=user_id, filename=name)
 
 
 def _create_workspace_document_from_response(
@@ -1273,7 +1296,6 @@ def _create_workspace_document_from_response(
     extension = str(new_file.get("extension") or ".md")
     filename = _resolve_new_document_filename(
         document_store,
-        file_manager,
         user_id=effective_user_id,
         requested_name=new_file.get("filename") or _extract_writeback_filename(content_text),
         extension=extension,

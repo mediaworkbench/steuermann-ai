@@ -1380,6 +1380,17 @@ def test_classifier_new_file_label_drives_create_mode(client, monkeypatch: pytes
         ("Summarize what is in notes.md into a new file", None, ".md"),
         ("turn data.json into a file", None, ".md"),
         ("Summarize notes.md as a list and save it to summary.md", "summary.md", ".md"),
+        ("Summarize the file named report.csv into a new markdown file", None, ".md"),
+        ("Fasse die Datei namens report.csv in einer neuen Markdown-Datei zusammen", None, ".md"),
+        ("Fasse die Datei mit dem Namen report.csv in einer Markdown-Datei zusammen", None, ".md"),
+        ("write it to the file named notes.md", "notes.md", ".md"),
+        ("Create the file called todo.md", "todo.md", ".md"),
+        # German names and naming words.
+        ("Speichere das als Übersicht.md", "Übersicht.md", ".md"),
+        ("Speichere das als U\u0308bersicht.md", "Übersicht.md", ".md"),
+        ("Schreibe das in eine neue Datei namens Käse-Größen.csv", "Käse-Größen.csv", ".csv"),
+        ("Schreibe das in die Datei namens bericht.md", "bericht.md", ".md"),
+        ("Speichere die Datei unter dem Namen bericht.md", "bericht.md", ".md"),
     ],
 )
 def test_requested_new_file_spec(message: str, filename: Optional[str], extension: str) -> None:
@@ -1429,17 +1440,16 @@ def test_extract_create_document_body_variants() -> None:
     assert extract("FILENAME: a.md\nSUMMARY:\nIntro text\n```py\nx = 1\n```") == "Intro text\n```py\nx = 1\n```"
 
 
-def test_resolve_new_document_filename_sanitizes_and_deduplicates(tmp_path: Path) -> None:
-    manager = UserWorkspaceFileManager(WorkspaceManagerConfig(root_dir=tmp_path))
+def test_resolve_new_document_filename_cleans_and_deduplicates() -> None:
     store = FakeWorkspaceDocumentStore([_doc("d1", "notes.md"), _doc("d2", "notes-2.md")])
     resolve = chat_module._resolve_new_document_filename
 
-    assert resolve(store, manager, user_id="u1", requested_name="notes.md", extension=".md") == "notes-3.md"
+    assert resolve(store, user_id="u1", requested_name="notes.md", extension=".md") == "notes-3.md"
     # Case-insensitive, like document lookup by name in chat requests.
-    assert resolve(store, manager, user_id="u1", requested_name="NOTES.md", extension=".md") == "NOTES-3.md"
-    assert resolve(store, manager, user_id="u1", requested_name="My Notes!.txt", extension=".md") == "My_Notes.md"
-    assert resolve(store, manager, user_id="u1", requested_name="../../etc/passwd", extension=".txt") == "passwd.txt"
-    assert resolve(store, manager, user_id="u1", requested_name=None, extension=".csv").startswith("note-")
+    assert resolve(store, user_id="u1", requested_name="NOTES.md", extension=".md") == "NOTES-3.md"
+    assert resolve(store, user_id="u1", requested_name="My Notes!.txt", extension=".md") == "My Notes!.md"
+    assert resolve(store, user_id="u1", requested_name="../../etc/passwd", extension=".txt") == "passwd.txt"
+    assert resolve(store, user_id="u1", requested_name=None, extension=".csv").startswith("note-")
 
 
 def test_regenerate_of_create_turn_reuses_created_document() -> None:

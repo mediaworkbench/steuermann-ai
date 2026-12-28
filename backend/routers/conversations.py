@@ -8,13 +8,14 @@ import os
 from typing import Any, Dict, List, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from backend.uploads import read_upload_capped
 from backend.attachments import AttachmentValidationError
 from backend.auth import CurrentUser, resolve_current_user
 from backend.single_user import require_api_access
+from backend.workspace_files import clean_filename, unused_filename
 
 try:
     from universal_agentic_framework.monitoring.metrics import track_message_feedback as _track_message_feedback
@@ -305,6 +306,11 @@ async def upload_attachment(
         extracted_text = "" if mime_type.startswith("image/") else attachment_manager.extract_text(content)
 
         attachment_id = str(uuid.uuid4())
+        display_name = unused_filename(
+            document_store,
+            user_id=resolved_user_id,
+            filename=clean_filename(file.filename or "", default="attachment.txt"),
+        )
         stored_doc = file_manager.store_document_file(
             user_id=resolved_user_id,
             document_id=attachment_id,
@@ -314,7 +320,7 @@ async def upload_attachment(
         document_store.create_document(
             document_id=attachment_id,
             user_id=resolved_user_id,
-            filename=str(stored_doc["filename"]),
+            filename=display_name,
             stored_path=str(stored_doc["stored_path"]),
             mime_type=mime_type,
             size_bytes=int(stored_doc["size_bytes"]),
@@ -325,7 +331,7 @@ async def upload_attachment(
             attachment_id=attachment_id,
             conversation_id=conversation_id,
             user_id=resolved_user_id,
-            original_name=str(stored_doc["filename"]),
+            original_name=display_name,
             stored_path=str(stored_doc["stored_path"]),
             mime_type=mime_type,
             size_bytes=int(stored_doc["size_bytes"]),

@@ -274,6 +274,12 @@ class FakeWorkspaceDocumentStore:
     def __init__(self) -> None:
         self._documents: Dict[str, Dict[str, Any]] = {}
 
+    def filename_exists(self, user_id: str, filename: str) -> bool:
+        return any(
+            d["user_id"] == user_id and d["filename"].lower() == filename.lower()
+            for d in self._documents.values()
+        )
+
     def create_document(
         self,
         document_id: str,
@@ -616,6 +622,17 @@ class TestAttachments:
         assert body["mime_type"] == "text/markdown"
         assert body["status"] == "active"
         assert len(fake_store._attachments) == 1
+
+    def test_upload_attachment_keeps_umlauts_and_tells_duplicates_apart(self, client, fake_store):
+        fake_store.create_conversation("c1", "u1", "Upload test")
+        names = [
+            client.post(
+                "/api/conversations/c1/attachments",
+                files={"file": ("Übersicht.txt", b"Hallo", "text/plain")},
+            ).json()["attachment"]["original_name"]
+            for _ in range(2)
+        ]
+        assert names == ["Übersicht.txt", "Übersicht-2.txt"]
 
     def test_upload_attachment_normalizes_requested_user_to_single_user(self, client, fake_store):
         fake_store.create_conversation("c1", "u1", "Upload test")

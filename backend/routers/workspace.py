@@ -22,8 +22,10 @@ from backend.workspace_files import (
     EXT_ALLOWED_MIMES as _EXT_ALLOWED_MIMES,
     EXT_TO_MIME as _EXT_TO_MIME,
     IMAGE_EXTENSIONS as _IMAGE_EXTENSIONS,
-    SAFE_FILENAME_RE as _SAFE_FILENAME_RE,
     WORKSPACE_MAX_FILE_BYTES as _WORKSPACE_MAX_FILE_BYTES,
+    clean_filename,
+    is_valid_filename,
+    normalize_filename,
 )
 
 logger = logging.getLogger(__name__)
@@ -241,7 +243,7 @@ async def upload_document(
 
     effective_user_id = current_user.user_id
     document_id = str(uuid.uuid4())
-    filename = file.filename or "document.txt"
+    filename = clean_filename(file.filename or "")
 
     try:
         content = await read_upload_capped(file, _WORKSPACE_MAX_FILE_BYTES)
@@ -432,9 +434,12 @@ def patch_document(
     if not body.filename:
         raise HTTPException(status_code=400, detail="filename is required")
 
-    new_filename = body.filename.strip()
-    if not _SAFE_FILENAME_RE.match(new_filename):
-        raise HTTPException(status_code=400, detail="Invalid filename: only letters, digits, spaces, hyphens, underscores, and dots are allowed")
+    new_filename = normalize_filename(body.filename)
+    if not is_valid_filename(new_filename):
+        raise HTTPException(
+            status_code=400,
+            detail='Invalid filename: it must not contain / \\ : * ? " < > | or `',
+        )
 
     ext = Path(new_filename).suffix.lower()
     if ext not in _ALLOWED_EXTENSIONS:

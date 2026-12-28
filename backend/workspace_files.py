@@ -7,7 +7,11 @@ assistant creates), so both paths accept exactly the same file types, names and 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import re
+from typing import Any
+import unicodedata
+import uuid
 
 ALLOWED_EXTENSIONS: frozenset[str] = frozenset({
     ".txt", ".md", ".markdown",
@@ -57,4 +61,38 @@ EXT_ALLOWED_MIMES: dict[str, frozenset[str]] = {
 
 WORKSPACE_MAX_FILE_BYTES: int = int(os.getenv("WORKSPACE_MAX_FILE_BYTES", "10485760"))
 
-SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9_\-. ]{1,255}$")
+# Names are shown and stored as the user wrote them (any language); the copy on disk gets
+# its own ASCII name. Refused is only what breaks paths, headers or quoting.
+_FORBIDDEN_FILENAME_CHARS = frozenset('/\\:*?"<>|`')
+_MAX_STEM_LENGTH = 120
+
+
+def normalize_filename(name: str) -> str:
+    """One spelling per name: macOS sends "ü" as two characters, and puts a special
+    space into screenshot names."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", name or "")).strip()
+
+
+def is_valid_filename(name: str) -> bool:
+    return 0 < len(name) <= 255 and name.isprintable() and not _FORBIDDEN_FILENAME_CHARS & set(name)
+
+
+def clean_filename(name: str, default: str = "document.txt") -> str:
+    """The display name for an uploaded or created file."""
+    base = normalize_filename(re.split(r"[/\\]", name or "")[-1])
+    base = "".join(c if c.isprintable() and c not in _FORBIDDEN_FILENAME_CHARS else "_" for c in base)
+    suffix = Path(base).suffix
+    stem = base[: len(base) - len(suffix)][:_MAX_STEM_LENGTH].strip()
+    return f"{stem}{suffix}" if stem else default
+
+
+def unused_filename(document_store: Any, *, user_id: str, filename: str) -> str:
+    """``filename``, or ``name-2.ext`` when the user already has a document called that."""
+    suffix = Path(filename).suffix
+    stem = filename[: len(filename) - len(suffix)]
+    candidate = filename
+    for counter in range(2, 100):
+        if not document_store.filename_exists(user_id=user_id, filename=candidate):
+            return candidate
+        candidate = f"{stem}-{counter}{suffix}"
+    return f"{stem}-{uuid.uuid4().hex[:8]}{suffix}"
