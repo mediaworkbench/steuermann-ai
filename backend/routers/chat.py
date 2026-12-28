@@ -1530,7 +1530,9 @@ async def _validate_preferred_model(model_name: Optional[str]) -> tuple[Optional
     requested = normalize_model_id(model_name)
 
     async def _fetch_models(base: str) -> list[str]:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+        api_key = load_core_config().llm.get_role_provider("chat").api_key
+        headers = {"Authorization": f"Bearer {api_key or 'no-key'}"}
+        async with httpx.AsyncClient(timeout=3.0, headers=headers) as client:
             resp = await client.get(f"{base}/models")
             resp.raise_for_status()
             return [m.get("id") for m in resp.json().get("data", []) if m.get("id")]

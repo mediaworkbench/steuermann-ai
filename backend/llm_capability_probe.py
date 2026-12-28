@@ -60,7 +60,7 @@ def _detect_vision_from_model_entry(m: dict) -> "bool | None":
     return None  # field absent — unknown
 
 
-def _fetch_model_metadata(api_base: str, model_name: str) -> "dict[str, Any]":
+def _fetch_model_metadata(api_base: str, model_name: str, api_key: Optional[str] = None) -> "dict[str, Any]":
     """Fetch model metadata (context window, vision support) from the provider's /models endpoint.
 
     Tries the LM Studio native API (/api/v0/models) first — it returns rich fields like
@@ -79,7 +79,8 @@ def _fetch_model_metadata(api_base: str, model_name: str) -> "dict[str, Any]":
 
     result: Dict[str, Any] = {}
     try:
-        with httpx.Client(timeout=3.0) as client:
+        headers = {"Authorization": f"Bearer {api_key or 'no-key'}"}
+        with httpx.Client(timeout=3.0, headers=headers) as client:
             for url, is_native in candidates:
                 try:
                     resp = client.get(url)
@@ -248,7 +249,7 @@ class LLMCapabilityProbeRunner:
         }
 
         if api_base:
-            model_meta = _fetch_model_metadata(api_base, target.model_name)
+            model_meta = _fetch_model_metadata(api_base, target.model_name, getattr(target.provider, "api_key", None))
             metadata.update(model_meta)
 
         if tool_mode != "native":

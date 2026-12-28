@@ -135,6 +135,7 @@ class Mem0MemoryBackend(MemoryBackend):
                 "config": {
                     "model": llm_model,
                     "temperature": float(llm_temperature),
+                    "api_key": effective_api_key,
                     "lmstudio_base_url": llm_api_base or "http://localhost:1234/v1",
                     "lmstudio_response_format": {
                         "type": "json_schema",

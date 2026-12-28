@@ -246,7 +246,8 @@ async def _fetch_provider_models(
     maps them to the context length the provider reports (e.g. LM Studio); providers
     that do not report it return an empty dict.
     """
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    headers = {"Authorization": f"Bearer {getattr(provider, 'api_key', None) or 'no-key'}"}
+    async with httpx.AsyncClient(timeout=5.0, headers=headers) as client:
         base = str(getattr(provider, "api_base", "") or "").rstrip("/")
         if not base:
             return [], {}
