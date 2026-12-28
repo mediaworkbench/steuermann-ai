@@ -222,7 +222,11 @@ def test_graph_injects_tool_and_knowledge_context(
 
     assert "=== TOOL RESULTS ===" in system_prompt
     assert "datetime_tool" in system_prompt
-    assert "=== WISSENSDATENBANK ===" in system_prompt
+    assert "=== KNOWLEDGE BASE ===" in system_prompt
+    # The language rule must come last (it loses to a mixed-language history otherwise),
+    # and nothing in an English prompt may nudge the model towards German.
+    assert system_prompt.rstrip().endswith("=== END RESPONSE LANGUAGE ===")
+    assert not any(word in system_prompt for word in ("ENDE ", "Quelle", "Wenn du"))
     assert "Doc text" in system_prompt
     assert "Cite sources using numbered references" not in system_prompt
     assert result["messages"][-1]["content"] == "model output"

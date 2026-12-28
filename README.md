@@ -131,7 +131,7 @@ See [docs/monitoring.md](docs/monitoring.md) for the full metrics reference.
 
 ### Multilingual Support
 
-LLM models, system prompts, and embedding models are all configurable per language in the profile overlay. Language is detected automatically during ingestion and at the chat layer, so the right model and prompt are applied without user intervention.
+LLM models, system prompts, and embedding models are all configurable per language in the profile overlay. Language is detected automatically during ingestion, and chat answers follow the language of the question; the user's language setting selects the prompts and is the fallback when the language is unclear.
 
 ### Security Model
 

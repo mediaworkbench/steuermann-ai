@@ -8,6 +8,10 @@
 - fix: file tools (spreadsheet, image, OCR, …) now receive the paths of the user's files in every tool-calling mode; in native and ReAct mode they could not open them.
 - fix: in ReAct mode the model now sees each tool's arguments; it used to guess their names, and a wrong guess was silently ignored.
 - fix: questions that need a calculation over a spreadsheet or JSON file ("what is the average …", "highest …", "höchster …") now always get the spreadsheet tool; the model used to estimate some of them and gave wrong numbers.
+- improvement: answers now follow the language of the question instead of always using the language from the settings (which is still the fallback).
+- security: updated Next.js and other frontend packages, clearing all known vulnerabilities in the production dependencies.
+- fix: the high-latency alert now fires above 60 seconds instead of 5, which normal answers from local models exceeded all the time.
+- fix: requests to change a document ("add a point to notes.md", "Füge in notes.md … hinzu") are recognized reliably; with reasoning models the check returned nothing and many edits were silently skipped.
 - fix: the vision tools can load images from sites that reject default HTTP clients, such as Wikimedia.
 - chore: removed the unused cache scheduler and its never-filled `cache_size_bytes` metric.
 - docs: the README now describes Steuermann as a runtime for agentic applications instead of multi-agent ones.

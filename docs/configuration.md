@@ -70,7 +70,7 @@ Example prompt file:
 response_system: "You are a helpful AI assistant."
 synthesis: "Synthesize the available information into a concise answer."
 synthesis_with_sources: "Synthesize the available information and cite the provided sources."
-language_enforcement: "Respond in English unless the user explicitly asks otherwise."
+language_enforcement: "Respond in the language of the user's latest message. If it is unclear, respond in English."
 ```
 
 **Resolution order:** profile prompt file → environment override where supported by runtime.

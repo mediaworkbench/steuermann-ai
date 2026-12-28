@@ -15,4 +15,6 @@ synthesis_with_sources: |-
   Zitiere Quellen mit nummerierten Referenzen wie [1], [2] usw. passend zur SOURCES-Liste unten.
 
 language_enforcement: |-
-  Antworte ausschliesslich auf Deutsch.
+  Antworte in der Sprache der letzten Nachricht des Benutzers, auch wenn fruehere Nachrichten,
+  Dokumente oder das obige Material in einer anderen Sprache sind. Ist die Sprache unklar,
+  antworte auf Deutsch.

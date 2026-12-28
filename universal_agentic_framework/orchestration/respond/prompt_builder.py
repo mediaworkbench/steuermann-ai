@@ -41,7 +41,7 @@ def build_tool_results_block(
         lines.append(f"{header}\n{rendered}")
     tool_context = "\n\n".join(lines)
     return (
-        f"\n\n=== TOOL RESULTS ===\n{tool_context}\n=== ENDE TOOL RESULTS ===\n"
+        f"\n\n=== TOOL RESULTS ===\n{tool_context}\n=== END TOOL RESULTS ===\n"
         "\n\n=== CONTEXT PRIORITY ===\n"
         "Use current-turn TOOL RESULTS as the primary source of truth. "
         "Use PAST CONTEXT only as secondary background. "

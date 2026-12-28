@@ -246,7 +246,8 @@ The frontend's pages, reusable components, and data hooks are all wired to backe
 **Language flow:**
 
 - The chat view does not maintain an independent language selector.
-- The saved user setting is the source of truth for chat language.
+- Answers follow the language of the user's question (`language_enforcement` in the profile's prompt files).
+- The saved user setting picks the prompt and tool-description language, and is the answer language when the question's language is unclear.
 - `/api/system-config` returns `supported_languages` so the settings UI can render the allowed language list per profile.
 
 **Frontend (Next.js/React):**

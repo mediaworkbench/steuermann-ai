@@ -235,7 +235,7 @@ class TestToolResultInjection:
         system_prompt = fake_model.invocations[0][0].content
         assert "=== TOOL RESULTS ===" in system_prompt
         assert "datetime_tool" in system_prompt
-        assert "=== WISSENSDATENBANK ===" in system_prompt
+        assert "=== KNOWLEDGE BASE ===" in system_prompt
         assert "Doc text" in system_prompt
         assert result["messages"][-1]["content"] == "model output"
 
@@ -263,7 +263,7 @@ class TestToolResultInjection:
 
         system_prompt = fake_model.invocations[0][0].content
         assert "=== TOOL RESULTS ===" not in system_prompt
-        assert "=== WISSENSDATENBANK ===" in system_prompt
+        assert "=== KNOWLEDGE BASE ===" in system_prompt
         assert "Doc text" in system_prompt
 
     @patch("universal_agentic_framework.orchestration.graph_builder.get_model")

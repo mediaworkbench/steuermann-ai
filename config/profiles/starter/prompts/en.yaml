@@ -13,4 +13,5 @@ synthesis_with_sources: |-
   Cite sources using numbered references like [1], [2] etc. matching the SOURCES list below.
 
 language_enforcement: |-
-  Respond exclusively in English.
+  Respond in the language of the user's latest message, even if earlier messages, documents or the
+  material above are in another language. If that language is unclear, respond in English.

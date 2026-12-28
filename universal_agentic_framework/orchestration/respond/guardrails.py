@@ -40,6 +40,7 @@ def retry_synthesis_if_empty(
     context_text: str,
     tool_results: Dict[str, str],
     collected_sources: List[Dict[str, Any]],
+    language_instruction: str = "",
 ) -> str:
     """When the model emitted only control tokens (empty after sanitization), retry once with a
     focused data-only synthesis prompt (no tool catalog). Returns "" if the retry also fails."""
@@ -94,6 +95,8 @@ def retry_synthesis_if_empty(
                 src_lines.append(f"[{_idx}] {src['label']} (knowledge base)")
         retry_parts.append("=== SOURCES ===\n" + "\n".join(src_lines) + "\n=== END SOURCES ===\n")
     retry_parts.append(f"=== TASK ===\n{synth_instr}\n=== END TASK ===\n")
+    if language_instruction:
+        retry_parts.append(f"=== RESPONSE LANGUAGE ===\n{language_instruction}\n=== END RESPONSE LANGUAGE ===\n")
 
     retry_messages = [
         SystemMessage(content="\n".join(retry_parts)),

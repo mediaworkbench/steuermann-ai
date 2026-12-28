@@ -1577,12 +1577,20 @@ def node_generate_response(state: GraphState) -> GraphState:
             + "\n=== END LEARNED USER PREFERENCES ===\n"
         )
 
-    # Enforce response language to avoid drift into unintended languages.
+    # The answer follows the language of the question; the settings language (``lang``) picks
+    # the prompt set and is the fallback when the question's language is unclear.
     language_instruction = (
         (prompts_cfg.get_prompt(lang, "language_enforcement", fallback_lang="en") if prompts_cfg else None)
-        or f"Respond exclusively in language code '{lang}'."
+        or (
+            "Respond in the language of the user's latest message. "
+            f"If that language is unclear, respond in language code '{lang}'."
+        )
     )
-    system_prompt += f"\n\n=== RESPONSE LANGUAGE ===\n{language_instruction}\n=== END RESPONSE LANGUAGE ===\n"
+    if state.get("workspace_writeback_requested"):
+        language_instruction += (
+            "\nThis applies to your own words only: keep an existing document in its language "
+            "unless the user asks for a translation."
+        )
 
     system_prompt += f"\n[Today: {datetime.date.today().isoformat()}. Treat this as 'now' for any recent/current queries.]"
 
@@ -1642,10 +1650,10 @@ def node_generate_response(state: GraphState) -> GraphState:
 
     if knowledge_context:
         context_text = "\n\n".join([
-            f"[Quelle: {_rag_label(doc.get('file_name'))}]\n{doc.get('text', '')}"
+            f"[Source: {_rag_label(doc.get('file_name'))}]\n{doc.get('text', '')}"
             for doc in knowledge_context[:3]  # Top 3 results
         ])
-        system_prompt += f"\n\n=== WISSENSDATENBANK ===\n{context_text}\n=== ENDE WISSENSDATENBANK ===\n"
+        system_prompt += f"\n\n=== KNOWLEDGE BASE ===\n{context_text}\n=== END KNOWLEDGE BASE ===\n"
         _seen_rag_labels = set()
         for doc in knowledge_context[:3]:
             file_name = doc.get("file_name")
@@ -1815,13 +1823,13 @@ def node_generate_response(state: GraphState) -> GraphState:
         allowed_lines.extend([f"- {url}" for url in sorted(allowed_urls)])
         allowed_block = "\n".join(allowed_lines)
         sources_instruction = (
-            "Wenn du Quellen nennst, nutze NUR Eintraege aus ALLOWED_SOURCES. "
-            "Erfinde keine neuen Links oder Quellen."
+            "When you name sources, use ONLY entries from ALLOWED_SOURCES. "
+            "Do not invent links or sources."
         )
         system_prompt += (
             "\n\n=== ALLOWED_SOURCES ===\n"
             f"{allowed_block}\n"
-            "=== ENDE ALLOWED_SOURCES ===\n"
+            "=== END ALLOWED_SOURCES ===\n"
             f"{sources_instruction}"
         )
 
@@ -1854,6 +1862,10 @@ def node_generate_response(state: GraphState) -> GraphState:
             + "\n\n".join(summary_blocks)
             + "\n=== END CONVERSATION SUMMARY ===\n"
         )
+
+    # Last on purpose: earlier in the prompt the rule loses to a history in another language
+    # (about 3 of 10 answers came back in the previous turn's language).
+    system_prompt += f"\n\n=== RESPONSE LANGUAGE ===\n{language_instruction}\n=== END RESPONSE LANGUAGE ===\n"
 
     # Start with system prompt
     messages = [SystemMessage(content=system_prompt)]
@@ -2006,6 +2018,7 @@ def node_generate_response(state: GraphState) -> GraphState:
             context_text=context_text,
             tool_results=tool_results,
             collected_sources=collected_sources,
+            language_instruction=language_instruction,
         )
         response_text = retry_on_attachment_refusal(
             response_text,
