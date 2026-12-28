@@ -141,6 +141,8 @@ export interface Message {
   /** Inspector node trace — captured at commit and restored from persisted metadata on reload. */
   nodeTrace?: NodeTraceEntry[];
   persistedId?: number;
+  /** The turn this message was sent or answered in; its saved row carries the same id. */
+  turnId?: string;
   feedback?: "up" | "down";
 }
 

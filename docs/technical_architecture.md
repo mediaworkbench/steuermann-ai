@@ -421,6 +421,7 @@ The external LLM provider is treated as a *soft dependency* so the stack always 
 
 | Event | Payload | Description |
 | --- | --- | --- |
+| `turn` | `{"turn_id": "..."}` | First event once LangGraph accepted the message. The stored question and answer carry the same id in their metadata, so the client matches its messages to the saved rows by it (a refused message never gets one) |
 | `token` | `{"delta": "..."}` | LLM output chunk |
 | `thinking_start` | `{}` | Reasoning chain begins (model emitting chain-of-thought) |
 | `thinking` | `{"delta": "..."}` | Reasoning token chunk |

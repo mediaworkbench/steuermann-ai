@@ -1,9 +1,11 @@
 "use client";
 
-import { apiFetch } from "@/lib/apiFetch";
 import { useState, useCallback, useEffect, useRef } from "react";
+import { toast } from "sonner";
+import { useI18n } from "@/hooks/useI18n";
 import { fetchSystemConfig, fetchUserSettings, updateUserSettings } from "@/lib/api";
 import type { SystemConfig } from "@/lib/api";
+import { describeError } from "@/lib/requestErrors";
 
 interface UseComposerSettingsResult {
   ragEnabled: boolean;
@@ -23,6 +25,7 @@ interface UseComposerSettingsResult {
 }
 
 export function useComposerSettings(): UseComposerSettingsResult {
+  const { t } = useI18n();
   const [ragEnabled, setRagEnabled] = useState<boolean>(true);
   const [ragConfig, setRagConfig] = useState<Record<string, unknown>>({ collection: "", top_k: 5, enabled: true });
   const [memoryEnabled, setMemoryEnabled] = useState<boolean>(true);
@@ -82,38 +85,52 @@ export function useComposerSettings(): UseComposerSettingsResult {
     });
   }, []);
 
+  /** Saves a setting that is already shown as changed; undoes it when that fails. */
+  const save = useCallback(
+    async (updates: Parameters<typeof updateUserSettings>[0], undo: () => void) => {
+      try {
+        await updateUserSettings(updates);
+      } catch (error) {
+        console.error("Saving a chat setting failed:", error);
+        undo();
+        toast.error(t("settingsPanel.failedToSaveSettings"), { description: describeError(error, t) });
+      }
+    },
+    [t],
+  );
+
   const handleRagToggle = useCallback(async () => {
     const next = !ragEnabled;
     const updated = { ...ragConfig, enabled: next };
     setRagEnabled(next);
     setRagConfig(updated);
-    const apiBase = process.env.NEXT_PUBLIC_API_BASE || "/api/proxy";
-    await apiFetch(`${apiBase}/api/settings/me`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rag_config: updated }),
+    await save({ rag_config: updated }, () => {
+      setRagEnabled(ragEnabled);
+      setRagConfig(ragConfig);
     });
-  }, [ragEnabled, ragConfig]);
+  }, [ragEnabled, ragConfig, save]);
 
   const handleMemoryToggle = useCallback(async () => {
-    const next = !memoryEnabled;
-    setMemoryEnabled(next);
-    const updated = { ...analyticsPreferencesRef.current, memory_enabled: next };
+    const before = analyticsPreferencesRef.current;
+    const updated = { ...before, memory_enabled: !memoryEnabled };
+    setMemoryEnabled(!memoryEnabled);
     analyticsPreferencesRef.current = updated;
-    const apiBase = process.env.NEXT_PUBLIC_API_BASE || "/api/proxy";
-    await apiFetch(`${apiBase}/api/settings/me`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ analytics_preferences: updated }),
+    await save({ analytics_preferences: updated }, () => {
+      setMemoryEnabled(memoryEnabled);
+      analyticsPreferencesRef.current = before;
     });
-  }, [memoryEnabled]);
+  }, [memoryEnabled, save]);
 
   const handleModelChange = useCallback(async (model: string) => {
+    const before = preferredModelsRef.current;
+    const merged = { ...before, chat: model };
     setChatModel(model);
-    const merged = { ...preferredModelsRef.current, chat: model };
     preferredModelsRef.current = merged;
-    await updateUserSettings({ preferred_model: model, preferred_models: merged });
-  }, []);
+    await save({ preferred_model: model, preferred_models: merged }, () => {
+      setChatModel(chatModel);
+      preferredModelsRef.current = before;
+    });
+  }, [chatModel, save]);
 
   return {
     ragEnabled,

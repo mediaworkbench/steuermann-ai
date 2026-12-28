@@ -13,11 +13,13 @@ import { toast } from "sonner";
 import { useConversationContext } from "@/components/LayoutShell";
 import { useI18n } from "@/hooks/useI18n";
 import { useStreamingChat } from "@/hooks/useStreamingChat";
-import { fetchConversation } from "@/lib/api";
+import { fetchConversation, loadConversation } from "@/lib/api";
 import { toUiMessage } from "@/lib/messageMapping";
+import { syncWithSaved } from "@/lib/messageSync";
 import { isPostResponseNode } from "@/lib/nodeTrace";
+import { describeError } from "@/lib/requestErrors";
 import type { StreamOutcome, WritebackPending } from "@/hooks/useStreamingChat";
-import type { ChatResponse, Message, NodeTraceEntry } from "@/lib/types";
+import type { ChatResponse, Message, NodeTraceEntry, PersistedMessage } from "@/lib/types";
 
 // ── Helpers (moved from ChatInterface) ──────────────────────────────────
 
@@ -59,9 +61,20 @@ interface UnsentMessage {
   convId: string | null;
 }
 
+/** Whether the open chat's saved messages are on screen. Only "ready" allows sending. */
+export type HistoryStatus = "ready" | "loading" | "error";
+
+// Waits before looking for a finished turn's saved messages. They are there at once,
+// except after Stop or a failed answer.
+const TURN_SYNC_DELAYS_MS = [0, 1000, 2000, 4000];
+
 interface ChatSessionValue {
   messages: Message[];
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
+  historyStatus: HistoryStatus;
+  historyError: unknown;
+  /** Loads the open chat again after it could not be loaded. */
+  reloadHistory: () => void;
   isStreaming: boolean;
   streamingContent: string;
   thinkingContent: string;
@@ -115,6 +128,14 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     useConversationContext();
 
   const [messages, setMessages] = useState<Message[]>([]);
+  const [history, setHistory] = useState<{ convId: string; status: HistoryStatus; error?: unknown } | null>(null);
+  const [historyReload, setHistoryReload] = useState(0);
+  const reloadHistory = useCallback(() => setHistoryReload((n) => n + 1), []);
+  const historyStatus: HistoryStatus = !activeId
+    ? "ready"
+    : history?.convId === activeId
+      ? history.status
+      : "loading";
   const [loading, setLoading] = useState(false);
   const [contextTokens, setContextTokens] = useState<number>(0);
   const [contextBreakdown, setContextBreakdown] = useState<ChatResponse["metadata"]["context_breakdown"] | null>(null);
@@ -137,6 +158,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     wasCancelled,
     thinkingContent,
     isThinking,
+    turnId,
     sendMessage: startStream,
     cancel: rawCancel,
     reset: resetStream,
@@ -187,6 +209,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
 
   // Synchronous "a send is in flight" flag (state updates land a render later).
   const sendBusyRef = useRef(false);
+  // Counts the sends, so a list requested before one is not applied after it.
+  const sendCountRef = useRef(0);
 
   const unsentRef = useRef<UnsentMessage | null>(null);
   const [unsentMessage, setUnsentMessage] = useState<UnsentMessage | null>(null);
@@ -219,6 +243,46 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     rawCancel();
   }, [rawCancel]);
 
+  // ── Matching the screen with the saved messages ────────────────────────
+  const toUi = useCallback((row: PersistedMessage) => toUiMessage(row, formatTime, t), [formatTime, t]);
+
+  /** Fetches the chat and takes over the saved ids (and what other tabs added). Not
+   *  while a message is being sent: a list from before would bring back replaced ones. */
+  const syncMessages = useCallback(
+    async (convId: string) => {
+      const sends = sendCountRef.current;
+      const idle = !sendBusyRef.current;
+      const detail = await fetchConversation(convId);
+      if (
+        detail &&
+        idle &&
+        !sendBusyRef.current &&
+        sendCountRef.current === sends &&
+        activeIdRef.current === convId
+      ) {
+        setMessages((prev) => syncWithSaved(prev, detail.messages, toUi).messages);
+      }
+      return detail;
+    },
+    [toUi],
+  );
+
+  const syncTurn = useCallback(
+    (convId: string, turn: string) => {
+      const sends = sendCountRef.current;
+      const attempt = (i: number) => {
+        window.setTimeout(async () => {
+          if (activeIdRef.current !== convId || sendCountRef.current !== sends) return;
+          const detail = await syncMessages(convId);
+          const saved = detail?.messages.some((m) => m.metadata?.turn_id === turn);
+          if (!saved && i + 1 < TURN_SYNC_DELAYS_MS.length) attempt(i + 1);
+        }, TURN_SYNC_DELAYS_MS[i]);
+      };
+      attempt(0);
+    },
+    [syncMessages],
+  );
+
   // ── Post-response trace auto-refresh ───────────────────────────────────
   // The post-response nodes (compress/summarize/update_memory) run
   // after [DONE] in a ~43 s background drain; the backend persists their trace
@@ -238,7 +302,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         if (i >= maxAttempts) return;
         window.setTimeout(async () => {
           if (postTraceTokenRef.current !== token || activeIdRef.current !== convId) return;
-          const detail = await fetchConversation(convId);
+          const detail = await syncMessages(convId);
           if (postTraceTokenRef.current !== token || activeIdRef.current !== convId) return;
           // Reconcile a backend-regenerated title (auto-title stages run in a
           // background task after [DONE], so the immediate refresh misses them).
@@ -250,8 +314,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
           const lastDb = detail
             ? [...detail.messages].reverse().find((m) => m.role === "assistant")
             : undefined;
-          const ui = lastDb ? toUiMessage(lastDb, formatTime, t) : undefined;
-          const trace = ui?.nodeTrace;
+          const trace = lastDb ? toUi(lastDb).nodeTrace : undefined;
           if (lastDb && trace?.some((n) => isPostResponseNode(n.node))) {
             setMessages((prev) =>
               prev.map((m) => (m.persistedId === lastDb.id ? { ...m, nodeTrace: trace } : m)),
@@ -263,7 +326,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       };
       attempt(0);
     },
-    [formatTime, refresh, t],
+    [refresh, syncMessages, toUi],
   );
 
   // ── Load messages when the active conversation changes ─────────────────
@@ -281,6 +344,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     // Skip the fetch so the optimistic user message is not overwritten.
     if (skipNextFetchRef.current) {
       skipNextFetchRef.current = false;
+      setHistory({ convId: activeId, status: "ready" });
       return;
     }
     // Returning to a conversation whose stream is still live: restore its
@@ -288,6 +352,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     // the DB has no rows yet (persistence happens on [DONE]).
     if (activeId === streamConversationRef.current && isStreamingRef.current) {
       setMessages(streamMsgsRef.current);
+      setHistory({ convId: activeId, status: "ready" });
       return;
     }
     // Switching to a different conversation: show its messages. Any in-flight
@@ -299,11 +364,21 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     // scroll anchoring in ChatInterface keys off the first non-empty render, so
     // a stale in-between render would otherwise anchor against the wrong DOM.
     setMessages([]);
+    setHistory({ convId: activeId, status: "loading" });
     let cancelled = false;
     (async () => {
-      const detail = await fetchConversation(activeId);
-      if (cancelled || !detail) return;
-      const loadedMessages = detail.messages.map((msg) => toUiMessage(msg, formatTime, t));
+      let detail;
+      try {
+        detail = await loadConversation(activeId);
+      } catch (error) {
+        if (cancelled) return;
+        setContextTokens(0);
+        setContextBreakdown(null);
+        setHistory({ convId: activeId, status: "error", error });
+        return;
+      }
+      if (cancelled) return;
+      const loadedMessages = detail.messages.map(toUi);
       // Restore the ring to the most recent inference's prompt size (live fill).
       const lastAssistantTokens =
         [...loadedMessages]
@@ -315,6 +390,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       // has no per-section split until its next turn.
       setContextBreakdown(null);
       setMessages(loadedMessages);
+      setHistory({ convId: activeId, status: "ready" });
       if (detail.messages.length === 0) {
         setWorkspaceSidebarOpen(false);
       }
@@ -322,7 +398,19 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
     return () => {
       cancelled = true;
     };
-  }, [activeId, formatTime]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeId, formatTime, historyReload]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Mark the question with its turn (before the commit effect, which clears it) ──
+  useEffect(() => {
+    if (!turnId) return;
+    const mark = (list: Message[]) => {
+      const last = list[list.length - 1];
+      if (last?.role !== "user" || last.persistedId != null || last.turnId) return list;
+      return [...list.slice(0, -1), { ...last, turnId }];
+    };
+    streamMsgsRef.current = mark(streamMsgsRef.current);
+    if (streamConversationRef.current === activeIdRef.current) setMessages(mark);
+  }, [turnId]);
 
   // ── Commit completed streaming message (durable — runs even while the chat
   //     view is unmounted) ────────────────────────────────────────────────
@@ -381,35 +469,18 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
             // Inspector survives completion. (The server also persists it in the
             // message metadata; toUiMessage restores it on reload.)
             nodeTrace: nodeTrace.length > 0 ? nodeTrace : undefined,
+            turnId: turnId ?? undefined,
           },
         ]);
 
-        // Fetch the conversation to attach DB message IDs so feedback (thumbs
-        // up/down) can be persisted. _run_persistence completes before [DONE].
         if (activeId) {
-          fetchConversation(activeId).then((detail) => {
-            if (!detail) return;
-            setMessages((prev) => {
-              const dbMsgs = detail.messages;
-              let dbIdx = 0;
-              return prev.map((msg) => {
-                if (msg.persistedId != null) {
-                  while (dbIdx < dbMsgs.length && dbMsgs[dbIdx].id !== msg.persistedId) dbIdx++;
-                  dbIdx++;
-                  return msg;
-                }
-                while (dbIdx < dbMsgs.length && dbMsgs[dbIdx].role !== msg.role) dbIdx++;
-                const dbMsg = dbMsgs[dbIdx];
-                dbIdx++;
-                return dbMsg ? { ...msg, persistedId: dbMsg.id } : msg;
-              });
-            });
-          });
-          // Then briefly poll for the post-response node trace (persisted after
+          // Briefly poll for the post-response node trace (persisted after
           // the ~43 s drain) so the Inspector fills in without a manual reload.
           pollPostResponseTrace(activeId);
         }
       }
+      // Also after a failed turn without an answer: its question is stored.
+      if (belongsToActive && activeId && turnId) syncTurn(activeId, turnId);
       resetStream();
       // Stream is done — reopen the gate (raw isStreaming is already false, so
       // nothing leaks). A queued auto-fire below re-sets this via sendMessage.
@@ -487,11 +558,44 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         if (replaceFromIndex == null) enqueueMessage(userMessage, opts);
         return;
       }
+      // Without the earlier messages on screen nobody can tell what is being continued.
+      if (historyStatus !== "ready") {
+        if (replaceFromIndex == null) keepUnsent({ text: userMessage, convId: activeId });
+        return;
+      }
       sendBusyRef.current = true;
+      sendCountRef.current++;
+      const regenerated = replaceFromIndex != null && messages[replaceFromIndex]?.content === userMessage;
       // The persisted user message being replaced — the server deletes it and
-      // everything after it, and rewinds the model's history to match.
-      const replaceFromMessageId =
-        replaceFromIndex != null ? (messages[replaceFromIndex]?.persistedId ?? null) : null;
+      // everything after it, and rewinds the model's history to match. So look first
+      // what is saved now: messages added in another tab must not go with it.
+      let replaceFromMessageId: number | null = null;
+      if (replaceFromIndex != null && activeId) {
+        const giveBack = () => {
+          sendBusyRef.current = false;
+          if (!regenerated) keepUnsent({ text: userMessage, convId: activeId });
+        };
+        try {
+          for (const wait of TURN_SYNC_DELAYS_MS.slice(0, 3)) {
+            if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
+            const { messages: saved } = await loadConversation(activeId);
+            if (activeIdRef.current !== activeId) return giveBack();
+            const synced = syncWithSaved(messages, saved, toUi);
+            if (synced.continuedElsewhere) {
+              setMessages(synced.messages);
+              toast.info(t("chat.continuedElsewhere"));
+              return giveBack();
+            }
+            const target = synced.messages[replaceFromIndex];
+            replaceFromMessageId = target?.persistedId ?? null;
+            // Not saved yet (right after Stop) or never stored at all.
+            if (replaceFromMessageId != null || !target?.turnId) break;
+          }
+        } catch (error) {
+          toast.error(t("chat.messageFailed"), { description: describeError(error, t) });
+          return giveBack();
+        }
+      }
       let convId = activeId;
       const isFirstMessage = messages.length === 0 || replaceFromIndex === 0;
       if (!convId) {
@@ -517,7 +621,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
           activeConversation?.title === t("chat.newConversation"))
       ) {
         const betterTitle = generateTitle(userMessage);
-        if (betterTitle !== t("chat.newConversation")) rename(convId, betterTitle);
+        if (betterTitle !== t("chat.newConversation")) rename(convId, betterTitle, false);
       }
 
       const optimisticUser: Message = {
@@ -577,7 +681,6 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         // be shortened or sent again. A regenerated question is still in the chat.
         // (Another chat may be on screen by now: its messages stay.)
         setMessages((prev) => (prev === sent ? before : prev));
-        const regenerated = replaceFromIndex != null && messages[replaceFromIndex]?.content === userMessage;
         const texts = regenerated ? [] : [userMessage];
         let owner: string | null = convId;
         if (!activeId) {
@@ -605,6 +708,8 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       clearQueue,
       discardConversation,
       keepUnsent,
+      historyStatus,
+      toUi,
     ],
   );
 
@@ -623,6 +728,9 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
   const value: ChatSessionValue = {
     messages,
     setMessages,
+    historyStatus,
+    historyError: historyStatus === "error" ? history?.error : null,
+    reloadHistory,
     isStreaming: streamOnActive && isStreaming,
     streamingContent: streamOnActive ? streamingContent : "",
     thinkingContent: streamOnActive ? thinkingContent : "",

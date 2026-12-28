@@ -789,6 +789,8 @@ class TestUpdateAssistantNodeTraceByTurn:
         statement, params = pool._cursor.executed[0]
         # Targets the specific turn via metadata, not recency.
         assert "metadata->>'turn_id'" in statement
+        # The question carries the same turn id; the trace belongs to the answer.
+        assert "role = 'assistant'" in statement
         assert params[1] == "turn-1"
 
     def test_no_match_returns_false(self):

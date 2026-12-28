@@ -1979,7 +1979,7 @@ async def chat_stream(
     accumulated, and on ``[DONE]`` the document is saved and a ``writeback`` event
     is emitted before the terminator.
 
-    SSE event types: token, tool_call, node, metadata, warning,
+    SSE event types: turn, token, tool_call, node, metadata, warning,
     writeback_pending, writeback, error. Terminates with ``data: [DONE]``.
     """
     start_time = time.time()
@@ -2037,10 +2037,11 @@ async def chat_stream(
 
     llm_capability_probes = _get_latest_llm_capability_probes(request)
     conversation_id = request_body.conversation_id
-    # Unique id for this turn's assistant message. Stored in the message metadata at
-    # persist time and sent to LangGraph so the background drain can write the complete
-    # node trace (incl. post-response nodes) back to *this* exact row — robust against a
-    # follow-up/queued turn inserting a newer assistant row during the ~43 s drain.
+    # Unique id for this turn, stored in the metadata of its question and answer. The
+    # client gets it as the ``turn`` event and finds the saved rows by it. LangGraph gets
+    # it so the background drain can write the complete node trace (incl. post-response
+    # nodes) back to *this* exact answer — robust against a follow-up/queued turn
+    # inserting a newer assistant row during the ~43 s drain.
     turn_id = str(uuid.uuid4())
 
     rewind_user_turns = _plan_rewind(request, request_body)
@@ -2197,6 +2198,7 @@ async def chat_stream(
                     metadata={
                         "attachment_ids": request_body.attachment_ids,
                         "document_ids": request_body.document_ids,
+                        "turn_id": turn_id,
                     },
                 )
                 if stopped and not persisted_content.strip():
@@ -2319,6 +2321,9 @@ async def chat_stream(
                     _upstream_started = True
                     if rewind_user_turns:
                         await asyncio.to_thread(_apply_rewind, request, request_body)
+
+                    # Lets the client recognise the rows this turn is stored as.
+                    yield f"event: turn\ndata: {json.dumps({'turn_id': turn_id})}\n\n"
 
                     async for raw_chunk in upstream.aiter_text():
                         if not raw_chunk:

@@ -17,6 +17,7 @@ export type Messages = {
     error: string;
     confirm: string;
     delete: string;
+    retry: string;
   };
   confirmDialog: {
     typeToConfirmLabel: string;
@@ -74,6 +75,10 @@ export type Messages = {
     conversationsDeletedOther: string;
     conversationsPinned: string;
     conversationsUnpinned: string;
+    conversationUpdateFailed: string;
+    conversationsDeleteFailed: string;
+    conversationsPinFailed: string;
+    conversationsUnpinFailed: string;
     closeNavigation: string;
     startNewChat: string;
     newChat: string;
@@ -101,6 +106,7 @@ export type Messages = {
     colMessages: string;
     colUpdated: string;
     noChatsYet: string;
+    loadFailed: string;
     noMatch: string;
     selectRow: string;
     selectAllVisible: string;
@@ -373,6 +379,8 @@ export type Messages = {
     compactSkipped: string;
     compactFailed: string;
     noMessagesYet: string;
+    loadFailed: string;
+    continuedElsewhere: string;
     startConversationHint: string;
     aiAgent: string;
     aiThinking: string;
@@ -416,6 +424,7 @@ export type Messages = {
     memoriesUsedDetail: string;
     feedbackSaved: string;
     feedbackRemoved: string;
+    feedbackFailed: string;
     workspaceDocumentSaved: string;
     updatingDocument: string;
     workspaceDocumentCreated: string;
@@ -728,6 +737,8 @@ export type Messages = {
     saved: string;
     loading: string;
     noMemoriesYet: string;
+    loadFailed: string;
+    deleteFailed: string;
     related: string;
     primary: string;
     deleteMemory: string;
@@ -925,6 +936,7 @@ export const messages: Record<Locale, Messages> = {
       error: "Error",
       confirm: "Confirm",
       delete: "Delete",
+      retry: "Retry",
     },
     confirmDialog: {
       typeToConfirmLabel: "Type {word} to confirm",
@@ -983,6 +995,10 @@ export const messages: Record<Locale, Messages> = {
       conversationsDeletedOther: "Deleted {count} conversations",
       conversationsPinned: "Chats pinned: {count}",
       conversationsUnpinned: "Chats unpinned: {count}",
+      conversationUpdateFailed: "The change to the conversation was not saved",
+      conversationsDeleteFailed: "Conversations not deleted: {count}",
+      conversationsPinFailed: "Chats not pinned: {count}",
+      conversationsUnpinFailed: "Chats not unpinned: {count}",
       closeNavigation: "Close navigation",
       startNewChat: "Start a new chat",
       newChat: "New Chat",
@@ -1010,6 +1026,7 @@ export const messages: Record<Locale, Messages> = {
       colMessages: "Messages",
       colUpdated: "Updated",
       noChatsYet: "No conversations yet",
+      loadFailed: "Your conversations could not be loaded",
       noMatch: "No chats match your search",
       selectRow: "Select conversation",
       selectAllVisible: "Select all",
@@ -1282,6 +1299,8 @@ export const messages: Record<Locale, Messages> = {
       compactSkipped: "Nothing to compact — context is already small",
       compactFailed: "Compaction failed — conversation unchanged",
       noMessagesYet: "No messages yet",
+      loadFailed: "This conversation could not be loaded",
+      continuedElsewhere: "This conversation was continued in another window. Its newest messages are now shown; nothing was replaced.",
       startConversationHint: "Start a conversation or pick a template below",
       aiAgent: "AI Agent",
       aiThinking: "AI is thinking",
@@ -1325,6 +1344,7 @@ export const messages: Record<Locale, Messages> = {
       memoriesUsedDetail: "Memories used",
       feedbackSaved: "Feedback saved",
       feedbackRemoved: "Feedback removed",
+      feedbackFailed: "Your feedback was not saved",
       workspaceDocumentSaved: "Workspace document saved",
       updatingDocument: "Updating {name}…",
       workspaceDocumentCreated: "Workspace document created",
@@ -1637,6 +1657,8 @@ export const messages: Record<Locale, Messages> = {
       saved: "Saved",
       loading: "Loading...",
       noMemoriesYet: "No memories yet.",
+      loadFailed: "Your memories could not be loaded",
+      deleteFailed: "The memory was not deleted",
       related: "related",
       primary: "primary",
       deleteMemory: "Delete memory",
@@ -1832,6 +1854,7 @@ export const messages: Record<Locale, Messages> = {
       error: "Fehler",
       confirm: "Bestätigen",
       delete: "Löschen",
+      retry: "Erneut versuchen",
     },
     confirmDialog: {
       typeToConfirmLabel: "Gib {word} ein um zu bestätigen",
@@ -1890,6 +1913,10 @@ export const messages: Record<Locale, Messages> = {
       conversationsDeletedOther: "{count} Unterhaltungen gelöscht",
       conversationsPinned: "Angeheftete Chats: {count}",
       conversationsUnpinned: "Gelöste Chats: {count}",
+      conversationUpdateFailed: "Die Änderung an der Unterhaltung wurde nicht gespeichert",
+      conversationsDeleteFailed: "Nicht gelöschte Unterhaltungen: {count}",
+      conversationsPinFailed: "Nicht angeheftete Chats: {count}",
+      conversationsUnpinFailed: "Nicht gelöste Chats: {count}",
       closeNavigation: "Navigation schließen",
       startNewChat: "Neuen Chat starten",
       newChat: "Neuer Chat",
@@ -1917,6 +1944,7 @@ export const messages: Record<Locale, Messages> = {
       colMessages: "Nachrichten",
       colUpdated: "Aktualisiert",
       noChatsYet: "Noch keine Unterhaltungen",
+      loadFailed: "Deine Unterhaltungen konnten nicht geladen werden",
       noMatch: "Keine Chats entsprechen der Suche",
       selectRow: "Unterhaltung auswählen",
       selectAllVisible: "Alle auswählen",
@@ -2189,6 +2217,8 @@ export const messages: Record<Locale, Messages> = {
       compactSkipped: "Nichts zu verdichten – der Kontext ist bereits klein",
       compactFailed: "Verdichten fehlgeschlagen – Unterhaltung unverändert",
       noMessagesYet: "Noch keine Nachrichten",
+      loadFailed: "Diese Unterhaltung konnte nicht geladen werden",
+      continuedElsewhere: "Diese Unterhaltung wurde in einem anderen Fenster fortgesetzt. Jetzt siehst du die neuesten Nachrichten; nichts wurde ersetzt.",
       startConversationHint: "Starte eine Unterhaltung oder wähle unten eine Vorlage",
       aiAgent: "KI-Agent",
       aiThinking: "KI denkt nach",
@@ -2232,6 +2262,7 @@ export const messages: Record<Locale, Messages> = {
       memoriesUsedDetail: "Verwendete Erinnerungen",
       feedbackSaved: "Feedback gespeichert",
       feedbackRemoved: "Feedback entfernt",
+      feedbackFailed: "Dein Feedback wurde nicht gespeichert",
       workspaceDocumentSaved: "Workspace-Dokument gespeichert",
       updatingDocument: "Aktualisiere {name}…",
       workspaceDocumentCreated: "Workspace-Dokument erstellt",
@@ -2544,6 +2575,8 @@ export const messages: Record<Locale, Messages> = {
       saved: "Gespeichert",
       loading: "Wird geladen...",
       noMemoriesYet: "Noch keine Erinnerungen.",
+      loadFailed: "Deine Erinnerungen konnten nicht geladen werden",
+      deleteFailed: "Die Erinnerung wurde nicht gelöscht",
       related: "verwandt",
       primary: "primär",
       deleteMemory: "Speicher löschen",

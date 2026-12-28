@@ -33,6 +33,8 @@ interface ChatComposerProps {
   queueFull: boolean;
   attachments: ConversationAttachment[];
   uploadingAttachment: boolean;
+  /** False until the open chat's messages are on screen. */
+  historyReady: boolean;
   onAttachmentUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onAttachmentDelete: (id: string) => void;
   onAttachmentPillClick: (attachment: ConversationAttachment) => void;
@@ -79,6 +81,7 @@ export function ChatComposer({
   queueFull,
   attachments,
   uploadingAttachment,
+  historyReady,
   onAttachmentUpload,
   onAttachmentDelete,
   onAttachmentPillClick,
@@ -420,7 +423,7 @@ export function ChatComposer({
                 <Button
                   type="button"
                   onClick={onSend}
-                  disabled={!input.trim() || providerOffline || uploadingAttachment}
+                  disabled={!input.trim() || providerOffline || uploadingAttachment || !historyReady}
                   aria-label={providerOffline ? t("providerHealth.composerHint") : t("chat.sendMessage")}
                   title={providerOffline ? t("providerHealth.composerHint") : undefined}
                   variant="primary"

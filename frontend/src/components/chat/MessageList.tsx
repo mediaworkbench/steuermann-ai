@@ -9,11 +9,16 @@ import { ScrollToBottomButton } from "@/components/ScrollToBottomButton";
 import { useI18n } from "@/hooks/useI18n";
 import type { Message, NodeTraceEntry } from "@/lib/types";
 import type { WorkspaceTabId } from "@/components/workspace/types";
-import type { QueuedMessage } from "@/context/ChatSessionContext";
+import type { HistoryStatus, QueuedMessage } from "@/context/ChatSessionContext";
+import { WorkspaceTabState } from "@/components/workspace/WorkspaceTabState";
+import { describeError } from "@/lib/requestErrors";
 import type { CompactWriteback } from "@/lib/writeback";
 
 interface MessageListProps {
   messages: Message[];
+  historyStatus: HistoryStatus;
+  historyError: unknown;
+  onReloadHistory: () => void;
   loading: boolean;
   isStreaming: boolean;
   streamingContent: string;
@@ -48,6 +53,9 @@ interface MessageListProps {
 
 export function MessageList({
   messages,
+  historyStatus,
+  historyError,
+  onReloadHistory,
   loading,
   isStreaming,
   streamingContent,
@@ -87,7 +95,17 @@ export function MessageList({
       aria-live="polite"
       aria-label={t("sidebar.chatHistory")}
     >
-      {messages.length === 0 && !loading ? (
+      {historyStatus === "error" ? (
+        <div className="flex h-full flex-col">
+          <WorkspaceTabState
+            tone="error"
+            icon="error"
+            title={t("chat.loadFailed")}
+            hint={describeError(historyError, t)}
+            action={{ label: t("common.retry"), onClick: onReloadHistory }}
+          />
+        </div>
+      ) : messages.length === 0 && historyStatus === "loading" ? null : messages.length === 0 && !loading ? (
         <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
           <Bot size={48} className="mb-4 opacity-50" />
           <p className="text-lg font-medium">{t("chat.noMessagesYet")}</p>

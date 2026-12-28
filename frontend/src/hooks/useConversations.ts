@@ -11,17 +11,31 @@ import {
   updateConversation,
   deleteConversation,
 } from "@/lib/api";
+import { describeError } from "@/lib/requestErrors";
 
 // The shared context loads only a modest slice — enough for the sidebar's pinned + 5
 // recent. The /chats page does its own server-side pagination/search via
 // useConversationBrowser, so it does not depend on this list's size.
 const SIDEBAR_LIMIT = 50;
 
+/** Runs `action` for every id; reports which succeeded and the first reason for a failure. */
+async function settleAll(ids: string[], action: (id: string) => Promise<unknown>) {
+  const results = await Promise.allSettled(ids.map(action));
+  const failure = results.find((r) => r.status === "rejected");
+  if (failure) console.error("A bulk action failed for some conversations:", failure.reason);
+  return {
+    done: ids.filter((_, i) => results[i].status === "fulfilled"),
+    error: failure?.reason as unknown,
+  };
+}
+
 export function useConversations() {
   const { t: translate, locale } = useI18n();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  // Whether `conversations` is what the server has, so "none yet" is never a guess.
+  const [listStatus, setListStatus] = useState<"loading" | "ready" | "error">("loading");
   const [activeId, setActiveIdState] = useState<string | null>(null);
   // Fallback for activeConversation when the active chat isn't in the loaded slice
   // (e.g. opened from a later /chats page, deep link, or reload). Seeded from the
@@ -40,10 +54,12 @@ export function useConversations() {
     setLoading(true);
     try {
       const data = await fetchConversations(SIDEBAR_LIMIT, 0);
-      if (data) {
-        setConversations(data.conversations);
-        setTotal(data.total);
-      }
+      setConversations(data.conversations);
+      setTotal(data.total);
+      setListStatus("ready");
+    } catch (error) {
+      console.error("Loading the conversations failed:", error);
+      setListStatus("error");
     } finally {
       setLoading(false);
     }
@@ -109,42 +125,63 @@ export function useConversations() {
 
   // ── Update (rename, pin, language) ─────────────────────────────────
 
+  /** The updated conversation, or null when it was not saved (the user is told why). */
   const update = useCallback(
     async (
       id: string,
       updates: { title?: string; pinned?: boolean; language?: string; title_manual?: boolean },
-    ) => {
-      const conv = await updateConversation(id, updates);
-      if (conv) {
+      // `silent`: the app does this by itself, nothing the user asked for.
+      { silent = false }: { silent?: boolean } = {},
+    ): Promise<Conversation | null> => {
+      try {
+        const conv = await updateConversation(id, updates);
         setConversations((prev) => prev.map((c) => (c.id === id ? conv : c)));
         setActiveConvCache((prev) => (prev?.id === id ? conv : prev));
         bump();
+        return conv;
+      } catch (error) {
+        console.error("Updating a conversation failed:", error);
+        if (!silent) {
+          toast.error(translate("sidebar.conversationUpdateFailed"), {
+            description: describeError(error, translate),
+          });
+        }
+        return null;
       }
-      return conv;
     },
-    [bump],
+    [bump, translate],
   );
 
   // ── Delete ─────────────────────────────────────────────────────────
 
+  const dropDeleted = useCallback((ids: string[]) => {
+    const deleted = new Set(ids);
+    setConversations((prev) => prev.filter((c) => !deleted.has(c.id)));
+    setTotal((n) => Math.max(0, n - ids.length));
+    // Updaters: the chat may have been opened after this callback was created.
+    setActiveIdState((current) => (current && deleted.has(current) ? null : current));
+    setActiveConvCache((current) => (current && deleted.has(current.id) ? null : current));
+  }, []);
+
   const remove = useCallback(
-    // `silent`: the app cleans up after itself, nothing the user asked for.
     async (id: string, { silent = false }: { silent?: boolean } = {}) => {
-      const ok = await deleteConversation(id);
-      if (ok) {
-        setConversations((prev) => prev.filter((c) => c.id !== id));
-        setTotal((t) => Math.max(0, t - 1));
-        // Updaters: the chat may have been opened after this callback was created.
-        setActiveIdState((current) => (current === id ? null : current));
-        setActiveConvCache((current) => (current?.id === id ? null : current));
-        bump();
-        if (!silent) toast.success(translate("sidebar.conversationDeleted"));
-      } else if (!silent) {
-        toast.error(translate("sidebar.conversationDeleteFailed"));
+      try {
+        await deleteConversation(id);
+      } catch (error) {
+        console.error("Deleting a conversation failed:", error);
+        if (!silent) {
+          toast.error(translate("sidebar.conversationDeleteFailed"), {
+            description: describeError(error, translate),
+          });
+        }
+        return false;
       }
-      return ok;
+      dropDeleted([id]);
+      bump();
+      if (!silent) toast.success(translate("sidebar.conversationDeleted"));
+      return true;
     },
-    [bump, translate],
+    [bump, dropDeleted, translate],
   );
 
   // ── Rename (convenience wrapper) ──────────────────────────────────
@@ -152,46 +189,57 @@ export function useConversations() {
   // `manual` distinguishes a genuine user rename (locks the title against
   // auto-generation) from the auto-placeholder rename on first message.
   const rename = useCallback(
-    async (id: string, title: string, manual = false) => {
-      return update(id, { title, title_manual: manual });
+    async (id: string, title: string, manual = true) => {
+      return update(id, { title, title_manual: manual }, { silent: !manual });
     },
     [update],
   );
 
-  // ── Bulk delete ───────────────────────────────────────────────────
+  // ── Bulk actions: each returns the ids the server confirmed ─────────
 
   const bulkDelete = useCallback(
     async (ids: string[]) => {
-      await Promise.all(ids.map((id) => deleteConversation(id)));
-      setConversations((prev) => prev.filter((c) => !ids.includes(c.id)));
-      setTotal((t) => Math.max(0, t - ids.length));
-      if (activeId && ids.includes(activeId)) {
-        setActiveIdState(null);
-        setActiveConvCache(null);
-      }
+      const { done, error } = await settleAll(ids, deleteConversation);
+      dropDeleted(done);
       bump();
-      toast.success(
-        ids.length === 1
-          ? translate("sidebar.conversationsDeletedOne")
-          : translate("sidebar.conversationsDeletedOther", { count: ids.length }),
-      );
+      if (done.length > 0) {
+        toast.success(
+          done.length === 1
+            ? translate("sidebar.conversationsDeletedOne")
+            : translate("sidebar.conversationsDeletedOther", { count: done.length }),
+        );
+      }
+      const failed = ids.length - done.length;
+      if (failed > 0) {
+        toast.error(translate("sidebar.conversationsDeleteFailed", { count: failed }), {
+          description: describeError(error, translate),
+        });
+      }
+      return done;
     },
-    [activeId, bump, translate],
+    [bump, dropDeleted, translate],
   );
-
-  // ── Bulk pin / unpin ──────────────────────────────────────────────
 
   const bulkPin = useCallback(
     async (ids: string[], pinned: boolean) => {
-      await Promise.all(ids.map((id) => updateConversation(id, { pinned })));
-      setConversations((prev) =>
-        prev.map((c) => (ids.includes(c.id) ? { ...c, pinned } : c)),
-      );
-      setActiveConvCache((prev) => (prev && ids.includes(prev.id) ? { ...prev, pinned } : prev));
+      const { done, error } = await settleAll(ids, (id) => updateConversation(id, { pinned }));
+      const changed = new Set(done);
+      setConversations((prev) => prev.map((c) => (changed.has(c.id) ? { ...c, pinned } : c)));
+      setActiveConvCache((prev) => (prev && changed.has(prev.id) ? { ...prev, pinned } : prev));
       bump();
-      toast.success(
-        translate(pinned ? "sidebar.conversationsPinned" : "sidebar.conversationsUnpinned", { count: ids.length }),
-      );
+      if (done.length > 0) {
+        toast.success(
+          translate(pinned ? "sidebar.conversationsPinned" : "sidebar.conversationsUnpinned", { count: done.length }),
+        );
+      }
+      const failed = ids.length - done.length;
+      if (failed > 0) {
+        toast.error(
+          translate(pinned ? "sidebar.conversationsPinFailed" : "sidebar.conversationsUnpinFailed", { count: failed }),
+          { description: describeError(error, translate) },
+        );
+      }
+      return done;
     },
     [bump, translate],
   );
@@ -200,6 +248,7 @@ export function useConversations() {
     conversations,
     total,
     loading,
+    listStatus,
     activeId,
     activeConversation,
     revision,

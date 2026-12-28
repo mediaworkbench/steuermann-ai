@@ -24,6 +24,7 @@ export function toUiMessage(
     thinking: (pm.metadata?.thinking_content as string | undefined) ?? undefined,
     timestamp: pm.created_at ? formatTime(pm.created_at) : undefined,
     persistedId: pm.id,
+    turnId: (pm.metadata?.turn_id as string | undefined) ?? undefined,
     feedback: pm.feedback ?? undefined,
     // Inspector trace restored from persisted metadata (snake_case → camelCase).
     nodeTrace: Array.isArray(pm.metadata?.node_trace)

@@ -2665,7 +2665,7 @@ class ConversationStore:
             UPDATE messages
             SET metadata = COALESCE(metadata, '{}'::jsonb)
                 || jsonb_build_object('node_trace', %s::jsonb)
-            WHERE metadata->>'turn_id' = %s;
+            WHERE metadata->>'turn_id' = %s AND role = 'assistant';
         """
         with self._db_pool.connection() as conn:
             with conn.cursor() as cur:

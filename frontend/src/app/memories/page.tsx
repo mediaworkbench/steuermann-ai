@@ -9,6 +9,8 @@ import { DataTable } from "@/components/ui/data-table";
 import { createColumns } from "./columns";
 import { useI18n } from "@/hooks/useI18n";
 import { toast } from "sonner";
+import { WorkspaceTabState } from "@/components/workspace/WorkspaceTabState";
+import { describeError } from "@/lib/requestErrors";
 import type { MemoryItem, MemoryStats } from "@/lib/types";
 import { Brain, Trash2, RefreshCw } from "lucide-react";
 
@@ -42,6 +44,7 @@ export default function MemoriesPage() {
   const [items, setItems] = useState<MemoryItem[]>([]);
   const [stats, setStats] = useState<MemoryStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [total, setTotal] = useState(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -51,16 +54,20 @@ export default function MemoriesPage() {
   const load = useCallback(
     async () => {
       setLoading(true);
-      const [list, st] = await Promise.all([
-        fetchMemories(MAX_MEMORIES),
-        stats === null ? fetchMemoryStats() : Promise.resolve(stats),
-      ]);
-      if (list) {
+      try {
+        const [list, st] = await Promise.all([
+          fetchMemories(MAX_MEMORIES),
+          stats === null ? fetchMemoryStats() : Promise.resolve(stats),
+        ]);
         setItems(list.items);
         setTotal(list.count);
+        setLoadError(null);
+        if (st && stats === null) setStats(st);
+      } catch (error) {
+        setLoadError(error);
+      } finally {
+        setLoading(false);
       }
-      if (st && stats === null) setStats(st);
-      setLoading(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -78,15 +85,17 @@ export default function MemoriesPage() {
 
   const handleDelete = useCallback(async (id: string) => {
     setDeletingId(id);
-    const ok = await deleteMemory(id);
-    if (ok) {
+    try {
+      await deleteMemory(id);
       setItems((prev) => prev.filter((m) => m.memory_id !== id));
-      setTotal((t) => t - 1);
+      setTotal((n) => n - 1);
       await refreshStats();
+    } catch (error) {
+      toast.error(t("memories.deleteFailed"), { description: describeError(error, t) });
     }
     setDeletingId(null);
     setConfirmDelete(null);
-  }, [refreshStats]);
+  }, [refreshStats, t]);
 
   const handleRateChange = useCallback((id: string, rating: number) => {
     setItems((prev) =>
@@ -183,7 +192,15 @@ export default function MemoriesPage() {
         )}
 
         {/* Table */}
-        <DataTable
+        {loadError != null ? (
+          <WorkspaceTabState
+            tone="error"
+            icon="error"
+            title={t("memories.loadFailed")}
+            hint={describeError(loadError, t)}
+            action={{ label: t("common.retry"), onClick: () => void load() }}
+          />
+        ) : <DataTable
           columns={columns}
           data={items}
           searchColumn="text"
@@ -200,7 +217,7 @@ export default function MemoriesPage() {
               </span>
             </div>
           }
-        />
+        />}
 
         <ConfirmDialog
           isOpen={clearConfirmOpen}

@@ -48,6 +48,7 @@ import {
   Avatar,
   AvatarFallback,
 } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ExportDialog } from "./ExportDialog";
@@ -86,6 +87,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     update,
     remove,
     rename,
+    refresh,
+    listStatus,
   } = useConversationContext();
 
   const pinned = conversations.filter((c) => c.pinned);
@@ -217,7 +220,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             </SidebarGroup>
           )}
 
-          {conversations.length === 0 && (
+          {conversations.length === 0 && listStatus === "error" && (
+            <div className="mt-4 flex flex-col items-center gap-2 px-2 text-center">
+              <p className="text-sidebar-foreground/70 text-xs">{t("chats.loadFailed")}</p>
+              <Button type="button" variant="secondary" size="sm" onClick={() => void refresh()}>
+                {t("common.retry")}
+              </Button>
+            </div>
+          )}
+
+          {conversations.length === 0 && listStatus === "ready" && (
             <p className="text-sidebar-foreground/70 text-xs text-center mt-4 px-2">
               {t("sidebar.noConversations")}
             </p>

@@ -1,3 +1,6 @@
+import { apiFetch } from "@/lib/apiFetch";
+import { RequestError, responseError } from "@/lib/requestErrors";
+
 export type ToolGroup = "text" | "vision" | "auxiliary";
 
 export interface ToolCatalogItem {
@@ -24,6 +27,26 @@ export interface UserSettings {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/proxy";
 
+/** A request that throws when it fails, so the caller can say why (`describeError`). */
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  const response = await apiFetch(`${API_BASE}${path}`, init);
+  if (!response.ok) throw await responseError(response);
+  return response;
+}
+
+function jsonBody(method: string, body: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+/** Deletes something; already gone counts as deleted. */
+async function requestDelete(path: string): Promise<void> {
+  try {
+    await request(path, { method: "DELETE" });
+  } catch (error) {
+    if (!(error instanceof RequestError && error.status === 404)) throw error;
+  }
+}
+
 export async function fetchUserSettings(): Promise<UserSettings | null> {
   try {
     const response = await apiFetch(`${API_BASE}/api/settings/me`);
@@ -40,22 +63,9 @@ export async function fetchUserSettings(): Promise<UserSettings | null> {
 
 export async function updateUserSettings(
   settings: Partial<Omit<UserSettings, "user_id" | "updated_at">>
-): Promise<UserSettings | null> {
-  try {
-    const response = await apiFetch(`${API_BASE}/api/settings/me`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settings),
-    });
-    if (!response.ok) {
-      console.error(`Failed to update settings: ${response.status}`);
-      return null;
-    }
-    return (await response.json()) as UserSettings;
-  } catch (error) {
-    console.error("Error updating settings:", error);
-    return null;
-  }
+): Promise<UserSettings> {
+  const response = await request("/api/settings/me", jsonBody("POST", settings));
+  return (await response.json()) as UserSettings;
 }
 
 export async function fetchAvailableModels(): Promise<string[]> {
@@ -666,14 +676,11 @@ export async function fetchMessageQuality(days: number = 30): Promise<MessageQua
 }
 // ── Conversations API ─────────────────────────────────────────────────
 
-import { apiFetch } from "@/lib/apiFetch";
-import { responseError } from "@/lib/requestErrors";
 import type {
   Conversation,
   ConversationAttachment,
   ConversationListResponse,
   ConversationDetailResponse,
-  PersistedMessage,
 } from "@/lib/types";
 
 export async function createConversation(
@@ -701,35 +708,27 @@ export async function fetchConversations(
   limit: number = 50,
   offset: number = 0,
   q?: string,
-): Promise<ConversationListResponse | null> {
-  try {
-    const params = new URLSearchParams({
-      limit: String(limit),
-      offset: String(offset),
-    });
-    if (q && q.trim()) params.set("q", q.trim());
-    const response = await apiFetch(`${API_BASE}/api/conversations?${params}`);
-    if (!response.ok) {
-      console.error(`Failed to fetch conversations: ${response.status}`);
-      return null;
-    }
-    return (await response.json()) as ConversationListResponse;
-  } catch (error) {
-    console.error("Error fetching conversations:", error);
-    return null;
-  }
+): Promise<ConversationListResponse> {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (q && q.trim()) params.set("q", q.trim());
+  const response = await request(`/api/conversations?${params}`);
+  return (await response.json()) as ConversationListResponse;
 }
 
+export async function loadConversation(conversationId: string): Promise<ConversationDetailResponse> {
+  const response = await request(`/api/conversations/${conversationId}`);
+  return (await response.json()) as ConversationDetailResponse;
+}
+
+/** Like `loadConversation`, for callers that can do without: null when it fails. */
 export async function fetchConversation(
   conversationId: string,
 ): Promise<ConversationDetailResponse | null> {
   try {
-    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}`);
-    if (!response.ok) {
-      console.error(`Failed to fetch conversation: ${response.status}`);
-      return null;
-    }
-    return (await response.json()) as ConversationDetailResponse;
+    return await loadConversation(conversationId);
   } catch (error) {
     console.error("Error fetching conversation:", error);
     return null;
@@ -739,56 +738,24 @@ export async function fetchConversation(
 export async function updateConversation(
   conversationId: string,
   updates: { title?: string; pinned?: boolean; language?: string; title_manual?: boolean },
-): Promise<Conversation | null> {
-  try {
-    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updates),
-    });
-    if (!response.ok) {
-      console.error(`Failed to update conversation: ${response.status}`);
-      return null;
-    }
-    return (await response.json()) as Conversation;
-  } catch (error) {
-    console.error("Error updating conversation:", error);
-    return null;
-  }
+): Promise<Conversation> {
+  const response = await request(`/api/conversations/${conversationId}`, jsonBody("PATCH", updates));
+  return (await response.json()) as Conversation;
 }
 
-export async function deleteConversation(conversationId: string): Promise<boolean> {
-  try {
-    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}`, {
-      method: "DELETE",
-    });
-    return response.status === 204;
-  } catch (error) {
-    console.error("Error deleting conversation:", error);
-    return false;
-  }
+export async function deleteConversation(conversationId: string): Promise<void> {
+  await requestDelete(`/api/conversations/${conversationId}`);
 }
 
 export async function setMessageFeedback(
   conversationId: string,
   messageId: number,
   feedback: "up" | "down" | null,
-): Promise<PersistedMessage | null> {
-  try {
-    const response = await apiFetch(
-      `${API_BASE}/api/conversations/${conversationId}/messages/${messageId}/feedback`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ feedback }),
-      },
-    );
-    if (!response.ok) return null;
-    return (await response.json()) as PersistedMessage;
-  } catch (error) {
-    console.error("Error setting feedback:", error);
-    return null;
-  }
+): Promise<void> {
+  await request(
+    `/api/conversations/${conversationId}/messages/${messageId}/feedback`,
+    jsonBody("PATCH", { feedback }),
+  );
 }
 
 export async function rateMemory(memoryId: string, rating: number): Promise<boolean> {
@@ -807,18 +774,9 @@ export async function rateMemory(memoryId: string, rating: number): Promise<bool
 
 export async function fetchMemories(
   limit: number,
-): Promise<import("@/lib/types").MemoryListResponse | null> {
-  try {
-    const response = await apiFetch(`${API_BASE}/api/memories?limit=${limit}`);
-    if (!response.ok) {
-      console.error(`Failed to fetch memories: ${response.status}`);
-      return null;
-    }
-    return (await response.json()) as import("@/lib/types").MemoryListResponse;
-  } catch (error) {
-    console.error("Error fetching memories:", error);
-    return null;
-  }
+): Promise<import("@/lib/types").MemoryListResponse> {
+  const response = await request(`/api/memories?limit=${limit}`);
+  return (await response.json()) as import("@/lib/types").MemoryListResponse;
 }
 
 export async function fetchMemoryStats(): Promise<import("@/lib/types").MemoryStats | null> {
@@ -835,16 +793,8 @@ export async function fetchMemoryStats(): Promise<import("@/lib/types").MemorySt
   }
 }
 
-export async function deleteMemory(memoryId: string): Promise<boolean> {
-  try {
-    const response = await apiFetch(`${API_BASE}/api/memories/${memoryId}`, {
-      method: "DELETE",
-    });
-    return response.ok;
-  } catch (error) {
-    console.error("Error deleting memory:", error);
-    return false;
-  }
+export async function deleteMemory(memoryId: string): Promise<void> {
+  await requestDelete(`/api/memories/${memoryId}`);
 }
 
 

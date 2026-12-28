@@ -39,13 +39,8 @@ export function useSettings(): UseSettingsReturn {
   const saveSettings = useCallback(
     async (updates: Partial<Omit<UserSettings, "user_id" | "updated_at">>): Promise<boolean> => {
       try {
-        const updated = await updateUserSettings(updates);
-        if (updated) {
-          setSettings(updated);
-          return true;
-        }
-        setError("save");
-        return false;
+        setSettings(await updateUserSettings(updates));
+        return true;
       } catch {
         setError("save");
         return false;

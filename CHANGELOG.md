@@ -17,6 +17,11 @@
 - fix: a failed upload or first message no longer leaves an empty chat in the sidebar.
 - fix: warnings about saving documents and other error messages appear in German when the interface is in German.
 - chore: removed unused code for rewriting web search queries.
+- fix: Regenerate and Edit no longer delete the wrong messages after a chat failed to load or was continued in another window.
+- fix: a chat that cannot be loaded says so and offers a retry, instead of looking empty and accepting messages.
+- fix: deleting, pinning, renaming, feedback and chat settings report success only when it was saved; otherwise the reason is shown and the change is undone.
+- fix: the chat list and the memories page no longer say "none yet" when loading failed.
+- fix: a chat renamed in the sidebar keeps its name; the automatic title could overwrite it.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates

@@ -44,6 +44,8 @@ export interface UseStreamingChatReturn {
   wasCancelled: boolean;
   thinkingContent: string;
   isThinking: boolean;
+  /** Id the server stores this turn's question and answer under; null until accepted. */
+  turnId: string | null;
   /** "rejected": the turn never reached the model and nothing was stored. */
   sendMessage: (params: StreamingChatParams) => Promise<StreamOutcome>;
   cancel: () => void;
@@ -114,6 +116,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
   const [wasCancelled, setWasCancelled] = useState(false);
   const [thinkingContent, setThinkingContent] = useState("");
   const [isThinking, setIsThinking] = useState(false);
+  const [turnId, setTurnId] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
@@ -140,6 +143,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
     setNodeTrace([]);
     setThinkingContent("");
     setIsThinking(false);
+    setTurnId(null);
   }, [cancel]);
 
   const sendMessage = useCallback(
@@ -161,6 +165,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
       setWasCancelled(false);
       setThinkingContent("");
       setIsThinking(false);
+      setTurnId(null);
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -248,6 +253,10 @@ export function useStreamingChat(): UseStreamingChatReturn {
             }
 
             switch (eventType) {
+              case "turn":
+                setTurnId((parsed.turn_id as string) ?? null);
+                break;
+
               case "token":
                 tokenDelta += (parsed.delta as string) ?? "";
                 break;
@@ -382,6 +391,7 @@ export function useStreamingChat(): UseStreamingChatReturn {
     wasCancelled,
     thinkingContent,
     isThinking,
+    turnId,
     sendMessage,
     cancel,
     reset,

@@ -391,6 +391,25 @@ def test_chat_stream_persists_messages_when_conversation_id_given(stream_client)
     assert assistant_msgs[0]["content"] == "Hello world"
 
 
+def test_chat_stream_names_the_turn_its_messages_are_stored_under(stream_client) -> None:
+    """The client finds the saved rows by this id, so both rows must carry it."""
+    test_client, conversation_store, _, _ = stream_client
+
+    response = test_client.post(
+        "/api/chat/stream",
+        json={"message": "Hi", "user_id": "u1", "conversation_id": "conv-1"},
+    )
+
+    first = parse_sse_stream(response.text)[0]
+    assert first["event"] == "turn"
+    turn_id = json.loads(first["data"])["turn_id"]
+    assert turn_id
+    assert [(m["role"], m["metadata"]["turn_id"]) for m in conversation_store.messages] == [
+        ("user", turn_id),
+        ("assistant", turn_id),
+    ]
+
+
 def test_chat_stream_no_persistence_without_conversation_id(stream_client) -> None:
     test_client, conversation_store, _, _ = stream_client
 

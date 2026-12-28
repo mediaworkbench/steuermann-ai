@@ -1,13 +1,15 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { ChatSessionProvider, useChatSession } from "@/context/ChatSessionContext";
-import { fetchConversation } from "@/lib/api";
+import { toast } from "sonner";
+import { fetchConversation, loadConversation } from "@/lib/api";
+import { RequestError } from "@/lib/requestErrors";
 
-jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
+jest.mock("sonner", () => ({ toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() } }));
 jest.mock("@/hooks/useI18n", () => ({
   useI18n: () => jest.requireActual("@/lib/testing/i18n").testI18n.en,
 }));
-jest.mock("@/lib/api", () => ({ fetchConversation: jest.fn() }));
+jest.mock("@/lib/api", () => ({ fetchConversation: jest.fn(), loadConversation: jest.fn() }));
 
 const mockRemove = jest.fn();
 const mockCreate = jest.fn();
@@ -37,6 +39,39 @@ function mockUseConversations() {
     },
   };
 }
+
+type Row = { id: number; role: "user" | "assistant"; content: string; metadata?: { turn_id: string } };
+const QUESTION: Row = { id: 1, role: "user", content: "Question" };
+const ANSWER: Row = { id: 2, role: "assistant", content: "Answer" };
+
+/** What the server has stored for the open chat. */
+function saved(...rows: Row[]) {
+  const detail = {
+    conversation: { id: "c1", title: "Chat" },
+    messages: rows.map((r) => ({ created_at: "2026-12-28T10:00:00Z", metadata: {}, ...r })),
+  } as unknown as Awaited<ReturnType<typeof loadConversation>>;
+  jest.mocked(loadConversation).mockResolvedValue(detail);
+  jest.mocked(fetchConversation).mockResolvedValue(detail);
+}
+
+/** The server accepts the message as this turn and answers it. */
+function streamAnswer(turnId: string, text: string) {
+  const body = `event: turn\ndata: {"turn_id":"${turnId}"}\n\nevent: token\ndata: {"delta":"${text}"}\n\ndata: [DONE]\n\n`;
+  const read = jest
+    .fn()
+    .mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20)); // "streaming" gets rendered
+      return { done: false, value: new TextEncoder().encode(body) };
+    })
+    .mockResolvedValue({ done: true });
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    status: 200,
+    body: { getReader: () => ({ read, cancel: async () => undefined }) },
+  });
+}
+
+const sentBody = () => JSON.parse(jest.mocked(global.fetch).mock.calls[0][1]!.body as string);
 
 function answer(status: number) {
   global.fetch = jest.fn().mockResolvedValue({ ok: false, status, body: null, json: async () => ({}) });
@@ -82,13 +117,7 @@ test("a chat that cannot be created gives the text back, too", async () => {
 
 test("in an existing chat a refused edit or regeneration restores the conversation", async () => {
   mockInitialId = "c1";
-  jest.mocked(fetchConversation).mockResolvedValue({
-    conversation: { id: "c1", title: "Chat" },
-    messages: [
-      { id: 1, role: "user", content: "Question", created_at: "2026-12-28T10:00:00Z" },
-      { id: 2, role: "assistant", content: "Answer", created_at: "2026-12-28T10:00:01Z" },
-    ],
-  } as unknown as Awaited<ReturnType<typeof fetchConversation>>);
+  saved(QUESTION, ANSWER);
   const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
   await waitFor(() => expect(result.current.messages).toHaveLength(2));
   const contents = () => result.current.messages.map((m) => m.content);
@@ -101,4 +130,74 @@ test("in an existing chat a refused edit or regeneration restores the conversati
   expect(contents()).toEqual(["Question", "Answer"]);
   expect(result.current.unsentMessage).toEqual({ text: "Other question", convId: "c1" });
   expect(mockRemove).not.toHaveBeenCalled();
+});
+
+test("a chat that could not be loaded says so and takes no message until it is there", async () => {
+  mockInitialId = "c1";
+  jest.mocked(loadConversation).mockRejectedValueOnce(new RequestError(500));
+  const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
+  await waitFor(() => expect(result.current.historyStatus).toBe("error"));
+
+  await act(async () => result.current.sendMessage("Next question"));
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(result.current.messages).toEqual([]);
+  expect(result.current.unsentMessage).toEqual({ text: "Next question", convId: "c1" });
+
+  saved(QUESTION, ANSWER);
+  act(() => result.current.reloadHistory());
+  await waitFor(() => expect(result.current.historyStatus).toBe("ready"));
+  expect(result.current.messages).toHaveLength(2);
+});
+
+test("a finished turn gets its own saved ids, also when another tab added messages", async () => {
+  mockInitialId = "c1";
+  saved(QUESTION, ANSWER);
+  const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
+  await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+  saved(
+    QUESTION,
+    ANSWER,
+    { id: 3, role: "user", content: "Other tab", metadata: { turn_id: "other" } },
+    { id: 4, role: "assistant", content: "Other answer", metadata: { turn_id: "other" } },
+    { id: 5, role: "user", content: "Mine", metadata: { turn_id: "mine" } },
+    { id: 6, role: "assistant", content: "My answer", metadata: { turn_id: "mine" } },
+  );
+  streamAnswer("mine", "My answer");
+  act(() => void result.current.sendMessage("Mine"));
+  await waitFor(() => expect(result.current.messages).toHaveLength(6));
+  expect(result.current.messages.map((m) => m.persistedId)).toEqual([1, 2, 3, 4, 5, 6]);
+
+  streamAnswer("again", "Better answer");
+  act(() => void result.current.sendMessage("Mine", { replaceFromIndex: 4 }));
+  await waitFor(() => expect(result.current.messages.map((m) => m.content)).toContain("Better answer"));
+  expect(sentBody().replace_from_message_id).toBe(5);
+});
+
+test("regenerating or editing never removes messages from another tab", async () => {
+  mockInitialId = "c1";
+  saved(QUESTION, ANSWER);
+  const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
+  await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+  saved(QUESTION, ANSWER, { id: 3, role: "user", content: "Other tab" });
+  await act(async () => result.current.sendMessage("Edited", { replaceFromIndex: 0 }));
+
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(result.current.messages.map((m) => m.content)).toEqual(["Question", "Answer", "Other tab"]);
+  expect(result.current.unsentMessage).toEqual({ text: "Edited", convId: "c1" });
+  expect(toast.info).toHaveBeenCalled();
+});
+
+test("nothing is replaced when the saved messages cannot be checked", async () => {
+  mockInitialId = "c1";
+  saved(QUESTION, ANSWER);
+  const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
+  await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+  jest.mocked(loadConversation).mockRejectedValueOnce(new TypeError("offline"));
+  await act(async () => result.current.sendMessage("Question", { replaceFromIndex: 0 }));
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(result.current.messages).toHaveLength(2);
+  expect(toast.error).toHaveBeenCalled();
 });

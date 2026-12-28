@@ -38,6 +38,8 @@ import {
 import { useConversationContext } from "@/components/LayoutShell";
 import { useConversationBrowser } from "@/hooks/useConversationBrowser";
 import { useI18n } from "@/hooks/useI18n";
+import { WorkspaceTabState } from "@/components/workspace/WorkspaceTabState";
+import { describeError } from "@/lib/requestErrors";
 import type { Conversation } from "@/lib/types";
 
 export default function ChatsPage() {
@@ -46,7 +48,7 @@ export default function ChatsPage() {
   const { revision, remove, rename, update, bulkDelete, bulkPin, setActiveId } =
     useConversationContext();
   const browser = useConversationBrowser(revision);
-  const { items, total, offset, query, loading, pageSize } = browser;
+  const { items, total, offset, query, loading, error, pageSize } = browser;
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
@@ -100,38 +102,35 @@ export default function ChatsPage() {
   }, []);
 
   const handleRename = useCallback(async (id: string, title: string) => {
+    const before = browser.items.find((c) => c.id === id)?.title;
     browser.patchItem(id, { title });
-    // Genuine user rename → lock the title against auto-generation.
-    return rename(id, title, true);
+    const saved = await rename(id, title);
+    if (!saved && before !== undefined) browser.patchItem(id, { title: before });
+    return saved;
   }, [browser, rename]);
 
-  const handlePin = useCallback((id: string, pinned: boolean) => {
+  const handlePin = useCallback(async (id: string, pinned: boolean) => {
     browser.patchItem(id, { pinned });
-    update(id, { pinned });
+    if (!(await update(id, { pinned }))) browser.patchItem(id, { pinned: !pinned });
   }, [browser, update]);
 
   const handleBulkDelete = useCallback(async () => {
     setConfirmBulkDelete(false);
     const ids = Array.from(selected);
-    browser.removeItems(ids);
     clearSelection();
-    await bulkDelete(ids);
+    browser.removeItems(await bulkDelete(ids));
   }, [browser, bulkDelete, selected, clearSelection]);
 
   const handleBulkPin = useCallback(async (pinned: boolean) => {
     const ids = Array.from(selected);
-    ids.forEach((id) => browser.patchItem(id, { pinned }));
     clearSelection();
-    await bulkPin(ids, pinned);
+    (await bulkPin(ids, pinned)).forEach((id) => browser.patchItem(id, { pinned }));
   }, [browser, bulkPin, selected, clearSelection]);
 
-  const handleConfirmedDelete = useCallback(() => {
+  const handleConfirmedDelete = useCallback(async () => {
     const id = confirmDeleteId;
     setConfirmDeleteId(null);
-    if (id) {
-      browser.removeItems([id]);
-      remove(id);
-    }
+    if (id && (await remove(id))) browser.removeItems([id]);
   }, [confirmDeleteId, browser, remove]);
 
   return (
@@ -172,7 +171,7 @@ export default function ChatsPage() {
         </div>
 
         {/* Bulk action bar */}
-        {selected.size > 0 && (
+        {!error && selected.size > 0 && (
           <div className="flex items-center gap-3 flex-wrap rounded-xl border border-border bg-surface-muted px-4 py-2.5">
             <span className="text-sm font-semibold text-foreground">
               {t("chats.selectedCount", { count: selected.size })}
@@ -206,13 +205,23 @@ export default function ChatsPage() {
         )}
 
         {/* Table */}
-        {loading && items.length === 0 && (
+        {error != null && (
+          <WorkspaceTabState
+            tone="error"
+            icon="error"
+            title={t("chats.loadFailed")}
+            hint={describeError(error, t)}
+            action={{ label: t("common.retry"), onClick: () => void browser.refresh() }}
+          />
+        )}
+
+        {!error && loading && items.length === 0 && (
           <div className="text-center py-10 text-muted-foreground">
             {query ? t("chats.searching") : t("chats.loading")}
           </div>
         )}
 
-        {!loading && items.length === 0 && (
+        {!error && !loading && items.length === 0 && (
           <div className="flex flex-col items-center gap-2 py-14 text-muted-foreground text-center">
             <MessageSquare size={28} className="opacity-30" />
             <span className="text-sm">
@@ -221,7 +230,7 @@ export default function ChatsPage() {
           </div>
         )}
 
-        {items.length > 0 && (
+        {!error && items.length > 0 && (
           <div className="rounded-xl border border-border overflow-hidden">
             <Table>
               <TableHeader>
@@ -261,7 +270,7 @@ export default function ChatsPage() {
         )}
 
         {/* Pagination */}
-        {total > pageSize && (
+        {!error && total > pageSize && (
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>{t("chats.pageOfTotal", { page: currentPage, pages: totalPages, total })}</span>
             <div className="flex gap-2">

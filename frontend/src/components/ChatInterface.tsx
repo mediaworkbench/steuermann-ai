@@ -42,6 +42,9 @@ export function ChatInterface() {
   const {
     messages,
     setMessages,
+    historyStatus,
+    historyError,
+    reloadHistory,
     streamingContent,
     isStreaming,
     streamError,
@@ -360,7 +363,7 @@ export function ChatInterface() {
     if (!input.trim()) return;
     if (!fitsLimits(input)) return;
     // The file must be stored first, or the question would go out without it.
-    if (uploadingAttachment) return;
+    if (uploadingAttachment || historyStatus !== "ready") return;
     // Block new sends while the chat provider is unreachable (covers Enter-to-send;
     // the composer's send button is already disabled). Queueing during an active
     // stream is still allowed.
@@ -406,13 +409,21 @@ export function ChatInterface() {
     async (index: number, value: "up" | "down") => {
       const msg = messages[index];
       if (!msg || !activeId) return;
+      const id = msg.persistedId;
+      if (id == null) {
+        toast.error(t("chat.feedbackFailed"));
+        return;
+      }
       const newFeedback = msg.feedback === value ? undefined : value;
-      setMessages((prev) =>
-        prev.map((m, i) => (i === index ? { ...m, feedback: newFeedback } : m)),
-      );
-      if (msg.persistedId) {
-        await setMessageFeedback(activeId, msg.persistedId, newFeedback ?? null);
+      const show = (feedback: "up" | "down" | undefined) =>
+        setMessages((prev) => prev.map((m) => (m.persistedId === id ? { ...m, feedback } : m)));
+      show(newFeedback);
+      try {
+        await setMessageFeedback(activeId, id, newFeedback ?? null);
         toast.success(newFeedback ? t("chat.feedbackSaved") : t("chat.feedbackRemoved"));
+      } catch (error) {
+        show(msg.feedback);
+        toast.error(t("chat.feedbackFailed"), { description: describeError(error, t) });
       }
     },
     [messages, setMessages, activeId, t],
@@ -514,6 +525,9 @@ export function ChatInterface() {
         <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:group-has-[[data-document-pane]]/chat:min-w-80">
           <MessageList
             messages={messages}
+            historyStatus={historyStatus}
+            historyError={historyError}
+            onReloadHistory={reloadHistory}
             loading={loading}
             isStreaming={isStreaming}
             streamingContent={streamingContent}
@@ -541,7 +555,7 @@ export function ChatInterface() {
             onClearQueue={clearQueue}
             onSendQueuedNow={() => {
               const q = queuedMessage;
-              if (!q) return;
+              if (!q || historyStatus !== "ready") return;
               clearQueue();
               followOwnSend();
               sendMessage(q.text, q.opts);
@@ -570,6 +584,7 @@ export function ChatInterface() {
             queueFull={queueFull}
             attachments={attachments}
             uploadingAttachment={uploadingAttachment}
+            historyReady={historyStatus === "ready"}
             onAttachmentUpload={handleAttachmentUpload}
             onAttachmentDelete={handleAttachmentDelete}
             onAttachmentPillClick={handleAttachmentPillClick}
