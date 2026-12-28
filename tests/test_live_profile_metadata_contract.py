@@ -5,6 +5,8 @@ import os
 import httpx
 import pytest
 
+from tests.live_stack import live_connection
+
 
 @pytest.mark.integration
 @pytest.mark.skipif(
@@ -12,16 +14,10 @@ import pytest
     reason="Set RUN_LIVE_STACK_TESTS=1 to run live stack contract tests.",
 )
 def test_live_chat_metadata_profile_id_matches_system_profile() -> None:
-    base_url = os.getenv("LIVE_API_BASE_URL", "http://localhost:8001").rstrip("/")
-    chat_token = os.getenv("LIVE_CHAT_ACCESS_TOKEN", "").strip()
-
-    headers = {
-        "x-chat-token": chat_token,
-        "content-type": "application/json",
-    }
+    base_url, user_id, headers = live_connection()
 
     with httpx.Client(timeout=60.0) as client:
-        system_response = client.get(f"{base_url}/api/system-config", headers={"x-chat-token": chat_token})
+        system_response = client.get(f"{base_url}/api/system-config", headers=headers)
         assert system_response.status_code == 200, system_response.text
 
         system_payload = system_response.json()
@@ -34,7 +30,7 @@ def test_live_chat_metadata_profile_id_matches_system_profile() -> None:
             headers=headers,
             json={
                 "message": "Reply with one short sentence.",
-                "user_id": "anonymous",
+                "user_id": user_id,
                 "language": "en",
             },
         )

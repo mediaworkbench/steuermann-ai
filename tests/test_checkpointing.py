@@ -86,29 +86,20 @@ def test_build_checkpointer_env_takes_precedence_over_config(monkeypatch):
     os.getenv("RUN_LIVE_STACK_TESTS", "").strip().lower() not in {"1", "true", "yes"},
     reason="Set RUN_LIVE_STACK_TESTS=1 to run tests requiring a live PostgreSQL instance.",
 )
-async def test_postgres_checkpointer_persists_across_turns():
-    """Two sequential graph invocations with the same thread_id accumulate messages.
-
-    AsyncPostgresSaver requires a running event loop for both construction and
-    all checkpoint operations, so this test is async throughout.
-    """
+async def test_postgres_checkpointer_persists_across_turns(isolated_db_dsn, monkeypatch):
+    """Two sequential graph invocations with the same thread_id accumulate messages."""
     pytest.importorskip("psycopg_pool")
     from universal_agentic_framework.orchestration.checkpointing import setup_checkpointer
-    from universal_agentic_framework.orchestration.graph_builder import build_graph
+    from universal_agentic_framework.orchestration import graph_builder
 
-    dsn = os.environ.get(
-        "CHECKPOINTER_POSTGRES_DSN",
-        "postgresql://framework:framework@localhost:5432/framework",
-    )
-    config = _config(postgres_dsn=dsn)
-    checkpointer = build_checkpointer(config=config, env={})
-    # Open the connection pool (timeout=10 s so the test fails fast when Postgres
-    # is not reachable rather than blocking for the pool's default 30 s retry window).
-    await checkpointer.conn.open(wait=True, timeout=10.0)
-    await checkpointer.setup()
+    checkpointer = build_checkpointer(config=_config(postgres_dsn=isolated_db_dsn), env={})
+    # conftest turns checkpointing off for all tests; this one needs it.
+    monkeypatch.setattr(graph_builder, "build_checkpointer", lambda **_: checkpointer)
+    graph = graph_builder.build_graph()
+    await setup_checkpointer(checkpointer)
 
-    graph = build_graph()
     thread_id = "test-multi-turn-integration"
+    await checkpointer.adelete_thread(thread_id)
     cfg = {"configurable": {"thread_id": thread_id}}
 
     try:
@@ -119,6 +110,7 @@ async def test_postgres_checkpointer_persists_across_turns():
             "messages": existing + [{"role": "user", "content": "What is 2+2?"}],
             "user_id": "test-user",
             "language": "en",
+            "memory_enabled": False,
         }
         await graph.ainvoke(state1, config=cfg)
 
@@ -133,6 +125,7 @@ async def test_postgres_checkpointer_persists_across_turns():
             "messages": messages_after_turn1 + [{"role": "user", "content": "Now what is 3+3?"}],
             "user_id": "test-user",
             "language": "en",
+            "memory_enabled": False,
         }
         await graph.ainvoke(state2, config=cfg)
 
@@ -143,6 +136,7 @@ async def test_postgres_checkpointer_persists_across_turns():
         assert any("2+2" in c for c in user_contents)
         assert any("3+3" in c for c in user_contents)
     finally:
+        await checkpointer.adelete_thread(thread_id)
         # Always close the pool so the event loop is not left with open connections.
         await checkpointer.conn.close()
 
