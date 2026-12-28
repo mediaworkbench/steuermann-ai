@@ -44,6 +44,12 @@ class FakeConversationStore:
             return None
         return conv
 
+    def get_messages(
+        self, conversation_id: str, limit: int = 500, offset: int = 0, *, latest: bool = False
+    ) -> list[Dict[str, Any]]:
+        rows = [row for row in self.messages if row.get("conversation_id") == conversation_id]
+        return rows[-limit:] if latest else rows[offset : offset + limit]
+
     def add_message(self, **kwargs) -> Dict[str, Any]:
         self.messages.append(kwargs)
         return kwargs
@@ -215,7 +221,8 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
             return None
 
         async def post(self, url: str, json: Dict[str, Any], headers: Dict[str, str]):
-            _FakeAsyncClient.last_request_json = json
+            if "workspace_documents" in json:  # the graph request, not the auto-title one
+                _FakeAsyncClient.last_request_json = json
             return _FakeResponse()
 
     monkeypatch.setattr(chat_module.LANGGRAPH_CIRCUIT_BREAKER, "call", _fake_cb_call)

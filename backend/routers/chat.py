@@ -1604,6 +1604,27 @@ def _plan_rewind(request: Request, request_body: "ChatRequest") -> int:
     return sum(1 for r in rows if r.get("role") == "user" and int(r.get("id") or 0) >= message_id)
 
 
+def _interrupted_answer(request: Request, request_body: "ChatRequest") -> Optional[str]:
+    """The visible part of the previous answer when that turn was stopped or failed ("" if
+    nothing had arrived yet), else None. LangGraph's history only has the question."""
+    conversation_id = (request_body.conversation_id or "").strip()
+    store = getattr(request.app.state, "conversation_store", None)
+    if not conversation_id or store is None:
+        return None
+    replaced_from = request_body.replace_from_message_id
+    rows = store.get_messages(conversation_id, limit=500 if replaced_from else 1, latest=True)
+    if replaced_from:
+        rows = [r for r in rows if int(r.get("id") or 0) < replaced_from]
+    if not rows:
+        return None
+    last = rows[-1]
+    if last.get("role") == "user":
+        return ""
+    if last.get("role") == "assistant" and (last.get("metadata") or {}).get("stopped"):
+        return str(last.get("content") or "")
+    return None
+
+
 def _apply_rewind(request: Request, request_body: "ChatRequest") -> None:
     """Delete the replaced message and everything after it. Called only once LangGraph
     has accepted the turn, so a request that fails up front leaves history intact."""
@@ -1682,6 +1703,7 @@ async def chat(
     )
     llm_capability_probes = _get_latest_llm_capability_probes(request)
     rewind_user_turns = _plan_rewind(request, request_body)
+    interrupted_answer = await asyncio.to_thread(_interrupted_answer, request, request_body)
     state = {
         "messages": [{"role": "user", "content": request_body.message}],
         "user_id": effective_user_id,
@@ -1691,6 +1713,7 @@ async def chat(
         "llm_capability_probes": llm_capability_probes,
         **({"session_id": request_body.conversation_id} if request_body.conversation_id else {}),
         "rewind_user_turns": rewind_user_turns,
+        "interrupted_answer": interrupted_answer,
         "attachments": [
             {
                 "id": attachment["id"],
@@ -2020,6 +2043,7 @@ async def chat_stream(
     turn_id = str(uuid.uuid4())
 
     rewind_user_turns = _plan_rewind(request, request_body)
+    interrupted_answer = await asyncio.to_thread(_interrupted_answer, request, request_body)
 
     state: Dict[str, Any] = {
         "messages": [{"role": "user", "content": request_body.message}],
@@ -2030,6 +2054,7 @@ async def chat_stream(
         "llm_capability_probes": llm_capability_probes,
         **({"session_id": conversation_id} if conversation_id else {}),
         "rewind_user_turns": rewind_user_turns,
+        "interrupted_answer": interrupted_answer,
         "turn_id": turn_id,
         "attachments": [
             {

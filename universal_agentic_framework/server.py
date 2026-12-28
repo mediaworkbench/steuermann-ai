@@ -262,6 +262,9 @@ async def health_ready() -> Dict[str, Any]:
     }
 
 
+_INTERRUPTED_NOTE = "[This answer was stopped before it was finished.]"
+
+
 def _rewind_history(messages: List[Any], user_turns: Any) -> List[Any]:
     """Drop the last ``user_turns`` user turns (each user message and everything after
     it) from checkpointed history — Regenerate / Edit-and-resend replace those turns,
@@ -284,6 +287,28 @@ def _rewind_history(messages: List[Any], user_turns: Any) -> List[Any]:
             if seen >= turns:
                 break
     return list(messages[:cut])
+
+
+def _close_interrupted_turn(messages: List[Any], partial_answer: Any) -> List[Any]:
+    """Give a question whose answer was stopped (or failed) an answer in the history.
+
+    The checkpoint then ends with an open question, and the model would work on it again
+    in the next turn. ``partial_answer`` is what the user got to see ("" if nothing); it is
+    None when the previous turn finished normally or is still running.
+    """
+    if not isinstance(partial_answer, str) or not messages:
+        return messages
+    last = messages[-1]
+    role = last.get("role") if isinstance(last, dict) else getattr(last, "type", None)
+    if role not in ("user", "human"):
+        return messages
+    content = f"{partial_answer.rstrip()}\n\n{_INTERRUPTED_NOTE}".strip()
+    return [*messages, {"role": "assistant", "content": content}]
+
+
+def _prepare_history(messages: List[Any], request: Dict[str, Any]) -> List[Any]:
+    history = _rewind_history(messages, request.get("rewind_user_turns"))
+    return _close_interrupted_turn(history, request.get("interrupted_answer"))
 
 
 def _request_driven_state(request: Dict[str, Any]) -> Dict[str, Any]:
@@ -368,7 +393,7 @@ async def invoke_graph(request: Dict[str, Any]) -> Dict[str, Any]:
             ct = await GRAPH.checkpointer.aget_tuple({"configurable": {"thread_id": session_id}})
             if ct:
                 existing_messages = ct.checkpoint.get("channel_values", {}).get("messages", [])
-            existing_messages = _rewind_history(existing_messages, request.get("rewind_user_turns"))
+            existing_messages = _prepare_history(existing_messages, request)
 
         # Prepare graph state. Per-turn channels are reset first so stale checkpointed
         # values from the previous turn cannot leak into this one.
@@ -658,7 +683,7 @@ async def stream_graph(request: Dict[str, Any]) -> StreamingResponse:
         ct = await GRAPH.checkpointer.aget_tuple({"configurable": {"thread_id": session_id}})
         if ct:
             existing_messages = ct.checkpoint.get("channel_values", {}).get("messages", [])
-        existing_messages = _rewind_history(existing_messages, request.get("rewind_user_turns"))
+        existing_messages = _prepare_history(existing_messages, request)
 
     state: GraphState = {
         **_per_turn_reset(),

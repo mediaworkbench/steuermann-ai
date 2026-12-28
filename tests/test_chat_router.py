@@ -1553,3 +1553,40 @@ def test_writeback_sections_on_the_marker_line() -> None:
     assert chat_module._normalize_workspace_writeback_content("SUMMARY:\nFixed.\n\nDOCUMENT: # Title\nBody") == (
         "# Title\nBody"
     )
+
+
+def _stored(message_id: int, role: str, content: str, **metadata: Any) -> Dict[str, Any]:
+    return {"id": message_id, "conversation_id": "c1", "role": role, "content": content, "metadata": metadata}
+
+
+@pytest.mark.parametrize(
+    ("rows", "replace_from", "expected"),
+    [
+        ([], None, None),
+        ([_stored(1, "user", "q"), _stored(2, "assistant", "a")], None, None),
+        ([_stored(1, "user", "q")], None, ""),  # stopped before anything was visible
+        ([_stored(1, "user", "q"), _stored(2, "assistant", "par", stopped=True)], None, "par"),
+        # Regenerating the stopped turn itself: the turn before it counts.
+        (
+            [_stored(1, "user", "q"), _stored(2, "assistant", "a"),
+             _stored(3, "user", "q2"), _stored(4, "assistant", "par", stopped=True)],
+            3,
+            None,
+        ),
+        (
+            [_stored(1, "user", "q"), _stored(2, "assistant", "par", stopped=True),
+             _stored(3, "user", "q2"), _stored(4, "assistant", "a")],
+            3,
+            "par",
+        ),
+    ],
+)
+def test_interrupted_answer_of_the_previous_turn(rows, replace_from, expected) -> None:
+    from backend.routers.chat import ChatRequest
+
+    conv = FakeConversationStore()
+    conv.messages.extend(rows)
+    request = _doc_resolution_request(conv, FakeWorkspaceDocumentStore([]))
+    body = ChatRequest(message="next", conversation_id="c1", replace_from_message_id=replace_from)
+    assert chat_module._interrupted_answer(request, body) == expected
+    assert chat_module._interrupted_answer(request, ChatRequest(message="next")) is None
