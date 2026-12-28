@@ -67,6 +67,12 @@ def _mock_external_services(monkeypatch):
         "universal_agentic_framework.orchestration.graph_builder.get_model",
         lambda *_, **__: mock_llm,
     )
+    # RAG query rewriting calls the auxiliary model over plain HTTP; search with the
+    # original question instead.
+    monkeypatch.setattr(
+        "universal_agentic_framework.orchestration.rag_node._rewrite_query_for_rag",
+        lambda user_message, *_, **__: [user_message],
+    )
     mock_aux_llm = Mock()
     mock_aux_llm.invoke.return_value = SimpleNamespace(content="user fact summary", usage_metadata=None)
     monkeypatch.setattr(
