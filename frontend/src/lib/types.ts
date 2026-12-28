@@ -78,6 +78,8 @@ export interface WeatherReading {
 
 export interface WeatherForecastDay {
   date: string;
+  weekday?: string;
+  relative_day?: string;
   weather_code: number;
   condition: string;
   temp_max: number;

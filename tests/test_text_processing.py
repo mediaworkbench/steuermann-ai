@@ -1,5 +1,9 @@
 """Tests for text processing helpers (truncation, context blocks)."""
 
+import datetime
+from types import SimpleNamespace
+from unittest.mock import patch
+
 import pytest
 
 from universal_agentic_framework.orchestration.helpers.text_processing import (
@@ -7,7 +11,27 @@ from universal_agentic_framework.orchestration.helpers.text_processing import (
     truncate_text_by_tokens,
     build_workspace_document_context_block,
     build_workspace_tool_paths,
+    today_label,
 )
+
+
+# ── today_label ────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("timezone,expected", [
+    ("Europe/Berlin", "Tuesday, 2026-12-29"),
+    ("Not/AZone", "Monday, 2026-12-28"),
+])
+def test_today_label_uses_the_profile_time_zone(timezone, expected):
+    late_evening_utc = datetime.datetime(2026, 12, 28, 23, 30, tzinfo=datetime.timezone.utc)
+
+    class _Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return late_evening_utc.astimezone(tz)
+
+    with patch.object(datetime, "datetime", _Clock):
+        assert today_label(SimpleNamespace(profile=SimpleNamespace(timezone=timezone))) == expected
 
 
 # ── truncate_tabular_by_rows ───────────────────────────────────────────────────

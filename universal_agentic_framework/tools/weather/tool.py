@@ -8,6 +8,7 @@ booleans or ``None`` (those break ``ast.literal_eval`` and the widget would neve
 """
 
 import asyncio
+import datetime
 import json
 import re
 from typing import Any, Dict, List, Literal, Optional
@@ -22,11 +23,15 @@ logger = structlog.get_logger()
 _GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 _FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 _HEADERS = {"User-Agent": "steuermann-ai/1.0"}
-_GEOCODE_PARAMS = {"count": "5", "language": "en", "format": "json"}
+_GEOCODE_PARAMS = {"count": "10", "format": "json"}
+# The API finds a place by its name in one language: with "en", "Wien" is a hamlet in the USA.
+_GEOCODE_LANGUAGES = ("en", "de")
 _CURRENT_VARS = "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,precipitation"
 _DAILY_VARS = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum"
 _TIMEOUT = 10.0
-_MAX_FORECAST_DAYS = 7
+# Always the whole week: asked for a day count, models gave 1 or 2 days for "tomorrow" and
+# "on Wednesday", and the forecast then ended before the day in question.
+_FORECAST_DAYS = 7
 
 # WMO weather interpretation codes → short English condition text. The frontend widget
 # localizes and picks an icon from the raw ``weather_code``; this string is the fallback
@@ -68,7 +73,7 @@ class WeatherInput(BaseModel):
 
     operation: Literal["current", "compare", "forecast"] = Field(
         default="current",
-        description="Operation: 'current' weather for one place, 'compare' two places, or multi-day 'forecast'.",
+        description="Operation: 'current' weather for one place, 'compare' two places right now, or 'forecast' for the next 7 days.",
     )
     location: Optional[str] = Field(
         default=None,
@@ -81,10 +86,6 @@ class WeatherInput(BaseModel):
     location_b: Optional[str] = Field(
         default=None,
         description="Second place for 'compare' (e.g. 'Schwerin, Germany').",
-    )
-    days: Optional[int] = Field(
-        default=5,
-        description="Number of forecast days for 'forecast' (1-7).",
     )
 
 
@@ -115,44 +116,57 @@ def _parse_location_query(raw: str) -> tuple[str, Optional[str]]:
     return s, None
 
 
-def _pick_geocode_result(results: list, country_hint: Optional[str]) -> dict:
-    """Prefer the result whose country matches the hint; otherwise the top hit."""
+def _pick_geocode_result(result_lists: List[list], country_hint: Optional[str]) -> Optional[dict]:
+    """The best hit from the per-language result lists: the first in the hinted country
+    or region, otherwise the most populous of the top hits (None when nothing was found)."""
     if country_hint:
         h = country_hint.casefold()
-        for r in results:
+        for r in (r for results in result_lists for r in results):
             country = str(r.get("country", "")).casefold()
             code = str(r.get("country_code", "")).casefold()
-            if h == country or h == code or (len(h) > 2 and h in country):
+            region = str(r.get("admin1", "")).casefold()  # "Paris, Texas"
+            if h in (country, code, region) or (len(h) > 2 and h in country):
                 return r
-    return results[0]
+    top_hits = [results[0] for results in result_lists if results]
+    return max(top_hits, key=lambda r: r.get("population") or 0, default=None)
 
 
 def _geocode_sync(query: str) -> dict:
     """Return the best Open-Meteo geocoding result, or raise ValueError on failure."""
     name, hint = _parse_location_query(query)
-    resp = httpx.get(
-        _GEOCODE_URL,
-        params={**_GEOCODE_PARAMS, "name": name},
-        headers=_HEADERS,
-        timeout=_TIMEOUT,
-    )
-    resp.raise_for_status()
-    results = resp.json().get("results") or []
-    if not results:
+    result_lists = []
+    for language in _GEOCODE_LANGUAGES:
+        resp = httpx.get(
+            _GEOCODE_URL,
+            params={**_GEOCODE_PARAMS, "name": name, "language": language},
+            headers=_HEADERS,
+            timeout=_TIMEOUT,
+        )
+        resp.raise_for_status()
+        result_lists.append(resp.json().get("results") or [])
+    best = _pick_geocode_result(result_lists, hint)
+    if best is None:
         raise ValueError(f"Location not found: {query!r}")
-    return _pick_geocode_result(results, hint)
+    return best
 
 
 async def _geocode_async(query: str) -> dict:
     """Async variant using httpx.AsyncClient."""
     name, hint = _parse_location_query(query)
-    async with httpx.AsyncClient(headers=_HEADERS, timeout=_TIMEOUT) as client:
-        resp = await client.get(_GEOCODE_URL, params={**_GEOCODE_PARAMS, "name": name})
+
+    async def _search(client: httpx.AsyncClient, language: str) -> list:
+        resp = await client.get(
+            _GEOCODE_URL, params={**_GEOCODE_PARAMS, "name": name, "language": language}
+        )
         resp.raise_for_status()
-        results = resp.json().get("results") or []
-        if not results:
-            raise ValueError(f"Location not found: {query!r}")
-        return _pick_geocode_result(results, hint)
+        return resp.json().get("results") or []
+
+    async with httpx.AsyncClient(headers=_HEADERS, timeout=_TIMEOUT) as client:
+        result_lists = await asyncio.gather(*(_search(client, lang) for lang in _GEOCODE_LANGUAGES))
+    best = _pick_geocode_result(result_lists, hint)
+    if best is None:
+        raise ValueError(f"Location not found: {query!r}")
+    return best
 
 
 def _location_from_geocode(r: dict, query: str) -> dict:
@@ -169,6 +183,16 @@ def _location_from_geocode(r: dict, query: str) -> dict:
     }
 
 
+def _day_labels(index: int, date: str) -> tuple[str, str]:
+    """(weekday, "today"/"tomorrow"/"") of a forecast day. Open-Meteo's first day is today at
+    the location. Models work out weekdays from dates unreliably, so each day names its own."""
+    try:
+        weekday = f"{datetime.date.fromisoformat(date):%A}"
+    except ValueError:
+        weekday = ""
+    return weekday, {0: "today", 1: "tomorrow"}.get(index, "")
+
+
 # ---------------------------------------------------------------------------
 # Tool class
 # ---------------------------------------------------------------------------
@@ -182,7 +206,8 @@ class WeatherTool(BaseTool):
         "multi-day forecast. Use when the user asks: how is the weather in [city], what's the "
         "weather in [place], current temperature in [city], how warm/cold is it in [place], "
         "how much warmer/colder is [A] than [B], compare the weather in [A] and [B], weather "
-        "forecast for [city], will it rain this week. Returns temperature, conditions, humidity, "
+        "forecast for [city], will it rain tomorrow or this week. Any day other than now needs the "
+        "'forecast' operation. Returns temperature, conditions, humidity, "
         "wind, and an interactive weather widget."
     )
     args_schema: type[BaseModel] = WeatherInput
@@ -203,7 +228,6 @@ class WeatherTool(BaseTool):
         location: Optional[str] = None,
         location_a: Optional[str] = None,
         location_b: Optional[str] = None,
-        days: Optional[int] = 5,
     ) -> str:
         try:
             if operation == "current":
@@ -211,7 +235,7 @@ class WeatherTool(BaseTool):
             elif operation == "compare":
                 return self._compare_sync(location_a or "", location_b or "")
             elif operation == "forecast":
-                return self._forecast_sync(location or "", days)
+                return self._forecast_sync(location or "")
             else:
                 return f"Error: Unknown operation '{operation}'. Use 'current', 'compare', or 'forecast'."
         except ValueError as exc:
@@ -227,7 +251,6 @@ class WeatherTool(BaseTool):
         location: Optional[str] = None,
         location_a: Optional[str] = None,
         location_b: Optional[str] = None,
-        days: Optional[int] = 5,
     ) -> str:
         try:
             if operation == "current":
@@ -235,7 +258,7 @@ class WeatherTool(BaseTool):
             elif operation == "compare":
                 return await self._compare_async(location_a or "", location_b or "")
             elif operation == "forecast":
-                return await self._forecast_async(location or "", days)
+                return await self._forecast_async(location or "")
             else:
                 return f"Error: Unknown operation '{operation}'. Use 'current', 'compare', or 'forecast'."
         except ValueError as exc:
@@ -249,7 +272,7 @@ class WeatherTool(BaseTool):
     # Open-Meteo forecast fetch (units come from injected config)
     # ------------------------------------------------------------------
 
-    def _forecast_params(self, lat: float, lon: float, *, daily: bool, days: int) -> Dict[str, str]:
+    def _forecast_params(self, lat: float, lon: float, *, daily: bool) -> Dict[str, str]:
         params = {
             "latitude": f"{lat}",
             "longitude": f"{lon}",
@@ -261,24 +284,24 @@ class WeatherTool(BaseTool):
         }
         if daily:
             params["daily"] = _DAILY_VARS
-            params["forecast_days"] = str(days)
+            params["forecast_days"] = str(_FORECAST_DAYS)
         return params
 
-    def _fetch_forecast_sync(self, lat: float, lon: float, *, daily: bool, days: int) -> dict:
+    def _fetch_forecast_sync(self, lat: float, lon: float, *, daily: bool) -> dict:
         resp = httpx.get(
             _FORECAST_URL,
-            params=self._forecast_params(lat, lon, daily=daily, days=days),
+            params=self._forecast_params(lat, lon, daily=daily),
             headers=_HEADERS,
             timeout=_TIMEOUT,
         )
         resp.raise_for_status()
         return resp.json()
 
-    async def _fetch_forecast_async(self, lat: float, lon: float, *, daily: bool, days: int) -> dict:
+    async def _fetch_forecast_async(self, lat: float, lon: float, *, daily: bool) -> dict:
         async with httpx.AsyncClient(headers=_HEADERS, timeout=_TIMEOUT) as client:
             resp = await client.get(
                 _FORECAST_URL,
-                params=self._forecast_params(lat, lon, daily=daily, days=days),
+                params=self._forecast_params(lat, lon, daily=daily),
             )
             resp.raise_for_status()
             return resp.json()
@@ -291,14 +314,14 @@ class WeatherTool(BaseTool):
         if not query.strip():
             return "Error: No location provided."
         loc = _location_from_geocode(_geocode_sync(query), query)
-        fc = self._fetch_forecast_sync(loc["lat"], loc["lon"], daily=False, days=1)
+        fc = self._fetch_forecast_sync(loc["lat"], loc["lon"], daily=False)
         return self._build_current_payload(loc, fc)
 
     async def _current_async(self, query: str) -> str:
         if not query.strip():
             return "Error: No location provided."
         loc = _location_from_geocode(await _geocode_async(query), query)
-        fc = await self._fetch_forecast_async(loc["lat"], loc["lon"], daily=False, days=1)
+        fc = await self._fetch_forecast_async(loc["lat"], loc["lon"], daily=False)
         return self._build_current_payload(loc, fc)
 
     # ------------------------------------------------------------------
@@ -322,41 +345,31 @@ class WeatherTool(BaseTool):
 
     def _reading_sync(self, query: str) -> dict:
         loc = _location_from_geocode(_geocode_sync(query), query)
-        fc = self._fetch_forecast_sync(loc["lat"], loc["lon"], daily=False, days=1)
+        fc = self._fetch_forecast_sync(loc["lat"], loc["lon"], daily=False)
         return self._build_reading(loc, fc)
 
     async def _reading_async(self, query: str) -> dict:
         loc = _location_from_geocode(await _geocode_async(query), query)
-        fc = await self._fetch_forecast_async(loc["lat"], loc["lon"], daily=False, days=1)
+        fc = await self._fetch_forecast_async(loc["lat"], loc["lon"], daily=False)
         return self._build_reading(loc, fc)
 
     # ------------------------------------------------------------------
     # Forecast — sync/async
     # ------------------------------------------------------------------
 
-    def _forecast_sync(self, query: str, days: Optional[int]) -> str:
+    def _forecast_sync(self, query: str) -> str:
         if not query.strip():
             return "Error: No location provided."
-        n = self._clamp_days(days)
         loc = _location_from_geocode(_geocode_sync(query), query)
-        fc = self._fetch_forecast_sync(loc["lat"], loc["lon"], daily=True, days=n)
+        fc = self._fetch_forecast_sync(loc["lat"], loc["lon"], daily=True)
         return self._build_forecast_payload(loc, fc)
 
-    async def _forecast_async(self, query: str, days: Optional[int]) -> str:
+    async def _forecast_async(self, query: str) -> str:
         if not query.strip():
             return "Error: No location provided."
-        n = self._clamp_days(days)
         loc = _location_from_geocode(await _geocode_async(query), query)
-        fc = await self._fetch_forecast_async(loc["lat"], loc["lon"], daily=True, days=n)
+        fc = await self._fetch_forecast_async(loc["lat"], loc["lon"], daily=True)
         return self._build_forecast_payload(loc, fc)
-
-    @staticmethod
-    def _clamp_days(days: Optional[int]) -> int:
-        try:
-            n = int(days) if days is not None else 5
-        except (TypeError, ValueError):
-            n = 5
-        return max(1, min(_MAX_FORECAST_DAYS, n))
 
     # ------------------------------------------------------------------
     # Payload builders (return JSON strings; values are str/int/float only)
@@ -392,7 +405,7 @@ class WeatherTool(BaseTool):
         reading = cls._build_reading(loc, fc)
         tu = reading["temperature_unit"]
         summary = (
-            f"{reading['label']}: {reading['temperature']:.0f}{tu} "
+            f"Right now in {reading['label']}: {reading['temperature']:.0f}{tu} "
             f"(feels like {reading['apparent_temperature']:.0f}{tu}), "
             f"{reading['condition'].lower()}, humidity {reading['humidity_pct']}%, "
             f"wind {reading['wind_speed']:.0f} {reading['wind_speed_unit']}."
@@ -415,7 +428,7 @@ class WeatherTool(BaseTool):
             warmer = ""
             relation = f"{a['label']} and {b['label']} are the same temperature"
         summary = (
-            f"{relation} "
+            f"Right now {relation} "
             f"({a['temperature']:.0f}{tu} vs {b['temperature']:.0f}{tu})."
         )
         payload = {
@@ -443,8 +456,11 @@ class WeatherTool(BaseTool):
         days: List[dict] = []
         for i, date in enumerate(times):
             code = int(_num(codes[i] if i < len(codes) else 0, ndigits=0))
+            weekday, relative_day = _day_labels(i, str(date))
             days.append({
                 "date": str(date),
+                "weekday": weekday,
+                "relative_day": relative_day,
                 "weather_code": code,
                 "condition": _WMO_CONDITIONS.get(code, "Unknown"),
                 "temp_max": _num(tmax[i] if i < len(tmax) else None),
@@ -454,10 +470,12 @@ class WeatherTool(BaseTool):
                 "precipitation_unit": pu,
             })
         head = "; ".join(
-            f"{d['date']} {d['temp_min']:.0f}–{d['temp_max']:.0f}{tu} {d['condition'].lower()}"
-            for d in days[:3]
+            f"{d['relative_day']} {d['weekday']} {d['date']}: ".lstrip()
+            + f"{d['temp_min']:.0f}–{d['temp_max']:.0f}{tu}, {d['condition'].lower()}, "
+            + f"{d['precipitation']:.1f} {pu} precipitation"
+            for d in days
         )
-        summary = f"{len(days)}-day forecast for {loc['label']}: {head}."
+        summary = f"Forecast for {loc['label']}: {head}."
         payload = {
             "type": "forecast",
             "location": {

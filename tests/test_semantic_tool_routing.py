@@ -24,6 +24,7 @@ from universal_agentic_framework.orchestration.helpers.tool_preparation import (
     apply_top_k_scored_tools as _apply_top_k_scored_tools,
 )
 from universal_agentic_framework.orchestration.helpers.tool_scoring import _tool_embedding_cache
+from universal_agentic_framework.orchestration.helpers.text_processing import today_label
 from universal_agentic_framework.tools.datetime.tool import DateTimeTool
 
 
@@ -1112,8 +1113,29 @@ def test_structured_node_injects_csv_stored_path(mock_config, mock_model_factory
         None,
     )
     assert system_content is not None, "CSV stored_path not found in structured node system prompt"
+    assert f"Today is {today_label()}" in system_content
     assert "sales.csv" in system_content
     assert "csv_analyze_tool" in system_content
+
+
+@pytest.mark.parametrize("node", [node_call_tools_native, node_call_tools_react])
+@patch("universal_agentic_framework.orchestration.graph_builder.get_model")
+@patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
+def test_tool_prompts_state_today(mock_config, mock_model_factory, node):
+    """Without the date the model can't turn "tomorrow" or "on Wednesday" into arguments."""
+    set_mock_config(mock_config)
+    model = MagicMock()
+    model.bind_tools.return_value = model
+    model.invoke.return_value = SimpleNamespace(content="Final Answer: done.", tool_calls=[])
+    mock_model_factory.return_value = model
+
+    node({
+        "messages": [{"role": "user", "content": "weather tomorrow?"}],
+        "candidate_tools": [{"tool": FakeTool("weather_tool", "Weather"), "name": "weather_tool", "score": 0.9}],
+        "tool_results": {}, "tool_execution_results": {}, "routing_metadata": {}, "language": "en",
+    })
+
+    assert f"Today is {today_label()}" in str(model.invoke.call_args_list[0].args[0][0].content)
 
 
 @patch("universal_agentic_framework.orchestration.graph_builder.get_model")

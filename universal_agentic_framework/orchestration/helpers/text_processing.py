@@ -1,8 +1,10 @@
 """Text processing and context block building helpers."""
 
+import datetime
 import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 from universal_agentic_framework.llm.budget import estimate_content_tokens
 
@@ -545,6 +547,18 @@ def with_workspace_images(
         if str(doc.get("mime_type") or "").startswith("image/") and doc.get("id") not in known:
             merged.append({**doc, "original_name": doc.get("filename")})
     return merged
+
+
+def today_label(config: Any = None) -> str:
+    """Today with its weekday ("Monday, 2026-12-28") for prompts; models get weekdays wrong.
+
+    In the profile's time zone: the containers run in UTC, where it can still be yesterday.
+    """
+    try:
+        tz: datetime.tzinfo = ZoneInfo(config.profile.timezone)
+    except Exception:  # noqa: BLE001 - not configured or unknown
+        tz = datetime.timezone.utc
+    return f"{datetime.datetime.now(tz):%A, %Y-%m-%d}"
 
 
 def build_tool_files_context(

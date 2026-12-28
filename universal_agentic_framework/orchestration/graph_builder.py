@@ -37,7 +37,6 @@ See: docs/technical_architecture.md (Memory Architecture) for full memory layer 
 
 from __future__ import annotations
 
-import datetime
 import json
 import os
 import re
@@ -103,6 +102,7 @@ from universal_agentic_framework.orchestration.helpers import (
     build_attachment_context_block,
     build_workspace_document_context_block,
     build_tool_files_context,
+    today_label,
     with_workspace_images,
     build_context_manifest,
     allocate_token_budgets,
@@ -820,6 +820,7 @@ def node_call_tools_native(state: GraphState) -> GraphState:
             messages = [
                 SystemMessage(content=(
                     "You are a helpful assistant. Use the provided tools when they help answer the user's question."
+                    f"\nToday is {today_label(config)}."
                     f"{files_section}"
                 )),
                 *_recent_history_for_tool_calling(state.get("messages", [])),
@@ -1070,7 +1071,7 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
             )
 
             system_content = (
-                "You are a helpful assistant with access to tools.\n"
+                f"You are a helpful assistant with access to tools. Today is {today_label(config)}.\n"
                 "If a tool would help answer the user's question, respond with ONLY a JSON object:\n"
                 '{"tool": "<tool_name>", "args": {<arguments>}}\n'
                 f"{tool_footer}\n\n"
@@ -1288,7 +1289,7 @@ def node_call_tools_react(state: GraphState) -> GraphState:
             )
 
             react_prompt = (
-                "Answer the user's question using the available tools.\n"
+                f"Answer the user's question using the available tools. Today is {today_label(config)}.\n"
                 "Use this format:\n\n"
                 "Thought: <your reasoning>\n"
                 'Action: {"tool": "<tool_name>", "args": {<arguments>}}\n'
@@ -1599,7 +1600,7 @@ def node_generate_response(state: GraphState) -> GraphState:
             "unless the user asks for a translation."
         )
 
-    system_prompt += f"\n[Today: {datetime.date.today().isoformat()}. Treat this as 'now' for any recent/current queries.]"
+    system_prompt += f"\n[Today: {today_label(config)}. Treat this as 'now' for any recent/current queries.]"
 
     # Add only enabled tools to system prompt (skip in three-tier mode — Layer 2 already handled tools)
     loaded_tools = state.get("loaded_tools", [])

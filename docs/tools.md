@@ -107,7 +107,7 @@ Geocodes locations and measures straight-line distances using [Nominatim](https:
 
 ### `weather_tool`
 
-Fetches weather from [Open-Meteo](https://open-meteo.com/) — free, no API key required. It geocodes the place name with Open-Meteo's own geocoding endpoint (so "Barcelona, Spain" / "Barcelona (Spain)" resolves to the right city), then queries the forecast API. Results are displayed as an interactive weather widget in the chat (`WeatherWidget`).
+Fetches weather from [Open-Meteo](https://open-meteo.com/) — free, no API key required. It geocodes the place name with Open-Meteo's own geocoding endpoint, searched in English and German (so "Barcelona, Spain" / "Barcelona (Spain)" resolves to the right city), then queries the forecast API. Results are displayed as an interactive weather widget in the chat (`WeatherWidget`).
 
 **Operations:**
 
@@ -115,7 +115,7 @@ Fetches weather from [Open-Meteo](https://open-meteo.com/) — free, no API key 
 | --- | --- | --- |
 | `current` | Current conditions for one place (temperature, feels-like, condition, humidity, wind) | "How is the weather in Barcelona, Spain?" |
 | `compare` | Current temperature of two places plus the delta and which is warmer | "How much warmer is Barcelona than Schwerin?" |
-| `forecast` | Multi-day daily forecast (min/max + condition), 1–7 days | "Weather forecast for Berlin this week" |
+| `forecast` | Daily forecast (min/max, condition, precipitation) for the next 7 days, each with its weekday | "Weather forecast for Berlin this week" |
 
 **Returns:** A JSON string with structured fields (`type`, `summary`, and per-operation `reading`/`readings`/`days`). The `summary` field is a human-readable sentence the answering model narrates; the structured data feeds the `WeatherWidget`. Weather conditions use WMO weather codes mapped to a localized condition + icon in the widget.
 

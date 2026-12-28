@@ -92,7 +92,6 @@ def _assert_no_bool_or_none(obj):
 def test_input_defaults():
     inp = WeatherInput()
     assert inp.operation == "current"
-    assert inp.days == 5
 
 
 def test_parse_location_query():
@@ -104,10 +103,28 @@ def test_parse_location_query():
 def test_pick_geocode_result_prefers_country_hint():
     results = [_GEO_BCN, {**_GEO_SCHWERIN, "name": "Barcelona"}]
     # hint Germany should pick the second (country Germany) even though it's not first
-    picked = _pick_geocode_result(results, "Germany")
+    picked = _pick_geocode_result([results], "Germany")
     assert picked["country"] == "Germany"
     # no hint → first
-    assert _pick_geocode_result(results, None) is results[0]
+    assert _pick_geocode_result([results], None) is results[0]
+
+
+@pytest.mark.parametrize("hint,expected", [(None, "AT"), ("Austria", "AT"), ("Österreich", "AT"), ("US", "US")])
+def test_german_city_names_find_the_city(hint, expected):
+    """In English, "Wien" only finds a hamlet in the USA."""
+    english = [{"name": "Wien", "country": "United States", "country_code": "US"}]
+    german = [{"name": "Wien", "country": "Österreich", "country_code": "AT", "population": 1691468}]
+    assert _pick_geocode_result([english, german], hint)["country_code"] == expected
+
+
+def test_named_country_beats_the_larger_place():
+    texas = {"name": "Paris", "country": "United States", "country_code": "US", "admin1": "Texas", "population": 24782}
+    france = {"name": "Paris", "country": "Frankreich", "country_code": "FR", "population": 2138551}
+    english = [{**france, "country": "France"}, texas]
+    german = [france, {**texas, "country": "Vereinigte Staaten"}]
+    for hint in ("United States", "Texas"):
+        assert _pick_geocode_result([english, german], hint)["country_code"] == "US"
+    assert _pick_geocode_result([[], []], None) is None
 
 
 def test_num_coalesces_none():
@@ -176,19 +193,31 @@ def test_compare_requires_both():
 
 def test_forecast_days():
     with patch(_HTTPX_GET, side_effect=_fake_get_factory()):
-        out = WeatherTool()._run(operation="forecast", location="Berlin", days=3)
+        out = WeatherTool()._run(operation="forecast", location="Berlin")
     data = json.loads(out)
     assert data["type"] == "forecast"
     assert len(data["days"]) == 3
     assert data["days"][1]["condition"] == "Slight rain"   # code 61
     assert data["days"][0]["temp_max"] == 24.0
+    assert [(d["weekday"], d["relative_day"]) for d in data["days"]] == [
+        ("Thursday", "today"), ("Friday", "tomorrow"), ("Saturday", ""),
+    ]
     _assert_no_bool_or_none(data)
 
 
-def test_forecast_days_clamped():
-    assert WeatherTool._clamp_days(99) == 7
-    assert WeatherTool._clamp_days(0) == 1
-    assert WeatherTool._clamp_days(None) == 5
+def test_forecast_always_covers_the_week():
+    captured = {}
+    fake_get = _fake_get_factory()
+
+    def _capture(url, params=None, **kwargs):
+        captured.update(params or {})
+        return fake_get(url, params=params, **kwargs)
+
+    with patch(_HTTPX_GET, side_effect=_capture):
+        data = json.loads(WeatherTool()._run(operation="forecast", location="Berlin"))
+    assert captured["forecast_days"] == "7"
+    assert "tomorrow Friday 2026-06-19: 12–19°C, slight rain, 4.2 mm precipitation" in data["summary"]
+    assert "; Saturday 2026-06-20: " in data["summary"]
 
 
 # ── unit config (Celsius / Fahrenheit) ──────────────────────────────────────

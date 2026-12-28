@@ -11,6 +11,7 @@
 - fix: knowledge-base search always includes the original question, and follow-up questions ("and how is it dosed?") are searched with their topic; German questions could find nothing because they were translated into English.
 - fix: asking to read text from an attached image reliably uses an image tool; it could answer with a raw tool command or make up the content. Images from the workspace can also be used by naming them.
 - fix: deleting a chat right after an answer no longer leaves its history in the database; older leftovers are removed at startup.
+- fix: weather questions about another day ("tomorrow", "am Mittwoch", "this weekend") now use that day's forecast; they often got today's values or a wrong date. German city names such as "Wien" or "Mailand" find the right city.
 - feature: web search now runs on a SearXNG server inside the stack, which asks several search engines; the previous DuckDuckGo search was blocked and returned nothing. Set `SEARXNG_URL` and `WEB_FETCH_MCP_URL` instead of `WEB_SEARCH_MCP_URL`; `SEARCH_REGION` is gone.
 - fix: "search online …" and "suche online …" now start a web search, and the page-reading tool is no longer described to the model as a search tool.
 - fix: links in answers are no longer replaced with "source omitted" when they are in bold, code, quotes or angle brackets, and source links that contain parentheses stay complete.
