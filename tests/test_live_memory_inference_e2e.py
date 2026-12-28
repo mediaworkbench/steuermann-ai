@@ -16,108 +16,61 @@ from tests.live_stack import live_connection
     reason="Set RUN_LIVE_STACK_TESTS=1 to run live stack memory E2E tests.",
 )
 def test_live_memory_short_and_long_term_inference() -> None:
+    """Recall within a conversation, and across conversations through stored memories.
+
+    Afterwards every memory the user gained during the run is deleted, so don't chat as
+    LIVE_USER_ID meanwhile.
+    """
     base_url, user_id, headers = live_connection()
 
-    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
-    short_token = f"SHORT_TOKEN_{stamp}"
-    long_token = f"LONG_TOKEN_{stamp}"
+    stamp = datetime.now(UTC).strftime("%H%M%S")
+    short_code = f"SC-{stamp}"
+    long_code = f"LK-{stamp}"
 
-    def chat(client: httpx.Client, message: str, conversation_id: str) -> dict:
-        response = client.post(
-            f"{base_url}/api/chat",
-            headers=headers,
-            json={
-                "message": message,
-                "user_id": user_id,
-                "language": "en",
-                "conversation_id": conversation_id,
-            },
-        )
-        assert response.status_code == 200, response.text
-        payload = response.json()
-        assert isinstance(payload, dict), payload
-        return payload
+    with httpx.Client(base_url=base_url, headers=headers, timeout=120.0) as client:
 
-    def delete_test_memories(client: httpx.Client) -> None:
-        # SHORT_TOKEN and LONG_TOKEN memories embed almost identically across runs, so a
-        # leftover one would be recalled instead of this run's token.
-        for prefix in ("SHORT_TOKEN_", "LONG_TOKEN_"):
-            found = client.get(
-                f"{base_url}/api/memories",
-                headers=headers,
-                params={"query": prefix, "limit": 50, "include_related": "false"},
+        def chat(message: str, conversation_id: str, *, memory: bool) -> str:
+            response = client.post(
+                "/api/chat",
+                json={
+                    "message": message,
+                    "user_id": user_id,
+                    "language": "en",
+                    "conversation_id": conversation_id,
+                    "memory_enabled": memory,
+                },
             )
-            if found.status_code != 200:
-                continue
-            for item in found.json().get("items") or []:
-                if prefix in str(item.get("text") or ""):
-                    client.delete(f"{base_url}/api/memories/{item['memory_id']}", headers=headers)
+            assert response.status_code == 200, response.text
+            return str(response.json().get("response") or "")
 
-    def new_conversation(client: httpx.Client) -> str:
-        response = client.post(
-            f"{base_url}/api/conversations", headers=headers, json={"title": "Live memory test"}
-        )
-        assert response.status_code == 201, response.text
-        return response.json()["id"]
+        def memories() -> dict[str, str]:
+            response = client.get("/api/memories", params={"limit": 100, "include_related": "false"})
+            assert response.status_code == 200, response.text
+            return {item["memory_id"]: str(item.get("text") or "") for item in response.json()["items"]}
 
-    with httpx.Client(timeout=120.0) as client:
-        delete_test_memories(client)
-        # Two conversations: one for the storage turns, one for the cross-session recall.
-        # This isolates short-term (conversation context) from long-term (Mem0) memory.
-        conv_store = new_conversation(client)
-        conv_recall = new_conversation(client)
+        def new_conversation() -> str:
+            response = client.post("/api/conversations", json={"title": "Live memory test"})
+            assert response.status_code == 201, response.text
+            return response.json()["id"]
+
+        existing = set(memories())
+        conversations = [new_conversation(), new_conversation()]
         try:
-            # --- Short-term recall (same conversation, in-context) ---
-            _ = chat(
-                client,
-                f"Remember this token for recall verification: {short_token}. Reply only with ACK_SHORT.",
-                conv_store,
-            )
+            # Short-term: the conversation itself, without stored memories.
+            chat(f"The door code is {short_code}. Reply only with OK.", conversations[0], memory=False)
+            recalled = chat("What is the door code? Reply with the code only.", conversations[0], memory=False)
+            assert short_code in recalled
 
-            time.sleep(2.0)
-            short_recall = chat(
-                client,
-                "What token did I ask you to remember? Reply with the exact token only.",
-                conv_store,
-            )
-            short_recall_text = str(short_recall.get("response") or "")
-            assert short_token in short_recall_text, short_recall
+            # Long-term: stored from one conversation, recalled in another.
+            chat(f"Please remember: my locker code is {long_code}.", conversations[0], memory=True)
+            stored = {k: v for k, v in memories().items() if k not in existing}
+            assert any(long_code in text for text in stored.values()), stored
 
-            # --- Long-term storage (same conversation as short-term, for Mem0 persistence) ---
-            _ = chat(
-                client,
-                f"Store this as a persistent long-term memory fact for future turns: {long_token}. Reply only with ACK_LONG.",
-                conv_store,
-            )
-
-            # Allow async memory update flow to complete before querying memories.
-            time.sleep(2.0)
-
-            memories_response = client.get(
-                f"{base_url}/api/memories",
-                headers=headers,
-                params={"query": long_token, "limit": 10, "include_related": "false"},
-            )
-            assert memories_response.status_code == 200, memories_response.text
-            memories_payload = memories_response.json()
-            items = memories_payload.get("items") if isinstance(memories_payload, dict) else None
-            assert isinstance(items, list), memories_payload
-            assert any(long_token in str(item.get("text") or "") for item in items), memories_payload
-
-            # --- Long-term recall (fresh conversation — must rely on Mem0, not conversation context) ---
-            time.sleep(1.0)
-            long_recall = chat(
-                client,
-                "What persistent long-term token did I ask you to store? Reply with the exact token only.",
-                conv_recall,
-            )
-            long_recall_text = str(long_recall.get("response") or "")
-            assert long_token in long_recall_text, long_recall
-
-            metadata = long_recall.get("metadata") or {}
-            memories_used = metadata.get("memories_used") or []
-            assert isinstance(memories_used, list), long_recall
+            recalled = chat("What is my locker code? Reply with the code only.", conversations[1], memory=True)
+            assert long_code in recalled
         finally:
-            for conversation_id in (conv_store, conv_recall):
-                client.delete(f"{base_url}/api/conversations/{conversation_id}", headers=headers)
-            delete_test_memories(client)
+            for conversation_id in conversations:
+                client.delete(f"/api/conversations/{conversation_id}")
+            time.sleep(2.0)
+            for memory_id in set(memories()) - existing:
+                client.delete(f"/api/memories/{memory_id}")

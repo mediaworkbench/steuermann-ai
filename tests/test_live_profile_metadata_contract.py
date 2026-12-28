@@ -31,6 +31,7 @@ def test_live_chat_metadata_profile_id_matches_system_profile() -> None:
             json={
                 "message": "Reply with one short sentence.",
                 "user_id": user_id,
+                "memory_enabled": False,
                 "language": "en",
             },
         )
