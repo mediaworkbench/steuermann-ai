@@ -18,6 +18,7 @@
 - security: the web interface sends protective browser headers; among other things, other sites can no longer embed it.
 - fix: the version history of workspace documents opens again; viewing or restoring an older version ended in a server error.
 - fix: the knowledge base follows changed and renamed files; it kept the old text until a restart. Entries of files that were deleted while the service was stopped are removed at startup.
+- security: updated `cryptography` and `opentelemetry-api`, which had known vulnerabilities.
 - fix: removed the "Terms of Service" and "Privacy Policy" links from the login page; the pages never existed.
 - feature: web search now runs on a SearXNG server inside the stack, which asks several search engines; the previous DuckDuckGo search was blocked and returned nothing. Set `SEARXNG_URL` and `WEB_FETCH_MCP_URL` instead of `WEB_SEARCH_MCP_URL`; `SEARCH_REGION` is gone.
 - fix: "search online …" and "suche online …" now start a web search, and the page-reading tool is no longer described to the model as a search tool.
