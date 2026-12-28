@@ -18,11 +18,11 @@ from universal_agentic_framework.orchestration.helpers.text_processing import (
 # ── today_label ────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("timezone,expected", [
-    ("Europe/Berlin", "Tuesday, 2026-12-29"),
-    ("Not/AZone", "Monday, 2026-12-28"),
+@pytest.mark.parametrize("timezone,expected,clock", [
+    ("Europe/Berlin", "Tuesday, 2026-12-29", ", 00:30 (Europe/Berlin)"),
+    ("Not/AZone", "Monday, 2026-12-28", ", 23:30 (UTC)"),
 ])
-def test_today_label_uses_the_profile_time_zone(timezone, expected):
+def test_today_label_uses_the_profile_time_zone(timezone, expected, clock):
     late_evening_utc = datetime.datetime(2026, 12, 28, 23, 30, tzinfo=datetime.timezone.utc)
 
     class _Clock(datetime.datetime):
@@ -31,7 +31,9 @@ def test_today_label_uses_the_profile_time_zone(timezone, expected):
             return late_evening_utc.astimezone(tz)
 
     with patch.object(datetime, "datetime", _Clock):
-        assert today_label(SimpleNamespace(profile=SimpleNamespace(timezone=timezone))) == expected
+        config = SimpleNamespace(profile=SimpleNamespace(timezone=timezone))
+        assert today_label(config) == expected
+        assert today_label(config, with_time=True) == expected + clock
 
 
 # ── truncate_tabular_by_rows ───────────────────────────────────────────────────

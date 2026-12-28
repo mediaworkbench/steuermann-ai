@@ -1,5 +1,8 @@
 """Unit tests for the declarative intent-boost helpers extracted from node_prefilter_tools (W3.4)."""
 
+import pytest
+
+from universal_agentic_framework.orchestration.helpers.intent_detection import detect_tool_routing_intents
 from universal_agentic_framework.orchestration.helpers.tool_scoring import (
     intent_boost_applies,
     apply_intent_override_floor,
@@ -57,6 +60,29 @@ def test_csv_requires_intent_and_doc_present():
 def test_weather_intent_match():
     assert _applies("weather_tool", _intents(mentions_weather=True))
     assert not _applies("weather_tool", _intents(mentions_weather=False))
+
+
+def _asks_time(message):
+    return detect_tool_routing_intents(message, "en")["asks_current_time"]
+
+
+@pytest.mark.parametrize("message", [
+    "What time is it?", "what's the time", "What’s the time in Tokyo?", "Tell me the current time please",
+    "What time is 3pm Berlin in New York?", "Wie spät ist es?", "Wie spät ist es in Tokio?",
+    "Wieviel Uhr ist es?", "Wie viel Uhr haben wir?", "Wie ist die aktuelle Uhrzeit?", "Quelle heure est-il ?",
+])
+def test_time_questions_always_get_the_clock(message):
+    assert _asks_time(message)
+    intents = _intents(asks_current_time=True)
+    assert intent_override_signalled("datetime_tool", intents)
+
+
+@pytest.mark.parametrize("message", [
+    "What is the time complexity of quicksort?", "What time does the store open?",
+    "Zu welcher Uhrzeit beginnt das Konzert?", "Wie spät kann ich noch anrufen?", "Was ist heute für ein Tag?",
+])
+def test_other_questions_do_not_ask_for_the_clock(message):
+    assert not _asks_time(message)
 
 
 def test_unknown_tool_never_boosts():

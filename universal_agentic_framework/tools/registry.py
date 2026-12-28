@@ -318,10 +318,12 @@ class ToolRegistry:
         base_dir: Optional[Path] = None,
         profile_language: str = "en",
         extra_tools_dir: Optional[Path] = None,
+        profile_timezone: Optional[str] = None,
     ) -> None:
         self.config = self._normalize_config(config)
         self.tools: Dict[str, BaseTool] = {}
         self.profile_language = profile_language
+        self.profile_timezone = profile_timezone
         self._builtin_dir = Path(__file__).parent
         self._base_dir = Path(base_dir) if base_dir else Path.cwd()
         self._extra_tools_dir = Path(extra_tools_dir) if extra_tools_dir else None
@@ -448,7 +450,10 @@ class ToolRegistry:
             if not manifest.entry_point:
                 raise ValueError(f"entry_point required for tool {manifest.name}")
             tool_cls = self._import_entry_point(manifest.entry_point)
-            tool = tool_cls(**self._get_tool_config(manifest))
+            tool_config = self._get_tool_config(manifest)
+            if self.profile_timezone and "default_timezone" in getattr(tool_cls, "model_fields", {}):
+                tool_config.setdefault("default_timezone", self.profile_timezone)
+            tool = tool_cls(**tool_config)
             tool.name = manifest.name
             # Override class-level description with language-specific YAML description
             description = self._get_tool_description(manifest)

@@ -363,7 +363,7 @@ from datetime import datetime
 
 class DateTimeTool(BaseTool):
     name = "datetime_tool"
-    default_timezone: str = "UTC"  # Injected from profile config
+    default_timezone: str = "UTC"  # The registry fills this in from the profile's timezone
 
     def _run(self, operation="current_time", timezone=None):
         tz = timezone or self.default_timezone

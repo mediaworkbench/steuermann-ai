@@ -155,6 +155,7 @@ def _discover_tools_cached(
     language: str,
     tools_config: Any,
     profile_tools_dir: Any,
+    profile_timezone: Optional[str] = None,
 ) -> List[Any]:
     """Return the discovered (unfiltered) tool list, cached per profile+language+dir."""
     key = (str(profile_id), str(language), str(profile_tools_dir))
@@ -168,6 +169,7 @@ def _discover_tools_cached(
                 config=tools_config,
                 profile_language=language,
                 extra_tools_dir=profile_tools_dir,
+                profile_timezone=profile_timezone,
             )
             cached = registry.discover_and_load()
             _tool_registry_cache[key] = cached
@@ -448,7 +450,8 @@ def node_load_tools(state: GraphState) -> GraphState:
             # mutate or alias the shared cached list.
             tools = list(
                 _discover_tools_cached(
-                    profile_id, conversation_language, tools_config, profile_tools_dir
+                    profile_id, conversation_language, tools_config, profile_tools_dir,
+                    getattr(core_config.profile, "timezone", None),
                 )
             )
 
@@ -1600,7 +1603,10 @@ def node_generate_response(state: GraphState) -> GraphState:
             "unless the user asks for a translation."
         )
 
-    system_prompt += f"\n[Today: {today_label(config)}. Treat this as 'now' for any recent/current queries.]"
+    system_prompt += (
+        f"\n[Now: {today_label(config, with_time=True)}. This is the user's current date and time; "
+        "use it for any recent/current queries.]"
+    )
 
     # Add only enabled tools to system prompt (skip in three-tier mode — Layer 2 already handled tools)
     loaded_tools = state.get("loaded_tools", [])

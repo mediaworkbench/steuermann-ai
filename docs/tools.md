@@ -79,7 +79,9 @@ Returns the current date and time, optionally in a specified timezone.
 
 **Intent boost triggers:** `today`, `heute`, `what time`, `what day`, `current date`, `now`, `jetzt`, `uhrzeit`, `datum`.
 
-**Configuration key:** `default_timezone` in `config/profiles/<profile_id>/core.yaml` (defaults to `UTC` if not set).
+Questions about the current time ("what time is it", "wie spät ist es") always get this tool. The answering model is also told the local date and time, so follow-ups ("how many minutes until 6 pm?") work without it.
+
+**Time zone:** without a place in the question, the profile's `timezone` in `config/profiles/<profile_id>/core.yaml` applies. To use another one, set `default_timezone` in the `config:` block of the tool's entry in `tools.yaml`.
 
 ---
 

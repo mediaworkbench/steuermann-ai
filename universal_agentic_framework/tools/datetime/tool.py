@@ -1,6 +1,7 @@
 """Date and time utilities tool."""
 
-from datetime import datetime, timezone
+import re
+from datetime import datetime, time as clock_time
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 from langchain_core.tools import BaseTool
@@ -10,6 +11,25 @@ import structlog
 logger = structlog.get_logger()
 
 
+_TIME_RE = re.compile(
+    r"(?P<hour>\d{1,2})(?:[:.](?P<minute>\d{2}))?(?::\d{2})?\s*(?:uhr)?\s*(?P<half>[ap])?(?:\.?m\.?)?",
+    re.IGNORECASE,
+)
+
+
+def _parse_time(text: str) -> Optional[clock_time]:
+    """'14:30', '2:30 PM', '3pm', '3 p.m.', '15 Uhr' → a time; None when it isn't one."""
+    match = _TIME_RE.fullmatch(text.strip())
+    if not match:
+        return None
+    hour, minute = int(match["hour"]), int(match["minute"] or 0)
+    if match["half"]:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if match["half"].lower() == "p" else 0)
+    return clock_time(hour, minute) if hour < 24 and minute < 60 else None
+
+
 class DateTimeInput(BaseModel):
     """Input for datetime operations."""
 
@@ -17,7 +37,11 @@ class DateTimeInput(BaseModel):
         default="current_time", description="Operation to perform"
     )
     timezone: Optional[str] = Field(
-        default=None, description="Target timezone (e.g., 'Europe/Berlin', 'America/New_York')"
+        default=None,
+        description=(
+            "Timezone of the answer (e.g., 'Asia/Tokyo' for 'what time is it in Tokyo'). "
+            "Omit it for the user's own timezone ('here', 'for me', 'my time', or no place named)."
+        ),
     )
     time: Optional[str] = Field(
         default=None,
@@ -25,7 +49,10 @@ class DateTimeInput(BaseModel):
     )
     from_timezone: Optional[str] = Field(
         default=None,
-        description="Source timezone for the time value (convert_timezone only), e.g. 'America/New_York'. Defaults to UTC.",
+        description=(
+            "Timezone the given time is in (convert_timezone only): 'America/New_York' for "
+            "'3pm in New York' or '15 Uhr New Yorker Zeit'. Omit it for the user's own timezone."
+        ),
     )
 
 
@@ -40,7 +67,7 @@ class DateTimeTool(BaseTool):
     )
     args_schema: type[BaseModel] = DateTimeInput
 
-    # Injected by registry (from profile config)
+    # Injected by the registry: the tool entry's ``config:``, else the profile's timezone.
     default_timezone: str = "UTC"
 
     def _run(
@@ -101,34 +128,28 @@ class DateTimeTool(BaseTool):
     ) -> str:
         """Convert a time (or current time) from one timezone to another."""
         try:
-            source_zone = ZoneInfo(from_tz) if from_tz else timezone.utc
+            source_label = from_tz or self.default_timezone
+            source_zone = ZoneInfo(source_label)
             target_zone = ZoneInfo(target_tz)
 
             if time_str:
                 # Parse the supplied time string against today's date in the source zone
                 today = datetime.now(source_zone).date()
-                parsed = None
-                for fmt in ("%H:%M", "%I:%M %p", "%I:%M%p"):
-                    try:
-                        parsed = datetime.strptime(time_str.strip(), fmt)
-                        break
-                    except ValueError:
-                        continue
+                parsed = _parse_time(time_str)
                 if parsed is None:
                     return (
-                        f"Could not parse time '{time_str}'. "
+                        f"Error: Could not parse time '{time_str}'. "
                         "Use formats like '14:30', '2:30 PM', or '09:00'."
                     )
                 source_dt = datetime(
                     today.year, today.month, today.day,
-                    parsed.hour, parsed.minute, parsed.second,
+                    parsed.hour, parsed.minute,
                     tzinfo=source_zone,
                 )
             else:
                 source_dt = datetime.now(source_zone)
 
             converted = source_dt.astimezone(target_zone)
-            source_label = from_tz or "UTC"
 
             logger.info(
                 "Timezone conversion performed",

@@ -549,8 +549,9 @@ def with_workspace_images(
     return merged
 
 
-def today_label(config: Any = None) -> str:
+def today_label(config: Any = None, *, with_time: bool = False) -> str:
     """Today with its weekday ("Monday, 2026-12-28") for prompts; models get weekdays wrong.
+    ``with_time`` adds the clock: "Monday, 2026-12-28, 13:17 (Europe/Berlin)".
 
     In the profile's time zone: the containers run in UTC, where it can still be yesterday.
     """
@@ -558,7 +559,8 @@ def today_label(config: Any = None) -> str:
         tz: datetime.tzinfo = ZoneInfo(config.profile.timezone)
     except Exception:  # noqa: BLE001 - not configured or unknown
         tz = datetime.timezone.utc
-    return f"{datetime.datetime.now(tz):%A, %Y-%m-%d}"
+    now = datetime.datetime.now(tz)
+    return f"{now:%A, %Y-%m-%d, %H:%M} ({tz})" if with_time else f"{now:%A, %Y-%m-%d}"
 
 
 def build_tool_files_context(

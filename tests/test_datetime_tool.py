@@ -4,7 +4,7 @@ import pytest
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from unittest.mock import patch
-from universal_agentic_framework.tools.datetime.tool import DateTimeTool, DateTimeInput
+from universal_agentic_framework.tools.datetime.tool import DateTimeTool, DateTimeInput, _parse_time
 
 
 @pytest.fixture
@@ -134,6 +134,15 @@ class TestConvertTimezoneOperation:
         assert "Europe/Berlin" in result
         assert "America/New_York" in result
 
+    @pytest.mark.parametrize("text,expected", [
+        ("14:30", "14:30"), ("09:00", "09:00"), ("2:30 PM", "14:30"), ("3pm", "15:00"), ("3 p.m.", "15:00"),
+        ("12am", "00:00"), ("12 PM", "12:00"), ("15 Uhr", "15:00"), ("15.45 Uhr", "15:45"), ("15:00:00", "15:00"),
+        ("25:00", None), ("13pm", None), ("noonish", None),
+    ])
+    def test_time_formats(self, text, expected):
+        parsed = _parse_time(text)
+        assert (f"{parsed:%H:%M}" if parsed else None) == expected
+
     def test_convert_timezone_invalid_time_format(self, datetime_tool):
         """Test that an unparseable time string returns a helpful error."""
         result = datetime_tool._run(
@@ -250,6 +259,14 @@ class TestDefaultTimezoneUsage:
 
         assert "Europe/Berlin" in result
         assert "Asia/Tokyo" not in result
+
+
+    def test_conversion_without_source_starts_from_the_default_timezone(self):
+        tool = DateTimeTool(default_timezone="Asia/Tokyo")
+        result = tool._run(operation="convert_timezone", time="15:00", timezone="UTC")
+
+        assert "Source: 15:00:00 Asia/Tokyo" in result
+        assert "Target: 06:00:00 UTC" in result
 
 
 class TestTimezoneAccuracy:

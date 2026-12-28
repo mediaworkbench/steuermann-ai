@@ -32,7 +32,7 @@ profile:
   language: "de" # Primary language (ISO 639-1: en, de, fr, es, etc.)
   supported_languages: ["de", "en"] # Languages exposed to the settings UI for this profile
   locale: "de_DE" # Locale for formatting
-  timezone: "Europe/Berlin" # Timezone for timestamps
+  timezone: "Europe/Berlin" # Time zone of "today" in prompts and of the clock tool
 ```
 
 **Required fields:** `name`, `language`

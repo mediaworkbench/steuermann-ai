@@ -97,7 +97,19 @@ def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
         "welcher tag", "what day", "quel jour", "current date",
         "aktuelles datum", "jetzt", "now", "how old", "age",
     ]
-    mentions_datetime = bool(
+    # Always offer the clock tool then: the answering prompt states the local time, but models
+    # convert it to other time zones unreliably.
+    asks_current_time = bool(re.search(
+        r"\bwhat time (?:is (?:it|now|\d)|now\b)|\bwhat time (?:do|have) (?:you|we) (?:have|got)\b"
+        r"|\b(?:what's|what’s|what is|whats|tell me) the (?:current |local |exact )?time(?= *(?:[?!.,]|$|now\b|right\b|in\b|there\b|please\b))"
+        r"|\b(?:current|local) time\b"
+        r"|\bwie spät\b(?= *(?:ist|haben|[?!.,]|$))|\bwie ?viel uhr\b"
+        r"|\b(?:aktuelle|genaue|jetzige)n? (?:uhr)?zeit\b|\bwelche (?:uhr)?zeit (?:ist|haben)\b"
+        r"|\bwie (?:ist|lautet) die uhrzeit\b"
+        r"|\bquelle heure (?:est|il)\b",
+        user_msg_lower,
+    ))
+    mentions_datetime = asks_current_time or bool(
         re.search(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b", user_msg_lower)
         or re.search(r"\b\d{1,2}:\d{2}\b", user_msg_lower)
         or any(re.search(rf"\b{re.escape(k)}\b", user_msg_lower) for k in datetime_keywords)
@@ -314,6 +326,7 @@ def detect_tool_routing_intents(user_msg: str, language: str) -> Dict[str, Any]:
         "search_language": search_language,
         "search_region": search_region,
         "mentions_datetime": mentions_datetime,
+        "asks_current_time": asks_current_time,
         "mentions_calculation": mentions_calculation,
         "mentions_web_search": mentions_web_search,
         "url_in_query": url_in_query,

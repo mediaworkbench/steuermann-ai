@@ -19,8 +19,7 @@ dependencies: []
 config_schema:
   default_timezone:
     type: "string"
-    default: "UTC"
-    description: "Default timezone (e.g., 'Europe/Berlin', 'America/New_York')"
+    description: "Default timezone (e.g., 'Europe/Berlin'); the profile's timezone when not set"
 
 # Permissions required
 permissions:

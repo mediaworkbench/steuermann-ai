@@ -33,6 +33,19 @@ def test_loads_datetime_tool() -> None:
     assert "datetime_tool" in registry.tools
 
 
+@pytest.mark.parametrize("entry_config,expected", [
+    ({}, "Europe/Berlin"),
+    ({"config": {"default_timezone": "Asia/Tokyo"}}, "Asia/Tokyo"),
+])
+def test_clock_uses_the_profile_timezone_unless_configured(entry_config, expected) -> None:
+    entry = {"name": "datetime_tool", "path": "universal_agentic_framework/tools/datetime", **entry_config}
+    registry = ToolRegistry({"tools": [entry]}, base_dir=_repo_root(), profile_timezone="Europe/Berlin")
+
+    registry.discover_and_load()
+
+    assert registry.tools["datetime_tool"].default_timezone == expected
+
+
 def _write_mcp_manifest(tmp_path: Path, *, server_url: str = "http://localhost:9999") -> Path:
     """Create a temporary ``type: mcp_server`` tool manifest and return its dir."""
     tool_dir = tmp_path / "temp_mcp"
