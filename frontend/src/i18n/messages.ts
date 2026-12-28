@@ -779,6 +779,9 @@ export type Messages = {
     dailyTokenConsumption: string;
     requestLatencyAnalysisMs: string;
     requestsByStatus: string;
+    statusSuccess: string;
+    statusCancelled: string;
+    statusError: string;
     noRequestData: string;
     tokenUsage: string;
     noTokenUsageData: string;
@@ -1663,6 +1666,9 @@ export const messages: Record<Locale, Messages> = {
       dailyTokenConsumption: "Daily Token Consumption",
       requestLatencyAnalysisMs: "Request Latency Analysis (ms)",
       requestsByStatus: "Requests by Status",
+      statusSuccess: "Answered",
+      statusCancelled: "Stopped",
+      statusError: "Failed",
       noRequestData: "No request data available",
       tokenUsage: "Token Usage",
       noTokenUsageData: "No token usage data available",
@@ -2545,6 +2551,9 @@ export const messages: Record<Locale, Messages> = {
       dailyTokenConsumption: "Täglicher Token-Verbrauch",
       requestLatencyAnalysisMs: "Anfrage-Latenzanalyse (ms)",
       requestsByStatus: "Anfragen nach Status",
+      statusSuccess: "Beantwortet",
+      statusCancelled: "Gestoppt",
+      statusError: "Fehlgeschlagen",
       noRequestData: "Keine Anfragedaten verfügbar",
       tokenUsage: "Token-Nutzung",
       noTokenUsageData: "Keine Token-Nutzungsdaten verfügbar",

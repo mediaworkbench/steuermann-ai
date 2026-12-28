@@ -10,13 +10,11 @@ interface RequestsChartProps {
   data: Record<string, number>;
 }
 
-const COLORS = [
-  "var(--chart-green)",
-  "var(--chart-amber)",
-  "var(--chart-red)",
-  "var(--chart-indigo)",
-  "var(--chart-violet)",
-];
+const STATUSES: Record<string, { label: string; color: string }> = {
+  success: { label: "charts.statusSuccess", color: "var(--chart-green)" },
+  cancelled: { label: "charts.statusCancelled", color: "var(--chart-amber)" },
+  error: { label: "charts.statusError", color: "var(--chart-red)" },
+};
 
 export function RequestsChart({ data }: RequestsChartProps) {
   const { t, formatNumber } = useI18n();
@@ -28,8 +26,9 @@ export function RequestsChart({ data }: RequestsChartProps) {
     );
   }
 
-  const chartData = Object.entries(data).map(([name, value]) => ({
-    name,
+  const chartData = Object.entries(data).map(([status, value]) => ({
+    name: STATUSES[status] ? t(STATUSES[status].label) : status,
+    color: STATUSES[status]?.color ?? "var(--chart-indigo)",
     value: typeof value === "number" ? Math.round(value) : 0,
   }));
 
@@ -50,8 +49,8 @@ export function RequestsChart({ data }: RequestsChartProps) {
             fill="var(--chart-indigo)"
             dataKey="value"
           >
-            {chartData.map((_, index) => (
-              <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+            {chartData.map((entry) => (
+              <Cell key={entry.name} fill={entry.color} />
             ))}
           </Pie>
           <Tooltip formatter={(value) => (typeof value === "number" ? formatNumber(value) : value)} />

@@ -83,3 +83,25 @@ def test_directive_in_middle_not_at_end_returns_none():
     # A second line after the directive means $ won't match
     msg = "Reply with exactly: MIDDLE\nBut also do this."
     assert _extract_exact_reply_directive(msg) is None
+
+
+# ── A requirement for the answer is not the answer ────────────────────
+
+@pytest.mark.parametrize("message", [
+    "Explain photosynthesis. Respond with exactly three sentences.",
+    "Summarize this and reply with exactly 5 bullet points",
+    "Respond with exactly one word: is Berlin in Germany?",
+    "Erkläre, was ein Vulkan ist. Antworte genau mit zwei Sätzen.",
+    "Reply with exactly three lines, don't use the word 'very'",
+])
+def test_length_and_format_requirements_are_no_literal_reply(message):
+    assert _extract_exact_reply_directive(message) is None
+
+
+@pytest.mark.parametrize("message,expected", [
+    ('Respond with exactly "PONG"', "PONG"),
+    ("Antworte genau mit „Alles klar“", "Alles klar"),
+    ("Antworte genau mit: „Alles klar“", "Alles klar"),
+])
+def test_quoted_reply_needs_no_colon(message, expected):
+    assert _extract_exact_reply_directive(message) == expected

@@ -558,3 +558,32 @@ def test_context_document_budget_ratio_cap_headroom_and_floor() -> None:
     assert budget(cfg(context_documents_ratio=0.5, response_reserve_ratio=0.15), {}, 9000) == 4927
     # A crowded window never drops below the old fixed total.
     assert budget(cfg(context_documents_ratio=0.5, response_reserve_ratio=0.15), {}, 15000) == 3000
+
+
+def _failed_answer(monkeypatch, language: str, message: str) -> str:
+    class _OfflineModel:
+        def invoke(self, messages):
+            import httpx
+            import openai
+
+            raise openai.APIConnectionError(request=httpx.Request("POST", "http://offline/v1"))
+
+    monkeypatch.setattr(graph_builder, "load_core_config", _fake_config)
+    monkeypatch.setattr(graph_builder, "get_model", lambda config, language, preferred_model=None: _OfflineModel())
+    state = {"messages": [{"role": "user", "content": message}], "language": language}
+    return graph_builder.node_generate_response(state)["messages"][-1]["content"]
+
+
+def test_model_failure_is_reported_in_the_users_language(monkeypatch) -> None:
+    assert _failed_answer(monkeypatch, "de", "Hallo").startswith("Das KI-Modell ist gerade nicht erreichbar.")
+    assert _failed_answer(monkeypatch, "en", "Hello").startswith("The AI model is currently unavailable.")
+
+
+def test_model_failure_is_not_hidden_by_an_exact_reply_request(monkeypatch) -> None:
+    assert _failed_answer(monkeypatch, "en", "Reply with exactly: PONG").startswith("The AI model is currently")
+
+
+def test_failure_messages_exist_in_both_languages() -> None:
+    from universal_agentic_framework.orchestration.respond.failures import _MESSAGES
+
+    assert _MESSAGES["de"].keys() == _MESSAGES["en"].keys()

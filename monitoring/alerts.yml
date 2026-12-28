@@ -13,14 +13,19 @@ groups:
           description: Prometheus cannot scrape langgraph:8000 for at least 2 minutes.
 
       - alert: HighErrorRate
-        expr: sum(rate(langgraph_requests_total{status="error"}[5m])) / clamp_min(sum(rate(langgraph_requests_total[5m])), 1) > 0.1
+        # Plain ratio plus a minimum count: installations often see far less than one request
+        # per second, and a single failure must not raise an alert.
+        expr: >
+          sum(rate(langgraph_requests_total{status="error"}[15m])) /
+          sum(rate(langgraph_requests_total[15m])) > 0.1
+          and sum(increase(langgraph_requests_total{status="error"}[15m])) > 2
         for: 5m
         labels:
           severity: warning
           service: langgraph
         annotations:
           summary: High request error rate
-          description: Error rate is above 10% for the last 5 minutes.
+          description: More than 10% of the requests failed in the last 15 minutes.
 
       - alert: P95LatencyHigh
         expr: histogram_quantile(0.95, sum(rate(langgraph_request_duration_seconds_bucket[5m])) by (le)) > 60
@@ -33,7 +38,10 @@ groups:
           description: P95 request latency exceeded 60 seconds for 5 minutes.
 
       - alert: NoSuccessfulRequests
-        expr: sum(rate(langgraph_requests_total{status="success"}[10m])) == 0 and sum(rate(langgraph_requests_total[10m])) > 0
+        # "unless" also holds when nothing has succeeded since the start (no such series yet).
+        expr: >
+          sum(rate(langgraph_requests_total{status="error"}[10m])) > 0
+          unless sum(rate(langgraph_requests_total{status="success"}[10m])) > 0
         for: 10m
         labels:
           severity: critical
@@ -41,6 +49,22 @@ groups:
         annotations:
           summary: No successful requests
           description: Requests are arriving but none succeeded for 10 minutes.
+
+      # A model failure is answered with a message, so the request itself counts as a success.
+      - alert: ModelCallsFailing
+        expr: >
+          sum(rate(langgraph_llm_calls_total{status!~"success|context_window_exceeded"}[15m])) /
+          sum(rate(langgraph_llm_calls_total[15m])) > 0.5
+          and sum(increase(langgraph_llm_calls_total{status!~"success|context_window_exceeded"}[15m])) > 2
+        for: 5m
+        labels:
+          severity: critical
+          service: langgraph
+        annotations:
+          summary: The language model does not answer
+          description: >
+            More than half of the model calls failed in the last 15 minutes.
+            Check that the LLM provider is running and reachable.
 
       - alert: DailyTokenUsageHigh
         expr: sum(increase(langgraph_tokens_used_total[24h])) > 1000000
@@ -54,8 +78,9 @@ groups:
 
       - alert: MemoryLoadErrorRateHigh
         expr: >
-          sum(rate(langgraph_memory_operations_total{status="error"}[5m])) /
-          clamp_min(sum(rate(langgraph_memory_operations_total[5m])), 1) > 0.1
+          sum(rate(langgraph_memory_operations_total{status="error"}[15m])) /
+          sum(rate(langgraph_memory_operations_total[15m])) > 0.1
+          and sum(increase(langgraph_memory_operations_total{status="error"}[15m])) > 2
         for: 5m
         labels:
           severity: warning
@@ -63,7 +88,7 @@ groups:
         annotations:
           summary: High memory load error rate
           description: >
-            More than 10% of memory operations are failing over the last 5 minutes.
+            More than 10% of memory operations failed in the last 15 minutes.
             Check Qdrant availability and Mem0 initialization logs (see monitoring.md
             for triage steps).
 

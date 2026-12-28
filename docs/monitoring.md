@@ -78,7 +78,7 @@ Note: Prometheus metric label key is `profile_name`. The value is the active `PR
 ### Graph Execution Metrics
 
 ```promql
-# Total graph invocations by status
+# Total graph invocations by status (success, error, cancelled = stopped by the user)
 langgraph_requests_total{profile_name="starter", status="success"}
 
 # Request duration histogram
@@ -320,14 +320,17 @@ service to `docker-compose.yml` with a receiver configuration.
 | Alert | Condition | Severity |
 | --- | --- | --- |
 | `LangGraphTargetDown` | LangGraph unreachable for 2+ minutes | critical |
-| `HighErrorRate` | Error rate >10% over 5 minutes | warning |
+| `HighErrorRate` | More than 10% of requests failed in 15 minutes, at least 3 | warning |
 | `P95LatencyHigh` | p95 latency >60s for 5 minutes (local models routinely take 10–30s) | warning |
 | `NoSuccessfulRequests` | All requests fail for 10 minutes | critical |
+| `ModelCallsFailing` | More than half of the model calls failed in 15 minutes, at least 3 | critical |
 | `DailyTokenUsageHigh` | >1M tokens in 24 hours | warning |
-| `MemoryLoadErrorRateHigh` | Memory load error rate >10% over 5 minutes | warning |
+| `MemoryLoadErrorRateHigh` | More than 10% of memory operations failed in 15 minutes, at least 3 | warning |
 | `MemoryQualityScoreLow` | Average importance score <0.3 for 10 minutes | warning |
 | `FeedbackCoverageLow` | <5% of retrieved memories rated over 30 minutes | warning |
 | `MemoryRatingCoverageLow` | <10% of retrieved memories carry a prior rating for 1 hour | warning |
+
+`monitoring/alerts_test.yml` simulates outages for these rules; the command to run it is in the file.
 
 Check active alerts: [Prometheus alerts](http://localhost:9090/alerts)
 
@@ -489,6 +492,7 @@ Defined in `monitoring/alerts.yml`:
 | `HighErrorRate` | warning | Availability |
 | `P95LatencyHigh` | warning | Latency |
 | `NoSuccessfulRequests` | critical | Availability |
+| `ModelCallsFailing` | critical | Availability (LLM provider) |
 | `DailyTokenUsageHigh` | warning | Saturation/cost |
 | `MemoryLoadErrorRateHigh` | warning | Availability (memory) |
 | `MemoryQualityScoreLow` | warning | Quality (memory) |

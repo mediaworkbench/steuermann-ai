@@ -6,6 +6,11 @@
 - fix: answers about uploaded files and web pages are no longer generated twice because of phrases such as "the document you provided"; German refusals ("Ich kann das Dokument nicht öffnen") are now noticed and retried.
 - security: the `steuermann` command no longer shows passwords and API keys in its output, for example in `config show`.
 - fix: `steuermann config set` and `config unset` change only the given setting; they used to delete all comments in the profile's `core.yaml`.
+- fix: requests such as "Respond with exactly three sentences" are answered; the answer used to be replaced by the words "three sentences".
+- fix: all memories looked up for a question reach the model; only the first five did, although the chat listed all of them as used.
+- fix: messages about an unreachable or overloaded model appear in German when the chat is in German.
+- fix: the alerts for failing requests and memory errors also work with few requests, stopped answers no longer count as errors, and a new alert reports a model that doesn't answer.
+- fix: the chart of requests by status uses fixed colors and translated names, and the assistant service reports its real version.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates

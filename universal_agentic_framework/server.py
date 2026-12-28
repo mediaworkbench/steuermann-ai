@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import generate_latest, REGISTRY, CONTENT_TYPE_LATEST
 from fastapi.responses import Response, StreamingResponse
 
+from backend.version import get_framework_version
 from universal_agentic_framework.config import get_active_profile_id, load_core_config
 from universal_agentic_framework.orchestration.graph_builder import build_graph, GraphState
 from universal_agentic_framework.orchestration.checkpointing import (
@@ -83,7 +84,7 @@ def _start_heartbeat():
 app = FastAPI(
     title="LangGraph Orchestration Server",
     description="HTTP wrapper for Steuermann graph execution",
-    version="1.0.0",
+    version=get_framework_version(),
     lifespan=_lifespan,
 )
 
@@ -191,7 +192,10 @@ async def _cleanup_ephemeral_thread(thread_id: str) -> None:
         )
 
 # Initialize system info metrics
-initialize_system_info(version="1.0.0", environment="production")
+initialize_system_info(
+    version=get_framework_version(),
+    environment="production",
+)
 logger.info("LangGraph server initialized", profile=CONFIG.profile.name)
 
 def probe_embedding_provider_nonfatal(config: Any) -> bool:

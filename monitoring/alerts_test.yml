@@ -1,0 +1,44 @@
+# Simulated outages for alerts.yml, at the request rate of a small installation. Run with:
+#   docker run --rm -v "$PWD/monitoring:/m:ro" -w /m --entrypoint promtool prom/prometheus test rules alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+tests:
+  - name: one request per minute, all fail after a good start
+    interval: 1m
+    input_series:
+      - {series: 'langgraph_requests_total{status="success"}', values: '20+0x60'}
+      - {series: 'langgraph_requests_total{status="error"}', values: '0+1x60'}
+      - {series: 'langgraph_memory_operations_total{status="success"}', values: '20+0x60'}
+      - {series: 'langgraph_memory_operations_total{status="error"}', values: '0+1x60'}
+      - {series: 'langgraph_llm_calls_total{status="success"}', values: '20+0x60'}
+      - {series: 'langgraph_llm_calls_total{status="service_unavailable"}', values: '0+1x60'}
+    promql_expr_test: &outage
+      - expr: count by (alertname) (ALERTS{alertstate="firing", alertname=~"HighErrorRate|NoSuccessfulRequests|ModelCallsFailing|MemoryLoadErrorRateHigh"})
+        eval_time: 40m
+        exp_samples:
+          - {labels: '{alertname="HighErrorRate"}', value: 1}
+          - {labels: '{alertname="NoSuccessfulRequests"}', value: 1}
+          - {labels: '{alertname="ModelCallsFailing"}', value: 1}
+          - {labels: '{alertname="MemoryLoadErrorRateHigh"}', value: 1}
+
+  - name: nothing has worked since the start
+    interval: 1m
+    input_series:
+      - {series: 'langgraph_requests_total{status="error"}', values: '0+1x60'}
+      - {series: 'langgraph_memory_operations_total{status="error"}', values: '0+1x60'}
+      - {series: 'langgraph_llm_calls_total{status="service_unavailable"}', values: '0+1x60'}
+    promql_expr_test: *outage
+
+  - name: a single failure, stopped answers and an idle system raise no alert
+    interval: 1m
+    input_series:
+      - {series: 'langgraph_requests_total{status="success"}', values: '0+0x60'}
+      - {series: 'langgraph_requests_total{status="error"}', values: '0x10 1x50'}
+      - {series: 'langgraph_requests_total{status="cancelled"}', values: '0+1x60'}
+      - {series: 'langgraph_memory_operations_total{status="error"}', values: '0x10 1x50'}
+      - {series: 'langgraph_llm_calls_total{status="service_unavailable"}', values: '0x10 1x50'}
+      - {series: 'langgraph_llm_calls_total{status="context_window_exceeded"}', values: '0+1x60'}
+    promql_expr_test: &quiet
+      - {expr: 'count(ALERTS{alertstate="firing"})', eval_time: 18m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertstate="firing"})', eval_time: 25m, exp_samples: []}
+      - {expr: 'count(ALERTS{alertstate="firing"})', eval_time: 55m, exp_samples: []}

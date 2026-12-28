@@ -77,6 +77,7 @@ from universal_agentic_framework.orchestration.respond.text_cleanup import (
     extract_urls,
     filter_untrusted_urls,
 )
+from universal_agentic_framework.orchestration.respond.failures import llm_failure_message
 from universal_agentic_framework.orchestration.respond.prompt_builder import (
     build_tool_results_block,
     select_synthesis_instruction,
@@ -1940,6 +1941,7 @@ def node_generate_response(state: GraphState) -> GraphState:
     with track_node_execution(profile_name, "respond"):
         _usage_meta: Optional[dict] = None
         _finish_reason: Optional[str] = None
+        llm_failed = False
         try:
             (
                 response_text, provider, model_name, active_model, _usage_meta, _finish_reason,
@@ -1975,20 +1977,13 @@ def node_generate_response(state: GraphState) -> GraphState:
             )
             provider = e.provider
             model_name = e.model_name
-            if error_type == "context_window_exceeded":
-                response_text = "The request is too long for this model. Please shorten your message or start a new conversation."
-            elif error_type == "rate_limit":
-                response_text = "The model is temporarily unavailable due to rate limits. Please try again in a moment."
-            elif error_type == "auth_error":
-                response_text = "There is a configuration error with the AI provider. Please contact the administrator."
-            elif error_type == "service_unavailable":
-                response_text = "The AI model is currently unavailable. Please try again shortly."
-            else:
-                response_text = f"LLM Error: {str(e)[:100]}"
+            response_text = llm_failure_message(error_type, str(e), lang)
+            llm_failed = True
         except Exception as e:
             track_llm_call(profile_name, provider, model_name, "error")
             logger.error("LLM call failed", error=str(e), exc_info=True, provider=provider, model_name=model_name)
-            response_text = f"LLM Error: {str(e)[:100]}"
+            response_text = llm_failure_message("error", str(e), lang)
+            llm_failed = True
 
         # Sanitize model output. Inline reasoning (<think>…) is shown via the stream's
         # thinking events; it must not enter the checkpointed history (re-sent to the model
@@ -2049,7 +2044,7 @@ def node_generate_response(state: GraphState) -> GraphState:
 
         # Honor strict literal-response directives when explicitly requested.
         exact_reply = extract_exact_reply_directive(user_msg)
-        if exact_reply and response_text != exact_reply:
+        if exact_reply and not llm_failed and response_text != exact_reply:
             logger.info(
                 "Enforcing exact reply directive",
                 requested=exact_reply,

@@ -78,12 +78,13 @@ def select_synthesis_instruction(
 
 
 def build_memory_context_block(loaded_memory: Any, web_tools_used: bool) -> str:
-    """Render the PAST CONTEXT section from loaded memories (low-priority when web tools ran)."""
+    """Render the PAST CONTEXT section (low-priority when web tools ran). Every loaded memory goes
+    in: the load node already applied the configured limits, and the UI lists all of them as used."""
     if not loaded_memory:
         return ""
     memory_context = "\n\n".join(
         f"[Memory]\n{mem.text if hasattr(mem, 'text') else mem.get('text', '')}"
-        for mem in loaded_memory[:5]
+        for mem in loaded_memory
     )
     if web_tools_used:
         return (

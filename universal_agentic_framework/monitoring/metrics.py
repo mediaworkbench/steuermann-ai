@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from typing import Any, Generator
+import asyncio
 import time
 from prometheus_client import Counter, Histogram, Gauge, Info
 
@@ -10,7 +11,7 @@ from prometheus_client import Counter, Histogram, Gauge, Info
 GRAPH_REQUESTS_TOTAL = Counter(
     "langgraph_requests_total",
     "Total number of graph invocations",
-    ["profile_name", "status"],  # status: success, error
+    ["profile_name", "status"],  # status: success, error, cancelled (stopped by the user)
 )
 
 GRAPH_REQUEST_DURATION = Histogram(
@@ -172,6 +173,11 @@ def track_graph_request(profile_name: str) -> Generator[dict[str, Any], None, No
     
     try:
         yield ctx
+    except (GeneratorExit, asyncio.CancelledError):
+        # The user pressed Stop or left; without this every stopped answer counts as an error.
+        if ctx["status"] == "error":
+            ctx["status"] = "cancelled"
+        raise
     finally:
         duration = time.time() - start_time
         GRAPH_REQUEST_DURATION.labels(profile_name=profile_name).observe(duration)
