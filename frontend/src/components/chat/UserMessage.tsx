@@ -6,6 +6,7 @@ import { ChatMessageShell } from "@/components/product/ChatMessageShell";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Textarea } from "@/components/ui/textarea";
+import { useCopyText } from "@/hooks/useCopyText";
 import { useI18n } from "@/hooks/useI18n";
 import type { Message } from "@/lib/types";
 
@@ -21,7 +22,7 @@ export function UserMessage({ message, index, onEdit, loading }: UserMessageProp
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(message.content);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyText();
   const editRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -37,10 +38,8 @@ export function UserMessage({ message, index, onEdit, loading }: UserMessageProp
   }, [editing]);
 
   const handleCopy = useCallback(() => {
-    navigator.clipboard?.writeText(message.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }, [message.content]);
+    void copy(message.content);
+  }, [copy, message.content]);
 
   const handleSubmitEdit = () => {
     const trimmed = editValue.trim();

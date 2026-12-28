@@ -39,7 +39,7 @@ describe("ChangePasswordScreen", () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: false,
       status: 401,
-      json: async () => ({ detail: "Current password is incorrect" }),
+      json: async () => ({ detail: { code: "wrong_current_password", message: "x" } }),
     });
     render(<ChangePasswordScreen />);
     fireEvent.change(screen.getByLabelText(/current/i), { target: { value: "wrong-pass" } });
@@ -48,6 +48,18 @@ describe("ChangePasswordScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: /change password/i }));
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/current password is incorrect/i));
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  test("explains a lost connection", async () => {
+    (global.fetch as jest.Mock).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    render(<ChangePasswordScreen />);
+    fireEvent.change(screen.getByLabelText(/current/i), { target: { value: "temp-pass" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "brand-new-pass" } });
+    fireEvent.change(screen.getByLabelText(/confirm/i), { target: { value: "brand-new-pass" } });
+    fireEvent.click(screen.getByRole("button", { name: /change password/i }));
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/no connection/i));
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 

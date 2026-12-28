@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { exportConversation } from "@/lib/api";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
 
 interface ExportDialogProps {
   conversationId: string;
@@ -43,11 +44,6 @@ export function ExportDialog({
     setError(null);
     try {
       const data = await exportConversation(conversationId, format, locale);
-      if (!data) {
-        setError(t("exportDialog.exportFailedNoData"));
-        return;
-      }
-
       const content =
         typeof data === "string" ? data : JSON.stringify(data, null, 2);
       const mimeType =
@@ -68,9 +64,8 @@ export function ExportDialog({
         description: filename,
       });
       onClose();
-    } catch {
-      setError(t("exportDialog.exportFailedTryAgain"));
-      toast.error(t("exportDialog.exportFailed"));
+    } catch (reason) {
+      setError(`${t("exportDialog.exportFailed")}. ${describeError(reason, t)}`);
     } finally {
       setExporting(false);
     }
@@ -112,7 +107,7 @@ export function ExportDialog({
         </div>
 
         {error && (
-          <p className="px-2 text-xs text-destructive">{error}</p>
+          <p role="alert" className="px-2 text-xs text-destructive">{error}</p>
         )}
 
         <AlertDialogFooter>

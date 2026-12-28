@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useI18n } from "@/hooks/useI18n";
 import { hardNavigate } from "@/lib/navigation";
+import { describeError, responseError } from "@/lib/requestErrors";
 
 const MIN_LENGTH = 8;
 
@@ -44,16 +45,19 @@ export function ChangePasswordScreen() {
       });
 
       if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
-        setError(
-          payload?.detail === "Current password is incorrect"
-            ? t("changePassword.wrongCurrent")
-            : payload?.detail || t("changePassword.failed"),
-        );
+        const reason = await responseError(response);
+        if (reason.status === 401 && !reason.code) {
+          // The login has ended in the meantime.
+          hardNavigate("/login");
+          return;
+        }
+        setError(describeError(reason, t));
         return;
       }
 
       hardNavigate("/");
+    } catch (reason) {
+      setError(describeError(reason, t));
     } finally {
       setSubmitting(false);
     }

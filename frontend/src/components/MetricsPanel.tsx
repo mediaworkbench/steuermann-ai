@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState } from "react";
 import { Check, ChevronDown, CircleDollarSign, Copy, RefreshCw, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { MessageMetrics } from "@/lib/types";
+import { useCopyText } from "@/hooks/useCopyText";
 import { useI18n } from "@/hooks/useI18n";
 
 interface MetricsPanelProps {
@@ -27,8 +28,7 @@ export function MetricsPanel({
 }: MetricsPanelProps) {
   const { t, formatNumber } = useI18n();
   const [expanded, setExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { copied, copy } = useCopyText();
 
   const totalTokens =
     (metrics?.input_tokens ?? 0) + (metrics?.output_tokens ?? 0);
@@ -41,24 +41,6 @@ export function MetricsPanel({
       ? (metrics.output_tokens / metrics.response_time_ms) * 1000
       : null;
   const tpsDisplay = tps == null ? null : tps >= 100 ? String(Math.round(tps)) : tps.toFixed(1);
-
-  const handleCopy = useCallback(() => {
-    const doCopy = () => {
-      setCopied(true);
-      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
-      copyTimeoutRef.current = setTimeout(() => setCopied(false), 1500);
-    };
-
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(messageContent).then(doCopy).catch(() => {
-        fallbackCopy(messageContent);
-        doCopy();
-      });
-    } else {
-      fallbackCopy(messageContent);
-      doCopy();
-    }
-  }, [messageContent]);
 
   return (
     <div className="mt-2 ml-1 w-full">
@@ -101,7 +83,7 @@ export function MetricsPanel({
         <div className="flex items-center gap-0.5">
           <Button
             type="button"
-            onClick={handleCopy}
+            onClick={() => void copy(messageContent)}
             variant="ghost"
             size="sm"
             className={`h-8 w-8 p-0 rounded transition-colors ${
@@ -209,18 +191,4 @@ function MetricCell({ label, value }: { label: string; value: string }) {
       <span className="text-foreground font-semibold">{value}</span>
     </div>
   );
-}
-
-function fallbackCopy(text: string) {
-  const ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.cssText = "position:fixed;opacity:0";
-  document.body.appendChild(ta);
-  ta.select();
-  try {
-    document.execCommand("copy");
-  } catch {
-    // silently fail
-  }
-  document.body.removeChild(ta);
 }

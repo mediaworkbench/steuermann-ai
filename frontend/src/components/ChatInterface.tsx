@@ -81,6 +81,8 @@ export function ChatInterface() {
 
   const {
     attachments,
+    attachmentsStatus,
+    reloadAttachments,
     uploadingAttachment,
     addAttachment,
     handleAttachmentUpload: _handleAttachmentUpload,
@@ -361,11 +363,18 @@ export function ChatInterface() {
     return true;
   }
 
+  /** False while the chat's files are unknown: the model would answer without them. */
+  const filesReady = useCallback((): boolean => {
+    if (attachmentsStatus === "error") toast.error(t("chat.attachmentsLoadFailed"));
+    return attachmentsStatus === "ready";
+  }, [attachmentsStatus, t]);
+
   async function handleSend() {
     if (!input.trim()) return;
     if (!fitsLimits(input)) return;
     // The file must be stored first, or the question would go out without it.
-    if (uploadingAttachment || historyStatus !== "ready") return;
+    // Files that couldn't be loaded are reported right above the message box.
+    if (uploadingAttachment || historyStatus !== "ready" || attachmentsStatus !== "ready") return;
     // Block new sends while the chat provider is unreachable (covers Enter-to-send;
     // the composer's send button is already disabled). Queueing during an active
     // stream is still allowed.
@@ -385,7 +394,7 @@ export function ChatInterface() {
   }
 
   const handleRegenerate = useCallback(async () => {
-    if (streamBusy) return;
+    if (streamBusy || !filesReady()) return;
     if (!(await flushActiveDocBeforeSend())) return;
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === "user") {
@@ -394,11 +403,11 @@ export function ChatInterface() {
         return;
       }
     }
-  }, [messages, sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy, followOwnSend]);
+  }, [messages, sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy, followOwnSend, filesReady]);
 
   /** False = not sent, so the edit field stays open with the text. */
   function handleEditAndResend(index: number, newContent: string): boolean {
-    if (streamBusy || !fitsLimits(newContent)) return false;
+    if (streamBusy || !fitsLimits(newContent) || !filesReady()) return false;
     void flushActiveDocBeforeSend().then((saved) => {
       if (!saved) return;
       followOwnSend();
@@ -585,6 +594,8 @@ export function ChatInterface() {
             loading={loading}
             queueFull={queueFull}
             attachments={attachments}
+            attachmentsStatus={attachmentsStatus}
+            onRetryAttachments={reloadAttachments}
             uploadingAttachment={uploadingAttachment}
             historyReady={historyStatus === "ready"}
             onAttachmentUpload={handleAttachmentUpload}

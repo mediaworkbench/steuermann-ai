@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { useI18n } from "@/hooks/useI18n";
 import { useTheme } from "@/hooks/useTheme";
+import { describeError } from "@/lib/requestErrors";
 import { Button } from "@/components/ui/button";
 import { DangerConfirmDialog } from "@/components/product/DangerConfirmDialog";
 import { DangerOptionsList } from "@/components/product/DangerOptionsList";
@@ -158,11 +159,12 @@ export function SettingsPanel({ settings, loading, onSave, onConversationsDelete
       if (result.status === "ok") {
         toast.success(t("settingsPanel.myDataResetSuccess"));
       } else {
-        toast.warning(t("settingsPanel.myDataResetFailed"), { description: result.errors.join(", ") });
+        console.error("reset_my_data failed", result.errors);
+        toast.error(t("settingsPanel.myDataResetFailed"), { description: t("requestErrors.serverProblem") });
       }
     } catch (err) {
       console.error("reset_my_data failed", err);
-      toast.error(t("settingsPanel.myDataResetFailed"));
+      toast.error(t("settingsPanel.myDataResetFailed"), { description: describeError(err, t) });
     } finally {
       setMyDataResetting(false);
       // Also after a failure: part of the data may be gone.

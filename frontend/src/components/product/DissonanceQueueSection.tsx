@@ -12,6 +12,8 @@ import {
   type DreamConflictChoice,
 } from "@/lib/api";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
+import { LoadError } from "./LoadError";
 
 const CHOICES: DreamConflictChoice[] = ["keep_old", "accept_new", "depends"];
 const CHOICE_LABEL: Record<DreamConflictChoice, "keepOld" | "acceptNew" | "dependsLabel"> = {
@@ -30,18 +32,20 @@ export function DissonanceQueueSection() {
   const { t } = useI18n();
   const [conflicts, setConflicts] = useState<DreamConflict[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       setConflicts(await fetchDreamConflicts());
-    } catch {
-      toast.error(t("dreaming.loadError"));
+    } catch (error) {
+      setLoadError(error);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -54,8 +58,8 @@ export function DissonanceQueueSection() {
         const settled = [conflictId, ...(await resolveDreamConflict(conflictId, choice))];
         setConflicts((prev) => prev.filter((c) => !settled.includes(c.conflict_id)));
         toast.success(t("dreaming.actionSuccess"));
-      } catch {
-        toast.error(t("dreaming.actionFailed"));
+      } catch (error) {
+        toast.error(t("dreaming.actionFailed"), { description: describeError(error, t) });
       } finally {
         setBusy(null);
       }
@@ -75,6 +79,8 @@ export function DissonanceQueueSection() {
       <CardContent className="space-y-4">
         {loading ? (
           <p className="text-sm text-muted-foreground">{t("dreaming.refresh")}…</p>
+        ) : loadError ? (
+          <LoadError message={describeError(loadError, t)} onRetry={() => void load()} />
         ) : conflicts.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("dreaming.conflictsEmpty")}</p>
         ) : (

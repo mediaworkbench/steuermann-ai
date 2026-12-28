@@ -6,6 +6,7 @@ import { Check, Copy, FileText } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { SortableHeader, type DataTableFeatures } from "@/components/ui/data-table"
+import { useCopyText } from "@/hooks/useCopyText"
 import { useI18n } from "@/hooks/useI18n"
 import type { RagSearchHit } from "@/lib/api"
 
@@ -70,23 +71,13 @@ function TextCell({ text, query }: { text: string; query: string }) {
 
 function CopyCell({ text }: { text: string }) {
   const { t } = useI18n()
-  const [copied, setCopied] = useState(false)
-
-  async function copyText() {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      /* no-op */
-    }
-  }
+  const { copied, copy } = useCopyText()
 
   return (
     <Button
       variant="ghost"
       size="icon-sm"
-      onClick={copyText}
+      onClick={() => void copy(text)}
       className="text-muted-foreground hover:text-primary"
       aria-label={t("common.copy")}
     >

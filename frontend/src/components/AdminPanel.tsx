@@ -25,6 +25,7 @@ import {
   type SystemConfig,
 } from "@/lib/api";
 import { useI18n } from "@/hooks/useI18n";
+import { copyText } from "@/lib/clipboard";
 import { describeError } from "@/lib/requestErrors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -117,7 +118,7 @@ export function AdminPanel({ settings, loading, onSave, onConversationsDeleted }
   }, [loadCapabilities]);
 
   const handleCopyDiagnostics = useCallback(async () => {
-    if (capabilities.length === 0 || typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+    if (capabilities.length === 0) {
       toast.error(t("settingsPanel.copyDiagnosticsFailed"));
       return;
     }
@@ -144,10 +145,11 @@ export function AdminPanel({ settings, loading, onSave, onConversationsDeleted }
         ].join("\t")
       );
       const ttlLine = `probe_ttl_seconds\t${probeTtlSeconds ?? ""}`;
-      await navigator.clipboard.writeText([ttlLine, header, ...rows].join("\n"));
-      toast.success(t("settingsPanel.copyDiagnosticsSuccess"));
-    } catch {
-      toast.error(t("settingsPanel.copyDiagnosticsFailed"));
+      if (await copyText([ttlLine, header, ...rows].join("\n"))) {
+        toast.success(t("settingsPanel.copyDiagnosticsSuccess"));
+      } else {
+        toast.error(t("settingsPanel.copyDiagnosticsFailed"));
+      }
     } finally {
       setCopyingDiagnostics(false);
     }

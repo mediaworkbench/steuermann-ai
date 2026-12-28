@@ -741,6 +741,13 @@ sessions rather than waiting for the 7-day token to expire. `SESSION_EPOCH` (the
 deployment-scoped equivalent for forcing a global re-login on redeploy; rotating `AUTH_SESSION_SECRET`
 achieves the same with no config.
 
+**Access from other devices.** The app can be opened at `http://<address of this computer>:3000`. The
+session cookie is marked `Secure` whenever the app is opened over HTTPS (detected from
+`X-Forwarded-Proto` or the browser's `Origin`), so no setting is needed behind a TLS proxy. Over plain
+HTTP, the password and the session cookie travel unencrypted: only do this in a network you trust, and
+put a proxy with HTTPS in front of the app otherwise. An HTTPS login can't be replaced by a plain HTTP
+login on the same host name while its cookie is still stored; use one of the two addresses.
+
 LLM capability probing defaults to enabled. Use `LLM_CAPABILITY_PROBE_ENABLED=false` to disable probing globally, or `LLM_CAPABILITY_PROBE_ON_STARTUP=false` to keep probing enabled but skip the automatic startup probe. Results count for `LLM_CAPABILITY_PROBE_TTL_SECONDS` (default 3600); for models set to `native`, FastAPI renews them at half that time. A model that wrote raw control tokens in a real answer stays on `structured` until the next start.
 
 **Chat/Workspace notes:**

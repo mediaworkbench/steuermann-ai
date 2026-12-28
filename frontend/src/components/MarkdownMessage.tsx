@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -9,6 +9,7 @@ import { Highlight, themes } from "prism-react-renderer";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
+import { useCopyText } from "@/hooks/useCopyText";
 import { useI18n } from "@/hooks/useI18n";
 import { useTheme } from "@/hooks/useTheme";
 import { linkFootnotes, normalizeMath } from "@/lib/markdown";
@@ -18,18 +19,8 @@ import type { Source } from "@/lib/types";
 function CodeBlock({ code, language }: { code: string; language: string }) {
   const { t } = useI18n();
   const { effectiveTheme } = useTheme();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyText();
   const theme = effectiveTheme === "dark" ? themes.oneDark : themes.oneLight;
-
-  const handleCopy = () => {
-    navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      })
-      .catch(() => {});
-  };
 
   return (
     <div className="my-2 overflow-hidden rounded-lg border border-border">
@@ -39,7 +30,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           <TooltipTrigger render={
             <Button
               type="button"
-              onClick={handleCopy}
+              onClick={() => void copy(code)}
               variant="ghost"
               size="sm"
               className={`p-1 rounded transition-colors cursor-pointer ${

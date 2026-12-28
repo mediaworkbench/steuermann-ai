@@ -27,6 +27,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable } from "@/components/ui/data-table";
 import { useCurrentUser } from "@/context/SessionContext";
 import { useI18n } from "@/hooks/useI18n";
+import { copyText } from "@/lib/clipboard";
 import { describeError } from "@/lib/requestErrors";
 import { roleLabel } from "@/lib/userLabels";
 import { createColumns } from "@/app/admin/users/columns";
@@ -251,11 +252,10 @@ export function AdminUsersPanel() {
               variant="secondary"
               size="icon"
               aria-label={t("adminUsers.copyPassword")}
-              onClick={() => {
-                if (tempPassword) {
-                  navigator.clipboard?.writeText(tempPassword.password);
-                  toast.success(t("adminUsers.copied"));
-                }
+              onClick={async () => {
+                if (!tempPassword) return;
+                if (await copyText(tempPassword.password)) toast.success(t("adminUsers.copied"));
+                else toast.error(t("common.copyFailed"));
               }}
             >
               <Copy className="size-4" />

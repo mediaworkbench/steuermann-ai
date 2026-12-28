@@ -49,6 +49,15 @@ export function LoginScreen({ nextPath }: LoginScreenProps) {
         return;
       }
 
+      // The browser may refuse to store the login; the page would just come back without a word.
+      const session = await fetch("/api/auth/session", { cache: "no-store" })
+        .then((res) => (res.ok ? (res.json() as Promise<{ authenticated?: boolean }>) : null))
+        .catch(() => null);
+      if (session?.authenticated === false) {
+        setError(t("login.notStored"));
+        return;
+      }
+
       hardNavigate(nextPath);
     } catch {
       setError(t("login.serviceUnavailable"));

@@ -798,36 +798,26 @@ export async function deleteMemory(memoryId: string): Promise<void> {
 }
 
 
+/** The chat as Markdown text or as an object. Throws RequestError on failure. */
 export async function exportConversation(
   conversationId: string,
   format: "json" | "markdown" = "json",
   language = "en",
-): Promise<string | Record<string, unknown> | null> {
-  try {
-    const response = await apiFetch(
-      `${API_BASE}/api/conversations/${conversationId}/export?fmt=${format}&language=${language}`,
-    );
-    if (!response.ok) return null;
-    if (format === "markdown") return await response.text();
-    return await response.json();
-  } catch (error) {
-    console.error("Error exporting conversation:", error);
-    return null;
-  }
+): Promise<string | Record<string, unknown>> {
+  const response = await apiFetch(
+    `${API_BASE}/api/conversations/${conversationId}/export?fmt=${format}&language=${language}`,
+  );
+  if (!response.ok) throw await responseError(response);
+  return format === "markdown" ? response.text() : response.json();
 }
 
+/** The files of a chat. Throws RequestError on failure. */
 export async function fetchConversationAttachments(
   conversationId: string,
 ): Promise<ConversationAttachment[]> {
-  try {
-    const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}/attachments`);
-    if (!response.ok) return [];
-    const data = await response.json();
-    return (data.attachments || []) as ConversationAttachment[];
-  } catch (error) {
-    console.error("Error fetching attachments:", error);
-    return [];
-  }
+  const response = await apiFetch(`${API_BASE}/api/conversations/${conversationId}/attachments`);
+  if (!response.ok) throw await responseError(response);
+  return ((await response.json()) as { attachments?: ConversationAttachment[] }).attachments ?? [];
 }
 
 /** Upload a file to a chat. Throws RequestError on failure. */
@@ -846,20 +836,17 @@ export async function uploadConversationAttachment(
   return ((await response.json()) as { attachment: ConversationAttachment }).attachment;
 }
 
+/** Remove a file from a chat. Throws RequestError on failure. */
 export async function deleteConversationAttachment(
   conversationId: string,
   attachmentId: string,
-): Promise<boolean> {
-  try {
-    const response = await apiFetch(
-      `${API_BASE}/api/conversations/${conversationId}/attachments/${attachmentId}`,
-      { method: "DELETE" },
-    );
-    return response.status === 204;
-  } catch (error) {
-    console.error("Error deleting attachment:", error);
-    return false;
-  }
+): Promise<void> {
+  const response = await apiFetch(
+    `${API_BASE}/api/conversations/${conversationId}/attachments/${attachmentId}`,
+    { method: "DELETE" },
+  );
+  // Already gone is what the user wanted.
+  if (!response.ok && response.status !== 404) throw await responseError(response);
 }
 
 /** Attach a workspace document to a chat. Throws RequestError on failure. */

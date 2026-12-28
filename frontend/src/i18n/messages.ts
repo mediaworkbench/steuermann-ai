@@ -4,6 +4,7 @@ export type Messages = {
   common: {
     copy: string;
     copyCode: string;
+    copyFailed: string;
     showMore: string;
     showLess: string;
     withWarnings: string;
@@ -135,6 +136,7 @@ export type Messages = {
     tooManyAttempts: string;
     serviceUnavailable: string;
     loginFailed: string;
+    notStored: string;
     developmentMode: string;
     authDisabled: string;
     authDisabledDescription: string;
@@ -341,6 +343,7 @@ export type Messages = {
     user_exists: string;
     admin_self: string;
     last_admin: string;
+    wrong_current_password: string;
   };
   chat: {
     you: string;
@@ -441,6 +444,7 @@ export type Messages = {
     attachmentUploadFailed: string;
     attachmentUploaded: string;
     attachmentDeleteFailed: string;
+    attachmentsLoadFailed: string;
     attachmentRemoved: string;
     knowledgeBaseOn: string;
     knowledgeBaseOff: string;
@@ -603,8 +607,6 @@ export type Messages = {
     versionCurrent: string;
   };
   exportDialog: {
-    exportFailedNoData: string;
-    exportFailedTryAgain: string;
     exportedSuccessfully: string;
     exportFailed: string;
     title: string;
@@ -904,8 +906,6 @@ export type Messages = {
     tooShort: string;
     mismatch: string;
     unchanged: string;
-    wrongCurrent: string;
-    failed: string;
   };
   loadErrors: {
     metrics: string;
@@ -929,6 +929,7 @@ export const messages: Record<Locale, Messages> = {
     common: {
       copy: "Copy",
       copyCode: "Copy code",
+      copyFailed: "Couldn't copy. Please select the text and copy it yourself.",
       showMore: "Show more",
       showLess: "Show less",
       withWarnings: "with warnings",
@@ -1061,6 +1062,7 @@ export const messages: Record<Locale, Messages> = {
       serviceUnavailable: "Signing in is not possible right now. Please try again in a moment.",
       forgotPassword: "Forgot your password? Contact your Administrator.",
       loginFailed: "Login failed",
+      notStored: "Your details are correct, but the browser didn't store the login. Allow cookies for this page. If you also use the app over https, open it that way.",
       developmentMode: "Development Mode",
       authDisabled: "Authentication is currently disabled.",
       authDisabledDescription:
@@ -1242,7 +1244,7 @@ export const messages: Record<Locale, Messages> = {
       myDataResetButton: "Delete Selected",
       myDataResetting: "Deleting…",
       myDataResetSuccess: "Your selected data was deleted successfully.",
-      myDataResetFailed: "Failed to delete your data. Please try again.",
+      myDataResetFailed: "Couldn't delete all of your data",
       myDataResetNoneSelected: "Select at least one category to delete.",
       myDataResetConfirmMessage: "This will permanently delete your selected personal data. This action cannot be undone.",
     },
@@ -1267,6 +1269,7 @@ export const messages: Record<Locale, Messages> = {
       user_exists: "There is already a user with this username or email address.",
       admin_self: "You can't do this to your own account.",
       last_admin: "This is the last active administrator.",
+      wrong_current_password: "Current password is incorrect.",
     },
     chat: {
       you: "You",
@@ -1367,6 +1370,7 @@ export const messages: Record<Locale, Messages> = {
       attachmentUploadFailed: "Attachment upload failed",
       attachmentUploaded: "Attachment uploaded",
       attachmentDeleteFailed: "Attachment delete failed",
+      attachmentsLoadFailed: "The files of this chat couldn't be loaded. You can send messages again once they are loaded.",
       attachmentRemoved: "Attachment removed",
       knowledgeBaseOn: "Knowledge Base: On",
       knowledgeBaseOff: "Knowledge Base: Off",
@@ -1529,8 +1533,6 @@ export const messages: Record<Locale, Messages> = {
       versionCurrent: "Current",
     },
     exportDialog: {
-      exportFailedNoData: "Export failed - no data returned.",
-      exportFailedTryAgain: "Export failed. Please try again.",
       exportedSuccessfully: "Exported successfully",
       exportFailed: "Export failed",
       title: "Export Conversation",
@@ -1686,7 +1688,7 @@ export const messages: Record<Locale, Messages> = {
       clearAll: "Clear All Memories",
       clearAllConfirmMessage: "This will permanently delete all your memories. The assistant will start fresh with no knowledge about you.",
       clearAllSuccess: "All memories cleared.",
-      clearAllFailed: "Failed to clear memories. Please try again.",
+      clearAllFailed: "Couldn't delete all memories",
     },
     dreaming: {
       userTitle: "Memory Review",
@@ -1735,7 +1737,7 @@ export const messages: Record<Locale, Messages> = {
       deletions: "Memories forgotten",
       promotions: "Memories consolidated",
       actionSuccess: "Done.",
-      actionFailed: "Action failed. Please try again.",
+      actionFailed: "Action failed",
     },
     charts: {
       loading: "Loading...",
@@ -1830,8 +1832,6 @@ export const messages: Record<Locale, Messages> = {
       tooShort: "New password must be at least {count} characters.",
       mismatch: "New passwords do not match.",
       unchanged: "New password must differ from the current password.",
-      wrongCurrent: "Current password is incorrect.",
-      failed: "Could not change password.",
     },
     loadErrors: {
       metrics: "Failed to load metrics",
@@ -1853,6 +1853,7 @@ export const messages: Record<Locale, Messages> = {
     common: {
       copy: "Kopieren",
       copyCode: "Code kopieren",
+      copyFailed: "Kopieren war nicht möglich. Bitte markiere den Text und kopiere ihn selbst.",
       showMore: "Mehr anzeigen",
       showLess: "Weniger anzeigen",
       withWarnings: "mit Warnungen",
@@ -1985,6 +1986,7 @@ export const messages: Record<Locale, Messages> = {
       serviceUnavailable: "Die Anmeldung ist gerade nicht möglich. Bitte versuche es gleich noch einmal.",
       forgotPassword: "Passwort vergessen? Wende dich an deinen Administrator.",
       loginFailed: "Anmeldung fehlgeschlagen",
+      notStored: "Deine Angaben stimmen, aber der Browser hat die Anmeldung nicht gespeichert. Erlaube Cookies für diese Seite. Wenn du die App auch über https nutzt, öffne sie so.",
       developmentMode: "Entwicklungsmodus",
       authDisabled: "Authentifizierung ist derzeit deaktiviert.",
       authDisabledDescription:
@@ -2166,7 +2168,7 @@ export const messages: Record<Locale, Messages> = {
       myDataResetButton: "Ausgewähltes löschen",
       myDataResetting: "Wird gelöscht…",
       myDataResetSuccess: "Deine ausgewählten Daten wurden erfolgreich gelöscht.",
-      myDataResetFailed: "Deine Daten konnten nicht gelöscht werden. Bitte erneut versuchen.",
+      myDataResetFailed: "Es konnten nicht alle deine Daten gelöscht werden",
       myDataResetNoneSelected: "Wähle mindestens eine Kategorie aus.",
       myDataResetConfirmMessage: "Dies löscht dauerhaft deine ausgewählten persönlichen Daten. Diese Aktion kann nicht rückgängig gemacht werden.",
     },
@@ -2191,6 +2193,7 @@ export const messages: Record<Locale, Messages> = {
       user_exists: "Es gibt schon einen Nutzer mit diesem Benutzernamen oder dieser E-Mail-Adresse.",
       admin_self: "Das geht nicht mit deinem eigenen Konto.",
       last_admin: "Das ist der letzte aktive Administrator.",
+      wrong_current_password: "Das aktuelle Passwort ist falsch.",
     },
     chat: {
       you: "Du",
@@ -2291,6 +2294,7 @@ export const messages: Record<Locale, Messages> = {
       attachmentUploadFailed: "Hochladen des Anhangs fehlgeschlagen",
       attachmentUploaded: "Anhang hochgeladen",
       attachmentDeleteFailed: "Löschen des Anhangs fehlgeschlagen",
+      attachmentsLoadFailed: "Die Dateien dieses Chats konnten nicht geladen werden. Du kannst erst wieder Nachrichten senden, wenn sie geladen sind.",
       attachmentRemoved: "Anhang entfernt",
       knowledgeBaseOn: "Wissensdatenbank: An",
       knowledgeBaseOff: "Wissensdatenbank: Aus",
@@ -2453,8 +2457,6 @@ export const messages: Record<Locale, Messages> = {
       versionCurrent: "Aktuell",
     },
     exportDialog: {
-      exportFailedNoData: "Export fehlgeschlagen - keine Daten zurückgegeben.",
-      exportFailedTryAgain: "Export fehlgeschlagen. Bitte versuche es erneut.",
       exportedSuccessfully: "Erfolgreich exportiert",
       exportFailed: "Export fehlgeschlagen",
       title: "Unterhaltung exportieren",
@@ -2610,7 +2612,7 @@ export const messages: Record<Locale, Messages> = {
       clearAll: "Alle Erinnerungen löschen",
       clearAllConfirmMessage: "Dies löscht dauerhaft alle deine Erinnerungen. Der Assistent startet ohne jegliches Wissen über dich neu.",
       clearAllSuccess: "Alle Erinnerungen gelöscht.",
-      clearAllFailed: "Erinnerungen konnten nicht gelöscht werden. Bitte erneut versuchen.",
+      clearAllFailed: "Es konnten nicht alle Erinnerungen gelöscht werden",
     },
     dreaming: {
       userTitle: "Speicher-Überprüfung",
@@ -2659,7 +2661,7 @@ export const messages: Record<Locale, Messages> = {
       deletions: "Vergessene Erinnerungen",
       promotions: "Zusammengeführte Erinnerungen",
       actionSuccess: "Erledigt.",
-      actionFailed: "Aktion fehlgeschlagen. Bitte erneut versuchen.",
+      actionFailed: "Aktion fehlgeschlagen",
     },
     charts: {
       loading: "Wird geladen...",
@@ -2754,8 +2756,6 @@ export const messages: Record<Locale, Messages> = {
       tooShort: "Das neue Passwort muss mindestens {count} Zeichen lang sein.",
       mismatch: "Die neuen Passwörter stimmen nicht überein.",
       unchanged: "Das neue Passwort muss sich vom aktuellen unterscheiden.",
-      wrongCurrent: "Das aktuelle Passwort ist falsch.",
-      failed: "Passwort konnte nicht geändert werden.",
     },
     loadErrors: {
       metrics: "Metriken konnten nicht geladen werden",

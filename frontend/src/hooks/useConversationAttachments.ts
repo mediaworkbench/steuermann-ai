@@ -13,6 +13,10 @@ import { describeError } from "@/lib/requestErrors";
 
 interface UseConversationAttachmentsResult {
   attachments: ConversationAttachment[];
+  /** Sending has to wait until this is "ready", or the message would go out without the files. */
+  attachmentsStatus: "loading" | "ready" | "error";
+  /** Loads the list again after it could not be loaded. */
+  reloadAttachments: () => void;
   uploadingAttachment: boolean;
   addAttachment: (att: ConversationAttachment) => void;
   handleAttachmentUpload: (
@@ -40,6 +44,10 @@ export function useConversationAttachments(
     [allAttachments, activeId],
   );
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [list, setList] = useState<{ convId: string; status: "loading" | "ready" | "error" } | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
+  const reloadAttachments = useCallback(() => setReloadCount((n) => n + 1), []);
+  const attachmentsStatus = !activeId ? "ready" : list?.convId === activeId ? list.status : "loading";
 
   // Re-fetch attachments whenever the active conversation changes.
   useEffect(() => {
@@ -48,9 +56,18 @@ export function useConversationAttachments(
       return;
     }
     let cancelled = false;
+    setList({ convId: activeId, status: "loading" });
     (async () => {
-      const data = await fetchConversationAttachments(activeId);
+      let data: ConversationAttachment[];
+      try {
+        data = await fetchConversationAttachments(activeId);
+      } catch (error) {
+        console.error("Error fetching attachments:", error);
+        if (!cancelled) setList({ convId: activeId, status: "error" });
+        return;
+      }
       if (cancelled) return;
+      setList({ convId: activeId, status: "ready" });
       // Keep files added while this request was running. The first upload of a new chat
       // creates the conversation, so this list can be read before the file is stored.
       setAttachments((prev) => [
@@ -63,7 +80,7 @@ export function useConversationAttachments(
     return () => {
       cancelled = true;
     };
-  }, [activeId]);
+  }, [activeId, reloadCount]);
 
   // Dedup-safe setter — silently ignores duplicates by ID.
   const addAttachment = useCallback((att: ConversationAttachment) => {
@@ -125,9 +142,10 @@ export function useConversationAttachments(
     async (attachmentId: string) => {
       if (!activeId) return;
       const target = attachments.find((a) => a.id === attachmentId);
-      const deleted = await deleteConversationAttachment(activeId, attachmentId);
-      if (!deleted) {
-        toast.error(t("chat.attachmentDeleteFailed"));
+      try {
+        await deleteConversationAttachment(activeId, attachmentId);
+      } catch (error) {
+        toast.error(t("chat.attachmentDeleteFailed"), { description: describeError(error, t) });
         return;
       }
       setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
@@ -138,6 +156,8 @@ export function useConversationAttachments(
 
   return {
     attachments,
+    attachmentsStatus,
+    reloadAttachments,
     uploadingAttachment,
     addAttachment,
     handleAttachmentUpload,

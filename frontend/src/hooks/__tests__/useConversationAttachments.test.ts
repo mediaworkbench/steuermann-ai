@@ -1,7 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useConversationAttachments } from "@/hooks/useConversationAttachments";
 import { toast } from "sonner";
-import { fetchConversationAttachments, uploadConversationAttachment } from "@/lib/api";
+import {
+  deleteConversationAttachment,
+  fetchConversationAttachments,
+  uploadConversationAttachment,
+} from "@/lib/api";
 import { RequestError } from "@/lib/requestErrors";
 import type { ConversationAttachment } from "@/lib/types";
 
@@ -95,4 +99,33 @@ test("a refused upload says why and removes the chat made for it", async () => {
   discardConversation.mockClear();
   await upload("c1");
   expect(discardConversation).not.toHaveBeenCalled();
+});
+
+test("a list that could not be loaded is reported and can be loaded again", async () => {
+  mockList.mockRejectedValueOnce(new RequestError(500)).mockResolvedValueOnce([file("a", "c1")]);
+  const { result } = renderHook(() => useConversationAttachments("c1"));
+  expect(result.current.attachmentsStatus).toBe("loading");
+  await waitFor(() => expect(result.current.attachmentsStatus).toBe("error"));
+
+  act(() => result.current.reloadAttachments());
+  await waitFor(() => expect(result.current.attachmentsStatus).toBe("ready"));
+  expect(result.current.attachments.map((a) => a.id)).toEqual(["a"]);
+});
+
+test("without a chat there is nothing to wait for", () => {
+  const { result } = renderHook(() => useConversationAttachments(null));
+  expect(result.current.attachmentsStatus).toBe("ready");
+});
+
+test("a file that could not be removed stays, with the reason", async () => {
+  mockList.mockResolvedValueOnce([file("a", "c1")]);
+  jest.mocked(deleteConversationAttachment).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const { result } = renderHook(() => useConversationAttachments("c1"));
+  await waitFor(() => expect(result.current.attachments).toHaveLength(1));
+
+  await act(async () => result.current.handleAttachmentDelete("a"));
+  expect(result.current.attachments).toHaveLength(1);
+  expect(toast.error).toHaveBeenCalledWith("Attachment delete failed", {
+    description: expect.stringContaining("No connection"),
+  });
 });

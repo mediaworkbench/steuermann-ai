@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { LoginScreen } from "@/components/LoginScreen";
+import { hardNavigate } from "@/lib/navigation";
 
 jest.mock("@/hooks/useI18n", () => ({
   useI18n: () => jest.requireActual("@/lib/testing/i18n").testI18n.de,
@@ -34,4 +35,24 @@ test("an unreachable server is not shown as a wrong password", async () => {
   global.fetch = jest.fn().mockRejectedValue(new TypeError("Failed to fetch"));
   await submit();
   await waitFor(() => expect(screen.getByText(/gerade nicht möglich/)).toBeInTheDocument());
+});
+
+test("says so when the browser did not store the login", async () => {
+  const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+  global.fetch = jest
+    .fn()
+    .mockResolvedValueOnce(answer({ authenticated: true }))
+    .mockResolvedValueOnce(answer({ enabled: true, authenticated: false }));
+  await submit();
+  await waitFor(() => expect(screen.getByText(/Cookies/)).toBeInTheDocument());
+  expect(hardNavigate).not.toHaveBeenCalled();
+});
+
+test("opens the app after signing in, also when the check itself fails", async () => {
+  global.fetch = jest
+    .fn()
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ authenticated: true }) })
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await submit();
+  await waitFor(() => expect(hardNavigate).toHaveBeenCalledWith("/"));
 });

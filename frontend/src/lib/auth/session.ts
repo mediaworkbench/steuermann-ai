@@ -1,5 +1,6 @@
 import { SignJWT } from "jose/jwt/sign";
 import { jwtVerify } from "jose/jwt/verify";
+import type { NextRequest } from "next/server";
 import { MIN_SESSION_SECRET_LENGTH, isWeakSessionSecret } from "@/lib/auth/sessionSecret";
 
 export type UserRole = "user" | "researcher" | "administrator";
@@ -59,11 +60,24 @@ export function getSessionCookieName(): string {
   return SESSION_COOKIE_NAME;
 }
 
-export function getSessionCookieOptions(maxAge: number = SESSION_MAX_AGE_SECONDS) {
+/** Whether the browser opened the app over HTTPS, also behind a proxy that ends the encryption. */
+function isHttpsRequest(request: NextRequest): boolean {
+  const forwarded = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  return (
+    forwarded === "https" ||
+    request.nextUrl.protocol === "https:" ||
+    // Set by the browser itself, for proxies that don't say how they were reached.
+    (request.headers.get("origin") ?? "").toLowerCase().startsWith("https://")
+  );
+}
+
+export function getSessionCookieOptions(request: NextRequest, maxAge: number = SESSION_MAX_AGE_SECONDS) {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: process.env.NODE_ENV === "production",
+    // Browsers drop a `secure` cookie on a plain HTTP page (e.g. http://192.168.x.x:3000),
+    // so signing in from another device would silently fail.
+    secure: isHttpsRequest(request),
     path: "/",
     maxAge,
   };

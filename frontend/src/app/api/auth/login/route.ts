@@ -110,6 +110,6 @@ export async function POST(request: NextRequest) {
     authenticated: true,
     mustChangePassword: Boolean(data.must_change_password),
   });
-  response.cookies.set(getSessionCookieName(), token, getSessionCookieOptions());
+  response.cookies.set(getSessionCookieName(), token, getSessionCookieOptions(request));
   return response;
 }

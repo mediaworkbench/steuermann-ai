@@ -12,6 +12,8 @@ import {
   type DreamProceduralRule,
 } from "@/lib/api";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
+import { LoadError } from "./LoadError";
 
 function statusBadge(status: string): { variant: "default" | "secondary" | "outline"; key: string } {
   if (status === "active") return { variant: "default", key: "statusActive" };
@@ -30,18 +32,20 @@ export function ProceduralApprovalsSection() {
   const { t } = useI18n();
   const [rules, setRules] = useState<DreamProceduralRule[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       setRules(await fetchDreamProcedural());
-    } catch {
-      toast.error(t("dreaming.loadError"));
+    } catch (error) {
+      setLoadError(error);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -54,8 +58,8 @@ export function ProceduralApprovalsSection() {
         await decideDreamRule(ruleKey, decision);
         toast.success(t("dreaming.actionSuccess"));
         await load();
-      } catch {
-        toast.error(t("dreaming.actionFailed"));
+      } catch (error) {
+        toast.error(t("dreaming.actionFailed"), { description: describeError(error, t) });
       } finally {
         setBusy(null);
       }
@@ -82,6 +86,8 @@ export function ProceduralApprovalsSection() {
       <CardContent className="space-y-4">
         {loading ? (
           <p className="text-sm text-muted-foreground">{t("dreaming.refresh")}…</p>
+        ) : loadError ? (
+          <LoadError message={describeError(loadError, t)} onRetry={() => void load()} />
         ) : visible.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("dreaming.proceduralEmpty")}</p>
         ) : (

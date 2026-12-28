@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
     if (meRes.status === 401 || meRes.status === 403) {
       // Account no longer valid — clear the cookie so the user is logged out.
       const res = NextResponse.json({ enabled: true, authenticated: false, user: null, role: "user" });
-      res.cookies.set(getSessionCookieName(), "", getSessionCookieOptions(0));
+      res.cookies.set(getSessionCookieName(), "", getSessionCookieOptions(request, 0));
       return res;
     }
   } catch {

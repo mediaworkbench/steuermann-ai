@@ -112,15 +112,16 @@ export default function MemoriesPage() {
         toast.success(t("memories.clearAllSuccess"));
         setItems([]);
         setTotal(0);
-        setStats(null);
-        await Promise.all([load(), refreshStats()]);
       } else {
-        toast.warning(t("memories.clearAllFailed"), { description: result.errors.join(", ") });
+        console.error("clear all memories failed", result.errors);
+        toast.error(t("memories.clearAllFailed"), { description: t("requestErrors.serverProblem") });
       }
     } catch (err) {
       console.error("clear all memories failed", err);
-      toast.error(t("memories.clearAllFailed"));
+      toast.error(t("memories.clearAllFailed"), { description: describeError(err, t) });
     } finally {
+      // Also after a failure: part of the memories may be gone.
+      await Promise.all([load(), refreshStats()]);
       setClearing(false);
     }
   }, [t, load, refreshStats]);

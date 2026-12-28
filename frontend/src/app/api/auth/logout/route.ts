@@ -41,6 +41,6 @@ export async function POST(request: NextRequest) {
   }
 
   const response = NextResponse.json({ authenticated: false });
-  response.cookies.set(getSessionCookieName(), "", getSessionCookieOptions(0));
+  response.cookies.set(getSessionCookieName(), "", getSessionCookieOptions(request, 0));
   return response;
 }

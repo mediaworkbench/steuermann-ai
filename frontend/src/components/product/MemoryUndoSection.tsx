@@ -7,6 +7,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/com
 import { Button } from "@/components/ui/button";
 import { fetchDreamAudit, undoDreamAction, type DreamAuditItem } from "@/lib/api";
 import { useI18n } from "@/hooks/useI18n";
+import { describeError } from "@/lib/requestErrors";
+import { LoadError } from "./LoadError";
 
 const ACTION_KEY: Record<string, string> = {
   delete: "actionDelete",
@@ -37,18 +39,20 @@ export function MemoryUndoSection() {
   const { t } = useI18n();
   const [items, setItems] = useState<DreamAuditItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       setItems(await fetchDreamAudit());
-    } catch {
-      toast.error(t("dreaming.loadError"));
+    } catch (error) {
+      setLoadError(error);
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -61,8 +65,8 @@ export function MemoryUndoSection() {
         await undoDreamAction(auditId);
         setItems((prev) => prev.filter((i) => i.audit_id !== auditId));
         toast.success(t("dreaming.actionSuccess"));
-      } catch {
-        toast.error(t("dreaming.actionFailed"));
+      } catch (error) {
+        toast.error(t("dreaming.actionFailed"), { description: describeError(error, t) });
       } finally {
         setBusy(null);
       }
@@ -82,6 +86,8 @@ export function MemoryUndoSection() {
       <CardContent className="space-y-3">
         {loading ? (
           <p className="text-sm text-muted-foreground">{t("dreaming.refresh")}…</p>
+        ) : loadError ? (
+          <LoadError message={describeError(loadError, t)} onRetry={() => void load()} />
         ) : items.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("dreaming.undoEmpty")}</p>
         ) : (

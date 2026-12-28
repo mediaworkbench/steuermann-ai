@@ -189,6 +189,25 @@ describe("MemoryUndoSection", () => {
 });
 
 // --------------------------------------------------------------------------- //
+// Lists that could not be loaded
+// --------------------------------------------------------------------------- //
+it.each([
+  [DissonanceQueueSection, m.conflicts, "dreaming.conflictsEmpty"],
+  [ProceduralApprovalsSection, m.procedural, "dreaming.proceduralEmpty"],
+  [MemoryUndoSection, m.audit, "dreaming.undoEmpty"],
+])("a failed load is not shown as an empty list, and can be retried", async (Section, load, empty) => {
+  load.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce([]);
+  const { container } = render(<Section />);
+
+  expect(await screen.findByText("requestErrors.noConnection")).toBeInTheDocument();
+  expect(screen.queryByText(empty)).not.toBeInTheDocument();
+  expect(await axe(container)).toHaveNoViolations();
+
+  fireEvent.click(screen.getByRole("button", { name: "common.retry" }));
+  expect(await screen.findByText(empty)).toBeInTheDocument();
+});
+
+// --------------------------------------------------------------------------- //
 // Admin metrics
 // --------------------------------------------------------------------------- //
 describe("DreamingMetricsSection", () => {

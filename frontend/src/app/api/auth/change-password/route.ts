@@ -72,6 +72,6 @@ export async function POST(request: NextRequest) {
     typeof result.token_version === "number" ? result.token_version : session.tokenVersion;
   const token = await createSessionToken({ ...session, mustChangePassword: false, tokenVersion });
   const response = NextResponse.json({ ok: true });
-  response.cookies.set(getSessionCookieName(), token, getSessionCookieOptions());
+  response.cookies.set(getSessionCookieName(), token, getSessionCookieOptions(request));
   return response;
 }

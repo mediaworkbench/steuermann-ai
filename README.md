@@ -256,6 +256,9 @@ additional accounts (assigning **user**, **researcher**, or **administrator**) f
 in-app **Users** admin page — each gets a one-time temporary password and must change it on
 first login.
 
+Other devices can open the app at `http://<address of this computer>:3000`. Without HTTPS, passwords
+travel unencrypted, so do this only in a network you trust.
+
 ### 4. (Optional) Ingest domain knowledge
 
 ```bash

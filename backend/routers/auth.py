@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from backend.auth import CurrentUser, hash_password, resolve_current_user, verify_password
 from backend.db import UserStore
+from backend.errors import coded_error
 from backend.rate_limit import limiter, login_ip_key, login_username_key
 from backend.single_user import require_api_access
 
@@ -139,9 +140,8 @@ def change_password(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     if not verify_password(body.current_password, record.get("password_hash") or ""):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Current password is incorrect",
+        raise coded_error(
+            status.HTTP_401_UNAUTHORIZED, "wrong_current_password", "Current password is incorrect"
         )
 
     new_password = body.new_password

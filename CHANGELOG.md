@@ -29,6 +29,10 @@
 - fix: visiting the metrics page no longer resets the memory, sound and metrics display settings.
 - fix: chats deleted under "My Data" disappear from the sidebar right away.
 - fix: the heartbeat page says when tasks or the log could not be loaded, instead of showing them as empty.
+- fix: signing in from another device over plain HTTP (`http://<address>:3000`) works; the session cookie is `Secure` whenever the app is opened over HTTPS. If the browser refuses to store the login, the login page says so.
+- fix: a chat whose files couldn't be loaded no longer sends messages without them; it shows an error with Retry.
+- fix: copy buttons also work without HTTPS and only report success when the text was copied.
+- fix: the Memory Review page shows an error with Retry instead of "nothing to resolve" when loading fails; password change, memory deletion and chat export explain why they failed.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates

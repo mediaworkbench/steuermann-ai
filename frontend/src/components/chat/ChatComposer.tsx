@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { LoadError } from "@/components/product/LoadError";
 import { formatModelName } from "@/components/product/modelSelection";
 import { useEdgeEffect } from "@/hooks/useEdgeEffect";
 import { useI18n } from "@/hooks/useI18n";
@@ -32,6 +33,8 @@ interface ChatComposerProps {
   loading: boolean;
   queueFull: boolean;
   attachments: ConversationAttachment[];
+  attachmentsStatus: "loading" | "ready" | "error";
+  onRetryAttachments: () => void;
   uploadingAttachment: boolean;
   /** False until the open chat's messages are on screen. */
   historyReady: boolean;
@@ -80,6 +83,8 @@ export function ChatComposer({
   loading,
   queueFull,
   attachments,
+  attachmentsStatus,
+  onRetryAttachments,
   uploadingAttachment,
   historyReady,
   onAttachmentUpload,
@@ -150,6 +155,12 @@ export function ChatComposer({
   return (
     <div className="shrink-0 border-t border-border bg-surface p-4 md:px-6 md:pb-4 lg:px-12 max-2xl:group-has-[[data-document-pane]]/chat:px-4">
       <div className="max-w-5xl mx-auto">
+
+        {attachmentsStatus === "error" && (
+          <div className="mb-3 px-1">
+            <LoadError message={t("chat.attachmentsLoadFailed")} onRetry={onRetryAttachments} />
+          </div>
+        )}
 
         {/* Attachment chips */}
         {(attachments.length > 0 || uploadingAttachment) && (
@@ -423,7 +434,7 @@ export function ChatComposer({
                 <Button
                   type="button"
                   onClick={onSend}
-                  disabled={!input.trim() || providerOffline || uploadingAttachment || !historyReady}
+                  disabled={!input.trim() || providerOffline || uploadingAttachment || !historyReady || attachmentsStatus !== "ready"}
                   aria-label={providerOffline ? t("providerHealth.composerHint") : t("chat.sendMessage")}
                   title={providerOffline ? t("providerHealth.composerHint") : undefined}
                   variant="primary"

@@ -482,7 +482,7 @@ services:
 
 **Secrets:** Environment variables (`.env`, not committed). Docker Secrets supported for production.
 
-**Authentication (opt-in):** Next.js login with signed HttpOnly session cookies, trusted proxy forwarding to FastAPI, and rate limiting (slowapi). Disabled by default via `AUTH_ENABLED=false`.
+**Authentication (opt-in):** Next.js login with signed HttpOnly session cookies, trusted proxy forwarding to FastAPI, and rate limiting (slowapi). Disabled by default via `AUTH_ENABLED=false`. Over plain HTTP, passwords and session cookies are sent unencrypted; use a TLS proxy outside a trusted network (the cookie is then marked `Secure` automatically).
 
 **Role-based access control:** A single `AUTH_USER_ROLE` env var (`user` | `administrator`, default `user`) sets the role embedded in the JWT at login time. The middleware (`proxy.ts`) blocks non-administrator sessions from `/admin` and `/metrics`. When `AUTH_ENABLED=false` (local dev), `NEXT_PUBLIC_AUTH_USER_ROLE` controls the client-side assumed role without requiring a login. For single-operator deployments, set both to `administrator`.
 
