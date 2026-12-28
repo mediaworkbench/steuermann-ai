@@ -34,7 +34,7 @@ Steuermann is a domain-agnostic, on-premise agentic AI template built around Lan
 - **[cli.md](cli.md)** - Operations CLI reference: all `steuermann` commands, arguments, guardrail behaviour, and workflow examples
 - **[ingestion.md](ingestion.md)** - Document ingestion, watch mode, recursive discovery, and collection alignment
 - **[monitoring.md](monitoring.md)** - Metrics dashboard, Prometheus queries, and operational checks
-- **[performance_optimization.md](performance_optimization.md)** - Short tuning guide for caching, token budgets, and conversation compression
+- **[performance_optimization.md](performance_optimization.md)** - Short tuning guide for token budgets, retrieval cost, and conversation compression
 - **[troubleshooting.md](troubleshooting.md)** - Common failure modes, diagnostic commands, and fix guidance
 - **[tool_development_guide.md](tool_development_guide.md)** - Tool manifests, routing descriptions, and custom tool implementation
 
@@ -57,7 +57,7 @@ Steuermann is a domain-agnostic, on-premise agentic AI template built around Lan
 | Prometheus       | 9090 (internal only)  | Metrics collection                         |
 | PostgreSQL       | 5432 (internal only)  | Conversations, checkpoints, users          |
 | Qdrant           | 6333 (internal only)  | RAG vector store and Mem0 internal storage |
-| Redis            | 6379 (internal only)  | Response caching                           |
+| Redis            | 6379 (internal only)  | Learned preferences, memory access counts  |
 | SearXNG          | 8080 (internal only)  | Web search                                 |
 | DuckDuckGo MCP   | 8000 (internal only)  | Page fetch MCP server                      |
 

@@ -155,27 +155,11 @@ too high (or a since-changed embedding model).
 
 ---
 
-## 7. Redis Cache Not Working
+## 7. Redis Not Reachable
 
-**Symptom:** Repeated identical queries are not faster; logs show cache misses every time or Redis connection errors.
+**Symptom:** An approved learned preference takes up to five minutes to apply, or `docker compose ps redis` shows the container as unhealthy.
 
-**Diagnosis:**
-
-```bash
-docker compose logs langgraph | grep -i "redis\|cache\|connection"
-docker compose logs redis
-```
-
-**Common causes:**
-
-| Cause | Fix |
-| --- | --- |
-| `REDIS_URL` not set | Set `REDIS_URL=redis://redis:6379/0` in `.env` |
-| Redis container not healthy | `docker compose ps redis`; restart if needed |
-| In-memory fallback active | The framework falls back to in-memory cache when Redis is unreachable — check startup logs for `"Redis unavailable, using in-memory cache"` |
-| Transient connection errors | Isolated `closed transport` errors are usually transient; only investigate repeated bursts |
-
-> **Note:** Cache TTLs (`CACHE_LLM_TTL`, `CACHE_MEMORY_TTL`, `CACHE_SUMMARY_TTL`) are currently hardcoded in `universal_agentic_framework/caching/manager.py` (LLM: 86400 s, memory: 3600 s). To change them, update the code defaults and rebuild the `langgraph` image.
+Redis only holds short-lived data: the active learned preferences per user (5 minutes) and a marker that limits how often memory access counts are written. Chats work without it. Check `REDIS_URL` in `.env` (`redis://redis:6379/0`) and `docker compose logs redis`; flushing it is always safe.
 
 ---
 

@@ -567,7 +567,7 @@ async def _drain_and_capture(
 
     Mirrors the on_chain_start / on_chain_end / on_chain_error handling of the main
     stream loop, but for the post-response nodes (compress_conversation, summarize,
-    update_memory, cache_stats) that run after [DONE]. Best-effort: never raises.
+    update_memory) that run after [DONE]. Best-effort: never raises.
     """
     seq = start_seq
     try:

@@ -301,3 +301,64 @@ class TestJsonRecords:
         p = csv_dir / "broken.json"
         p.write_text('{"data": [{"a": 1}', encoding="utf-8")
         assert tool._run(file_path=str(p), operation="summary").startswith("Error parsing JSON")
+
+
+class TestRealWorldFiles:
+    """Numbers as Excel and online banking write them, incomplete rows, dates."""
+
+    @pytest.mark.parametrize(
+        "content, column, expected",
+        [
+            ("Stadt;Einwohner\nBerlin;3.677.472\nBonn;331.885\nAltdorf;15.400\n", "Einwohner", "4024757"),
+            ("Posten;Betrag\nMiete;1.200,00 €\nStrom;85,50 €\nLohn;3.500 €\n", "Betrag", "4785.5"),
+            ("Stadt;Einwohner\nAltdorf;15.400\nFeucht;14.100\n", "Einwohner", "29500"),
+            ('a,b\nx,"1,234"\ny,"12,500"\n', "b", "13734"),
+            ("a,b\nx,0.123\ny,12.500\n", "b", "12.623"),
+            ("Preis\n1,50\n2,75\n", "Preis", "4.25"),
+            ("a;b\nx;(12,00)\ny;45%\nz;1 234,50\n", "b", "1267.5"),
+            ("a,b\nx,1e20\n", "b", "100000000000000000000"),
+        ],
+    )
+    def test_sum(self, tool, csv_dir, content, column, expected):
+        path = _write_csv(csv_dir, "f.csv", content)
+        result = tool._run(file_path=path, operation="aggregate", column=column, aggregation="sum")
+        assert result == f"sum({column}): {expected}"
+
+    def test_json_numbers_keep_their_decimal_point(self, tool, csv_dir):
+        path = _write_csv(csv_dir, "f.json", '[{"p": 1.234}, {"p": 2.5}]')
+        assert tool._run(file_path=path, operation="aggregate", column="p", aggregation="sum") == "sum(p): 3.734"
+
+    def test_values_that_are_no_numbers_are_reported(self, tool, csv_dir):
+        path = _write_csv(csv_dir, "f.csv", "a,b\nx,10\ny,n/a\nz,NaN\n")
+        result = tool._run(file_path=path, operation="aggregate", column="b", aggregation="sum")
+        assert result.startswith("sum(b): 10\n")
+        assert "2 of 3 values are not numbers" in result
+
+    def test_rows_with_missing_cells(self, tool, csv_dir):
+        path = _write_csv(csv_dir, "f.csv", "a,b,c\n1,2,3\n4,5\n6,7,8,9\n")
+        assert "Rows: 3" in tool._run(file_path=path, operation="summary")
+        assert tool._run(file_path=path, operation="aggregate", column="c", aggregation="sum") == "sum(c): 11"
+
+    @pytest.mark.parametrize("since", ["2026-01-05", "05.01.2026"])
+    def test_sum_of_the_rows_since_a_date(self, tool, csv_dir, since):
+        path = _write_csv(csv_dir, "f.csv", "Datum;Betrag\n05.01.2026;10\n20.02.2026;20,5\n03.01.2026;5\n")
+        result = tool._run(
+            file_path=path, operation="aggregate", column="Betrag", aggregation="sum",
+            filter_column="Datum", filter_op=">=", filter_value=since,
+        )
+        assert "2 matching rows" in result
+        assert result.endswith("sum(Betrag): 30.5")
+
+    def test_not_equal_is_the_opposite_of_equal(self, tool, csv_dir):
+        path = _write_csv(csv_dir, "f.csv", "a,b\nx,10\ny,10.0\nz,5\n")
+        run = lambda op: tool._run(file_path=path, operation="filter", column="b", filter_op=op, filter_value="10")
+        assert "2 matching rows" in run("==")
+        assert "1 matching rows" in run("!=")
+
+    @pytest.mark.parametrize("op, value", [(">", "5"), (">", "abc"), ("like", "x")])
+    def test_a_filter_that_cannot_work_is_an_error(self, tool, csv_dir, op, value):
+        """Answering "0 matching rows" would be taken for a fact."""
+        path = _write_csv(csv_dir, "f.csv", "a,b\nx,1\n")
+        assert tool._run(
+            file_path=path, operation="filter", column="a", filter_op=op, filter_value=value
+        ).startswith("Error:")

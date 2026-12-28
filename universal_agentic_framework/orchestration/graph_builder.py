@@ -64,9 +64,8 @@ from universal_agentic_framework.monitoring.metrics import (
 )
 from universal_agentic_framework.monitoring.logging import get_logger
 from universal_agentic_framework.orchestration.performance_nodes import (
-    initialize_performance_nodes,
+    initialize_summarizer,
     conversation_compression_node,
-    cache_stats_node,
     get_summarizer,
     resolve_context_window_info,
 )
@@ -2341,13 +2340,10 @@ def build_graph() -> StateGraph:
 
     Plus: memory, RAG retrieval, response generation, summarization.
     """
-    # Initialize performance infrastructure
     try:
-        _perf_config = load_core_config()
-        initialize_performance_nodes(llm_factory=LLMFactory(_perf_config))
-        logger.info("Performance nodes initialized (caching + compression)")
+        initialize_summarizer(LLMFactory(load_core_config()))
     except Exception as e:
-        logger.warning(f"Performance nodes initialization failed: {e}, continuing without caching")
+        logger.warning(f"Conversation summarizer unavailable: {e}, long chats won't be compressed")
     
     graph = StateGraph(GraphState)
 
@@ -2369,11 +2365,8 @@ def build_graph() -> StateGraph:
     graph.add_node("summarize", node_summarize)
     graph.add_node("update_memory", node_update_memory)
     
-    # Add performance optimization nodes. Registered as native async coroutines so
-    # langgraph awaits them on the event loop under ainvoke — no per-call worker thread
-    # or nested asyncio.run (the old *_sync wrappers existed only to bridge sync invoke).
+    # A native async coroutine: langgraph awaits it on the event loop under ainvoke.
     graph.add_node("compress_conversation", conversation_compression_node)
-    graph.add_node("cache_stats", cache_stats_node)
 
     # --- Execution flow ---
     graph.add_edge(START, "load_tools")
@@ -2439,6 +2432,5 @@ def build_graph() -> StateGraph:
     graph.add_edge("respond", "compress_conversation")
     graph.add_edge("compress_conversation", "summarize")
     graph.add_edge("summarize", "update_memory")
-    graph.add_edge("update_memory", "cache_stats")
 
     return graph.compile(checkpointer=build_checkpointer(config=load_core_config()))

@@ -22,12 +22,18 @@ interface ExportDialogProps {
   onClose: () => void;
 }
 
+/** The chat title as a file name: only characters that file systems reject are replaced. */
+export function exportFilename(title: string, ext: string): string {
+  const name = title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, "_").replace(/^[\s.]+|[\s.]+$/g, "").slice(0, 120);
+  return `${name || "chat"}.${ext}`;
+}
+
 export function ExportDialog({
   conversationId,
   conversationTitle,
   onClose,
 }: ExportDialogProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [format, setFormat] = useState<"json" | "markdown">("markdown");
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +42,7 @@ export function ExportDialog({
     setExporting(true);
     setError(null);
     try {
-      const data = await exportConversation(conversationId, format);
+      const data = await exportConversation(conversationId, format, locale);
       if (!data) {
         setError(t("exportDialog.exportFailedNoData"));
         return;
@@ -47,7 +53,7 @@ export function ExportDialog({
       const mimeType =
         format === "markdown" ? "text/markdown" : "application/json";
       const ext = format === "markdown" ? "md" : "json";
-      const filename = `${conversationTitle.replace(/[^a-zA-Z0-9_-]/g, "_")}.${ext}`;
+      const filename = exportFilename(conversationTitle, ext);
 
       const blob = new Blob([content], { type: mimeType });
       const url = URL.createObjectURL(blob);

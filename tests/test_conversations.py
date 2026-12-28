@@ -18,6 +18,8 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.db import ConversationStore
+
 from backend.attachments import AttachmentManagerConfig, ChatAttachmentManager, UserWorkspaceFileManager, WorkspaceManagerConfig
 
 # ── Minimal ConversationStore mock ────────────────────────────────────
@@ -166,7 +168,7 @@ class FakeConversationStore:
         return None
 
     def export_conversation(
-        self, conversation_id: str, user_id: str, fmt: str = "json"
+        self, conversation_id: str, user_id: str, fmt: str = "json", language: str = "en"
     ) -> Optional[Any]:
         conv = self.get_conversation(conversation_id, user_id)
         if not conv:
@@ -175,7 +177,7 @@ class FakeConversationStore:
         if fmt == "markdown":
             lines = [f"# {conv['title']}\n"]
             for m in msgs:
-                speaker = "**You**" if m["role"] == "user" else "**AI Agent**"
+                speaker = ("**Du**" if language == "de" else "**You**") if m["role"] == "user" else "**Assistant**"
                 lines.append(f"{speaker}: {m['content']}\n")
             return "\n".join(lines)
         return {"conversation": conv, "messages": msgs}
@@ -599,6 +601,22 @@ class TestExport:
         resp = client.get("/api/conversations/c1/export?fmt=markdown")
         assert resp.status_code == 200
         assert "Export test" in resp.text
+
+    @pytest.mark.parametrize("language, created, you", [("en", "Created", "You"), ("de", "Erstellt", "Du")])
+    def test_markdown_labels_follow_the_interface_language(self, language, created, you):
+        store = ConversationStore.__new__(ConversationStore)
+        store.get_conversation = lambda *_: {"title": "Übersicht", "created_at": "2026-12-28", "language": "de"}
+        store.get_messages = lambda *_, **__: [{"role": "user", "created_at": "2026-12-28", "content": "Hallo"}]
+        text = store.export_conversation("c1", "u1", fmt="markdown", language=language)
+        assert text.startswith("# Übersicht\n")
+        assert f"**{created}**: 2026-12-28" in text
+        assert f"**{you}** (2026-12-28):" in text
+
+    def test_export_passes_the_language_on(self, client, fake_store):
+        fake_store.create_conversation("c1", "u1", "Export test")
+        fake_store.add_message("c1", "user", "Hello")
+        assert "**Du**" in client.get("/api/conversations/c1/export?fmt=markdown&language=de").text
+        assert client.get("/api/conversations/c1/export?language=xx").status_code == 422
 
     def test_export_nonexistent_404(self, client):
         resp = client.get("/api/conversations/nope/export")

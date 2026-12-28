@@ -873,10 +873,11 @@ export async function deleteMemory(memoryId: string): Promise<boolean> {
 export async function exportConversation(
   conversationId: string,
   format: "json" | "markdown" = "json",
+  language = "en",
 ): Promise<string | Record<string, unknown> | null> {
   try {
     const response = await apiFetch(
-      `${API_BASE}/api/conversations/${conversationId}/export?fmt=${format}`,
+      `${API_BASE}/api/conversations/${conversationId}/export?fmt=${format}&language=${language}`,
     );
     if (!response.ok) return null;
     if (format === "markdown") return await response.text();

@@ -2,6 +2,13 @@
 
 ## [0.5.1] — components updates
 
+- fix: the spreadsheet tool reads German numbers correctly ("15.400", "3.677.472", "85,50 €", "45%"); sums over such columns were wrong without notice. Values that are no numbers are now reported, and incomplete rows no longer end in an error.
+- improvement: the spreadsheet tool filters by date and can combine a filter with any calculation, such as the sum of all amounts since February.
+- fix: long chats keep their details when older messages are summarized; names, dates, amounts and booking numbers got lost with every round, and very long chats were only partly read. The notes are in the language of the chat.
+- fix: a map with several places shows the known ones and names those that were not found, instead of failing.
+- fix: exported chats keep umlauts in the file name, and the labels in the file follow the interface language.
+- security: updated the PDF library (pypdf 7), which had known vulnerabilities.
+- chore: removed the answer and search cache, which was never filled, and an unused backup module, together with the `cache_*` metrics. Redis is still used for learned preferences and memory access counts.
 - fix: the Memories page, its numbers and the Dreaming Engine now see all memories of a user; only 20 were ever read. The page can be paged through, and its table footer is translated.
 - fix: the knowledge base stores the text of documents unchanged; full stops were lost in long paragraphs, and long lists and tables were only partly searchable. Run `steuermann ingest reindex` once to read existing documents in again.
 - fix: every retrieved knowledge base passage reaches the model; only the first three did, whatever number was set in the settings. Passages that don't name their topic, such as later entries of an address list, are found as well.

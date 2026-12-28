@@ -1,78 +1,26 @@
-"""LangGraph nodes for performance optimization.
-
-Integrates caching and summarization into the graph execution pipeline.
-"""
+"""Conversation compression: keeps long chats within the model's context window."""
 
 from typing import Optional, Any
-import os
 
-from universal_agentic_framework.caching import (
-    CacheManager,
-    RedisCacheBackend,
-    MemoryCacheBackend,
-)
 from universal_agentic_framework.memory.summarization import ConversationSummarizer
 from universal_agentic_framework.monitoring.logging import get_logger
 
 logger = get_logger(__name__)
 
 
-# Global instances
-_cache_manager: Optional[CacheManager] = None
 _summarizer: Optional[ConversationSummarizer] = None
 
 
-def initialize_performance_nodes(llm_factory=None):
-    """Initialize cache and summarization nodes.
-    
-    Args:
-        llm_factory: Optional LLM factory for summarization
-    """
-    global _cache_manager, _summarizer
-    
-    # Initialize cache
-    use_redis = os.getenv("REDIS_URL") is not None
-    if use_redis:
-        redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-        try:
-            backend = RedisCacheBackend(redis_url)
-            # Validate connectivity eagerly so tests/dev environments can fall back reliably.
-            import asyncio
-            _coro = backend._ensure_connected()
-            try:
-                asyncio.run(_coro)
-            except RuntimeError:
-                # Already inside a running event loop (e.g. uvicorn) — close the
-                # coroutine explicitly to avoid "never awaited" RuntimeWarning.
-                # Connectivity will be checked lazily on first cache operation.
-                _coro.close()
-            _cache_manager = CacheManager(backend)
-            logger.info("Initialized Redis cache for graph")
-        except Exception as e:
-            logger.warning("Redis initialization failed, using memory cache", error=str(e))
-            _cache_manager = CacheManager(MemoryCacheBackend())
-    else:
-        _cache_manager = CacheManager(MemoryCacheBackend())
-        logger.info("Initialized memory cache for graph")
-    
-    # Initialize summarizer
+def initialize_summarizer(llm_factory=None) -> None:
+    """Set the LLM factory the summarizer uses."""
+    global _summarizer
     _summarizer = ConversationSummarizer(llm_factory)
-    logger.info("Initialized conversation summarizer")
-
-
-def get_cache_manager() -> CacheManager:
-    """Get cache manager, initializing if needed."""
-    global _cache_manager
-    if _cache_manager is None:
-        initialize_performance_nodes()
-    return _cache_manager
 
 
 def get_summarizer() -> ConversationSummarizer:
-    """Get summarizer, initializing if needed."""
-    global _summarizer
+    """Get the summarizer; without ``initialize_summarizer`` it can't generate summaries."""
     if _summarizer is None:
-        initialize_performance_nodes()
+        initialize_summarizer()
     return _summarizer
 
 
@@ -220,36 +168,3 @@ async def conversation_compression_node(state: dict) -> dict:
         Updated state with optionally compressed messages
     """
     return await compress_state(state, force=False)
-
-
-async def cache_stats_node(state: dict) -> dict:
-    """Node for tracking cache statistics.
-    
-    Periodically logs cache performance metrics for monitoring.
-    Should be called infrequently (e.g., every N messages).
-    
-    Returns:
-        Unchanged state
-    """
-    try:
-        cache = get_cache_manager()
-        stats = cache.get_stats()
-        if stats["total_requests"] > 0:
-            logger.info(
-                "Cache stats",
-                hits=stats["hits"],
-                misses=stats["misses"],
-                hit_rate_percent=round(stats["hit_rate_percent"], 1),
-                errors=stats["errors"],
-            )
-    except Exception as e:
-        logger.warning("Cache stats error", error=str(e))
-    
-    return state
-
-
-# NOTE: these nodes are registered directly as async coroutines in
-# graph_builder.build_graph() and awaited on the event loop under GRAPH.ainvoke().
-# The previous sync wrappers (memory_query_cache_node_sync, …) and the
-# _run_async_node_sync thread-bridge were removed when /invoke switched to ainvoke —
-# they only existed to call these coroutines from a synchronous GRAPH.invoke().

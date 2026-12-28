@@ -5,11 +5,17 @@ and maintain conversation history efficiently.
 """
 
 import logging
+import re
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 import uuid
 
+from universal_agentic_framework.orchestration.respond.text_cleanup import strip_reasoning_blocks
+
 logger = logging.getLogger(__name__)
+
+_NOTHING = "NOTHING"  # the model's answer when a stretch of conversation has nothing to note
+_NOTHING_NOTED = "Nothing of note."
 
 
 class ConversationSummarizer:
@@ -100,95 +106,108 @@ class ConversationSummarizer:
                 return max(0, i + 1)
         return 0
     
-    # Cap how much old-conversation text we feed the summarizer in one call.
-    # Auxiliary models require a 16k+ context window (see CLAUDE.md); ~24000 chars
-    # (~6000 tokens) leaves ample room for the prompt scaffold and the response.
+    # How much of the conversation goes into one auxiliary call. Auxiliary models need a 16k+
+    # context window (see CLAUDE.md); 24000 chars (~6000 tokens) leave ample room.
     SUMMARY_INPUT_CHAR_BUDGET = 24000
-    # Share of the budget reserved for earlier digests, so the rolling summary chain
-    # is never cut off by a long tail of new messages.
-    DIGEST_CHAR_SHARE = 0.25
+    # A single message longer than this (pasted text, long answers) is cut in the middle.
+    MESSAGE_CHAR_LIMIT = 6000
+    # Notes are condensed once they grow beyond this.
+    NOTES_CHAR_LIMIT = 8000
 
-    def _build_summary_input(self, messages: List[Dict[str, str]]) -> str:
-        """Render old messages for the summarizer within the char budget.
+    _NOTES_RULES = (
+        "Write short bullet points in the language the user writes in, no introduction.\n"
+        "Keep every concrete detail exactly as stated: names, dates, times, amounts, booking and "
+        "reference numbers, file names, places, health information such as allergies, preferences, "
+        "limits, decisions and open tasks. Say who or what each detail belongs to.\n"
+        "Leave out greetings, general knowledge and explanations.\n"
+    )
 
-        Earlier digests (``type == "summary"``) are the only record of everything
-        compressed before, so they are always kept (within their own share of the
-        budget) instead of being the first thing a front-truncation drops. The plain
-        messages fill the rest, newest kept when over budget.
-        """
-        budget = self.SUMMARY_INPUT_CHAR_BUDGET
-        digests = [str(m.get("content", "")) for m in messages if m.get("type") == "summary"]
-        lines = [
-            f"{msg.get('role', 'user')}: {msg.get('content', '')}"
-            for msg in messages
-            if msg.get("type") != "summary"
-        ]
+    @staticmethod
+    def _digest_text(message: Dict[str, str]) -> str:
+        """The notes of an earlier digest, without its ``[SUMMARY: …]`` label."""
+        return re.sub(r"^\[SUMMARY:[^\]]*\]\s*", "", str(message.get("content", ""))).strip()
 
-        digest_text = "\n".join(digests)
-        digest_cap = int(budget * self.DIGEST_CHAR_SHARE)
-        if len(digest_text) > digest_cap:
-            digest_text = digest_text[-digest_cap:]  # newest digests carry the chain
+    def _transcript_parts(self, messages: List[Dict[str, str]]) -> List[str]:
+        """The plain messages as text, split so that each part fits one auxiliary call."""
+        parts: List[str] = []
+        current = ""
+        for msg in messages:
+            content = str(msg.get("content", ""))
+            if len(content) > self.MESSAGE_CHAR_LIMIT:
+                half = self.MESSAGE_CHAR_LIMIT // 2
+                content = f"{content[:half]}\n[…]\n{content[-half:]}"
+            line = f"{msg.get('role', 'user')}: {content}\n"
+            if current and len(current) + len(line) > self.SUMMARY_INPUT_CHAR_BUDGET:
+                parts.append(current)
+                current = ""
+            current += line
+        return [*parts, current] if current else parts
 
-        body = "\n".join(lines)
-        remaining = max(0, budget - len(digest_text))
-        if len(body) > remaining:
-            body = "[… older messages omitted …]\n" + body[-remaining:]
-
-        if digest_text:
-            return f"Earlier summary:\n{digest_text}\n\nConversation since then:\n{body}"
-        return body
+    @staticmethod
+    async def _ask(llm: Any, prompt: str) -> str:
+        response = await llm.ainvoke(prompt)
+        content = getattr(response, "content", None)
+        if content is None:
+            content = str(response)
+        if isinstance(content, list):
+            # Some providers return content as a list of blocks.
+            content = " ".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+        return strip_reasoning_blocks(content).strip()
 
     async def generate_summary(
         self,
         messages: List[Dict[str, str]],
         user_id: str
     ) -> Optional[str]:
-        """Generate summary of conversation messages.
+        """Notes that stand in for ``messages`` from now on, or None if that fails.
 
-        Args:
-            messages: Messages to summarize
-            user_id: User context for LLM selection
-
-        Returns:
-            Summary text or None if generation fails
+        The model never sees the original messages again, so earlier notes are carried over
+        word for word and only what was said since is summarized. Rewriting them each time
+        loses details round by round.
         """
         if not self.llm_factory or not messages:
             return None
 
+        notes = "\n".join(self._digest_text(m) for m in messages if m.get("type") == "summary")
+        parts = self._transcript_parts([m for m in messages if m.get("type") != "summary"])
+
         try:
-            messages_text = self._build_summary_input(messages)
-
-            prompt = f"""Summarize the following conversation concisely in 2-3 sentences.
-Focus on key topics, decisions, and action items. If an earlier summary is given,
-carry its essential points forward so nothing from before is lost.
-
----
-{messages_text}
----
-
-Summary:"""
-
             if hasattr(self.llm_factory, "create_auxiliary_llm"):
                 llm = self.llm_factory.create_auxiliary_llm()
             else:
                 llm = self.llm_factory.create_llm(user_id)
-            response = await llm.ainvoke(prompt)
-            summary = getattr(response, "content", None)
-            if summary is None:
-                summary = str(response)
-            if isinstance(summary, list):
-                # Some providers return content as a list of blocks.
-                summary = " ".join(
-                    b.get("text", "") if isinstance(b, dict) else str(b)
-                    for b in summary
-                )
-            summary = summary.strip()
-            if not summary:
-                logger.warning(f"Summary generation returned empty content for user {user_id}")
-                return None
 
-            logger.debug(f"Generated summary ({len(summary)} chars) for user {user_id}")
-            return summary
+            for part in parts:
+                earlier = (
+                    f"\nThese notes already exist. Don't repeat them; only note what is new or has "
+                    f"changed since:\n---\n{notes}\n---\n"
+                    if notes else ""
+                )
+                added = await self._ask(
+                    llm,
+                    "Take notes on this conversation, so that it can be continued without the original "
+                    f"messages.\n{self._NOTES_RULES}"
+                    f"If there is nothing worth noting, answer only: {_NOTHING}\n"
+                    f"{earlier}\nConversation:\n---\n{part}---\n\nNotes:",
+                )
+                if not added:
+                    logger.warning(f"Summary generation returned empty content for user {user_id}")
+                    return None
+                if added.strip(" .-*") != _NOTHING:
+                    notes = f"{notes}\n{added}".strip()
+
+            if len(notes) > self.NOTES_CHAR_LIMIT:
+                condensed = await self._ask(
+                    llm,
+                    "Merge these notes on a conversation into one shorter list. When notes contradict "
+                    f"each other, the later one is right.\n{self._NOTES_RULES}\n"
+                    f"Notes:\n---\n{notes}\n---\n\nMerged notes:",
+                )
+                if condensed and len(condensed) < len(notes):
+                    notes = condensed
+
+            logger.debug(f"Generated summary ({len(notes)} chars) for user {user_id}")
+            return notes or _NOTHING_NOTED
 
         except Exception as e:
             logger.error(f"Summary generation error: {e}")

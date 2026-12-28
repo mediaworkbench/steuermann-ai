@@ -301,38 +301,55 @@ class TestConversationSummarizer:
         assert not any(m.get("type") == "summary" for m in compressed)
 
     @pytest.mark.asyncio
-    async def test_generate_summary_char_budget(self):
-        """Oversized history is truncated to the char budget before summarizing."""
-        captured = {}
-
-        async def _capture(prompt):
-            captured["prompt"] = prompt
-            return SimpleNamespace(content="ok summary")
-
-        mock_llm = AsyncMock()
-        mock_llm.ainvoke.side_effect = _capture
-        mock_factory = MagicMock()
-        mock_factory.create_auxiliary_llm.return_value = mock_llm
-
-        summarizer = ConversationSummarizer(llm_factory=mock_factory)
-        big = [{"role": "user", "content": "x" * 5000} for _ in range(10)]
+    async def test_long_history_is_read_in_parts(self):
+        """Everything is summarized, however long the chat is; each call stays within the budget."""
+        prompts, summarizer = _recording_summarizer(lambda n: f"- note {n}")
+        big = [{"role": "user", "content": f"START{i} " + "x" * 5000 + f" END{i}"} for i in range(10)]
 
         summary = await summarizer.generate_summary(big, "user123")
-        assert summary == "ok summary"
-        # The conversation slice fed into the prompt is bounded by the budget.
-        assert len(captured["prompt"]) < 50000
-        assert "x" * 100 in captured["prompt"]  # recent content survives
+
+        assert summary == "- note 1\n- note 2\n- note 3"
+        assert all(len(p) < summarizer.SUMMARY_INPUT_CHAR_BUDGET + 2000 for p in prompts)
+        assert all(f"START{i} " in "".join(prompts) and f"END{i}" in "".join(prompts) for i in range(10))
+
+    @pytest.mark.asyncio
+    async def test_earlier_notes_are_kept_word_for_word(self):
+        prompts, summarizer = _recording_summarizer(lambda n: "- Hotel Mundial")
+        digest = summarizer.create_summary_message("- Jana hat eine Nussallergie\n- Flug TP571, 14:20", 12)
+        chat = [digest] + [{"role": "user", "content": f"message {i}"} for i in range(10)]
+
+        compressed = await summarizer.compress_conversation(chat, "u")
+
+        assert compressed[0]["content"].endswith("- Jana hat eine Nussallergie\n- Flug TP571, 14:20\n- Hotel Mundial")
+        assert compressed[0]["content"].count("[SUMMARY:") == 1
+        assert "Nussallergie" in prompts[0]  # so the model doesn't repeat it
+
+    @pytest.mark.asyncio
+    async def test_nothing_new_leaves_the_notes_alone(self):
+        _, summarizer = _recording_summarizer(lambda n: "NOTHING")
+        digest = summarizer.create_summary_message("- Flug TP571", 12)
+        chat = [{"role": "user", "content": "thanks"}]
+        assert await summarizer.generate_summary([digest, *chat], "u") == "- Flug TP571"
+        assert await summarizer.generate_summary(chat, "u")  # still a summary, so the chat can shrink
+
+    @pytest.mark.asyncio
+    async def test_overlong_notes_are_condensed(self):
+        prompts, summarizer = _recording_summarizer(lambda n: "- new" if n == 1 else "- short")
+        digest = summarizer.create_summary_message("- old " * 2000, 12)
+        assert await summarizer.generate_summary([digest, {"role": "user", "content": "hi"}], "u") == "- short"
+        assert "Merge these notes" in prompts[1]
 
 
-def test_summary_input_keeps_previous_digest_when_over_budget():
-    """Front-truncation used to drop the earlier [SUMMARY] digest first — keep it."""
-    summarizer = ConversationSummarizer()
-    digest = summarizer.create_summary_message("User is planning a trip to Kyoto.", 12)
-    old = [digest] + [{"role": "user", "content": "y" * 5000} for _ in range(10)]
+def _recording_summarizer(answer):
+    """A summarizer whose model answers ``answer(call_number)``, and the prompts it gets."""
+    prompts: list[str] = []
 
-    text = summarizer._build_summary_input(old)
+    async def _invoke(prompt):
+        prompts.append(prompt)
+        return SimpleNamespace(content=answer(len(prompts)))
 
-    assert "planning a trip to Kyoto" in text
-    assert len(text) <= summarizer.SUMMARY_INPUT_CHAR_BUDGET + 200
-    assert "older messages omitted" in text
-    assert text.rstrip().endswith("y" * 50)  # newest plain content survives
+    llm = AsyncMock()
+    llm.ainvoke.side_effect = _invoke
+    factory = MagicMock()
+    factory.create_auxiliary_llm.return_value = llm
+    return prompts, ConversationSummarizer(llm_factory=factory)

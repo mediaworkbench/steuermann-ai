@@ -2610,7 +2610,7 @@ class ConversationStore:
     ) -> bool:
         """Merge the complete Inspector node trace onto a specific assistant message.
 
-        The post-response graph nodes (compress/summarize/update_memory/cache_stats) run
+        The post-response graph nodes (compress/summarize/update_memory) run
         after [DONE] in a background drain, so the trace persisted at stream time only
         covers the answer path. The LangGraph drain calls this once those nodes finish to
         write the full trace back. Matching by ``turn_id`` (stored in the message metadata
@@ -2634,7 +2634,7 @@ class ConversationStore:
     # ── Export ──────────────────────────────────────────────────────────
 
     def export_conversation(
-        self, conversation_id: str, user_id: str, fmt: str = "json"
+        self, conversation_id: str, user_id: str, fmt: str = "json", language: str = "en"
     ) -> Optional[Dict[str, Any] | str]:
         conv = self.get_conversation(conversation_id, user_id)
         if not conv:
@@ -2642,12 +2642,16 @@ class ConversationStore:
         msgs = self.get_messages(conversation_id, limit=10000)
 
         if fmt == "markdown":
+            created, lang, you, assistant = (
+                ("Erstellt", "Sprache", "Du", "Assistent") if language == "de"
+                else ("Created", "Language", "You", "Assistant")
+            )
             lines = [f"# {conv['title']}\n"]
-            lines.append(f"**Created**: {conv['created_at']}  ")
-            lines.append(f"**Language**: {conv['language']}\n")
+            lines.append(f"**{created}**: {conv['created_at']}  ")
+            lines.append(f"**{lang}**: {conv['language']}\n")
             lines.append("---\n")
             for m in msgs:
-                speaker = "**You**" if m["role"] == "user" else "**AI Agent**"
+                speaker = f"**{you if m['role'] == 'user' else assistant}**"
                 lines.append(f"{speaker} ({m['created_at']}):\n")
                 lines.append(f"{m['content']}\n")
                 lines.append("---\n")

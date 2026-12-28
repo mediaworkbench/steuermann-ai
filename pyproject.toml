@@ -49,7 +49,7 @@ pillow = "^13.0"
 [tool.poetry.group.ingestion.dependencies]
 prometheus-client = "^0.25.0"
 qdrant-client = "^1.20.0"
-pypdf = "^6.0.0"
+pypdf = "^7.2.0"
 python-docx = "^1.2.0"
 langdetect = "^1.0.9"
 markdown = "^3.10"

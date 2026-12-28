@@ -416,7 +416,7 @@ The stack runs 10 services on the `steuermann-network` Docker network:
 | `nextjs` | `docker/Dockerfile.nextjs` | `3000:3000` (host) | Next.js frontend (chat, settings, metrics) |
 | `ingestion` | `docker/Dockerfile.ingestion` | — | Qdrant document ingestion watcher |
 | `postgres` | `postgres:18-alpine` | `5432` (internal) | Conversation storage + LangGraph checkpoints |
-| `redis` | `redis:8.10-alpine` | `6379` (internal) | LLM response cache, memory cache, summary cache |
+| `redis` | `redis:8.10-alpine` | `6379` (internal) | Learned-preference rules (5 min) and memory access debounce; optional at runtime |
 | `qdrant` | `qdrant/qdrant:v1.20.0` | `6333` (internal) | Vector store for RAG and Mem0 memory |
 | `prometheus` | `prom/prometheus:v3.15.1` | `9090` (internal) | Metrics scraping (LangGraph `/metrics` every 15 s) |
 | `duckduckgo-mcp` | `ghcr.io/nickclyde/duckduckgo-mcp-server:0.7.0` | `8000` (internal) | Page fetch MCP server (blocks private/internal URLs) |
@@ -525,7 +525,6 @@ services:
 ## **8. Performance Considerations**
 
 - **Token tracking:** `tokens_used`, `input_tokens`, `output_tokens` accumulated in state for Prometheus metrics and SSE metadata; automatic summarization when the prompt grows beyond `0.75 × context_window` (resolved from `context_window_tokens` → probe → 32768; not `max_tokens`, the output cap)
-- **Caching:** LLM response caching (optional), session-scoped memory query caching, Qdrant collection caching
 - **Concurrency:** Container-based — each session gets independent graph execution in LangGraph service, horizontal scaling via additional containers
 
 → **Full details:** [Performance Optimization](performance_optimization.md)

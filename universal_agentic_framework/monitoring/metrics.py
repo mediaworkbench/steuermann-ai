@@ -119,20 +119,6 @@ MESSAGE_FEEDBACK_TOTAL = Counter(
     ["profile_name", "value"],  # value: up, down, removed
 )
 
-# Cache metrics
-CACHE_HIT_RATE = Gauge(
-    "cache_hit_rate",
-    "Cache hit rate as percentage (0-100)",
-    ["cache_type", "profile_name"],  # cache_type: all (CacheManager aggregate)
-)
-
-CACHE_OPERATION_DURATION = Histogram(
-    "cache_operation_duration_seconds",
-    "Duration of cache operations",
-    ["cache_type", "profile_name", "operation"],  # operation: get, set
-    buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5),
-)
-
 # ── Attachment handling metrics ─────────────────────────────────────────
 
 ATTACHMENTS_INJECTED_TOTAL = Counter(
@@ -408,44 +394,3 @@ def track_message_feedback(profile_name: str, value: str) -> None:
         value: One of "up", "down", or "removed" (when feedback is cleared).
     """
     MESSAGE_FEEDBACK_TOTAL.labels(profile_name=profile_name, value=value).inc()
-
-
-# Cache tracking functions
-
-def update_cache_hit_rate(
-    cache_type: str,
-    hit_rate: float,
-    profile_name: str = "default"
-) -> None:
-    """Update cache hit rate gauge.
-    
-    Args:
-        cache_type: Type of cache
-        hit_rate: Hit rate as percentage (0-100)
-        profile_name: Name of the profile
-    """
-    CACHE_HIT_RATE.labels(cache_type=cache_type, profile_name=profile_name).set(hit_rate)
-
-
-@contextmanager
-def track_cache_operation(
-    cache_type: str,
-    operation: str,
-    profile_name: str = "default"
-) -> Generator[None, None, None]:
-    """Context manager to track cache operation duration.
-    
-    Usage:
-        with track_cache_operation("llm", "get", "medical-ai"):
-            result = await cache.get_llm_response(...)
-    """
-    start_time = time.time()
-    try:
-        yield
-    finally:
-        duration = time.time() - start_time
-        CACHE_OPERATION_DURATION.labels(
-            cache_type=cache_type,
-            profile_name=profile_name,
-            operation=operation
-        ).observe(duration)

@@ -290,20 +290,31 @@ class MapTool(BaseTool):
     def _multi_sync(self, queries: List[str]) -> str:
         if not queries:
             return "Error: No locations provided for 'multi'."
-        results = [_geocode_sync(q) for q in queries]
-        return self._build_multi_payload(results, queries)
+        found, missing = [], []
+        for q in queries:
+            try:
+                found.append((_geocode_sync(q), q))
+            except ValueError:
+                missing.append(q)
+        return self._build_multi_payload(found, missing)
 
     async def _multi_async(self, queries: List[str]) -> str:
         if not queries:
             return "Error: No locations provided for 'multi'."
-        results = []
+        found, missing = [], []
         for q in queries:
-            results.append(await _geocode_async(q))
-        return self._build_multi_payload(results, queries)
+            try:
+                found.append((await _geocode_async(q), q))
+            except ValueError:
+                missing.append(q)
+        return self._build_multi_payload(found, missing)
 
     @staticmethod
-    def _build_multi_payload(results: list, queries: List[str]) -> str:
-        locations = [_result_to_location(r, q) for r, q in zip(results, queries)]
+    def _build_multi_payload(found: List[tuple], missing: List[str]) -> str:
+        """Map of the places that were found; the others are named in the summary."""
+        if not found:
+            raise ValueError(f"Locations not found: {', '.join(map(repr, missing))}")
+        locations = [_result_to_location(r, q) for r, q in found]
         lats = [loc["lat"] for loc in locations]
         lons = [loc["lon"] for loc in locations]
         bbox = [min(lats), max(lats), min(lons), max(lons)]
@@ -316,7 +327,8 @@ class MapTool(BaseTool):
             "locations": locations,
             "zoom": zoom,
             "osm_url": _osm_url_locate(center_lat, center_lon, zoom),
-            "summary": f"Showing {labels} on the map.",
+            "summary": f"Showing {labels} on the map."
+            + (f" Not found: {', '.join(missing)}." if missing else ""),
         }
-        logger.info("map_tool multi", count=len(locations))
+        logger.info("map_tool multi", count=len(locations), not_found=missing)
         return json.dumps(payload, ensure_ascii=False)

@@ -545,7 +545,7 @@ async def compact_conversation(
         raise HTTPException(status_code=404, detail="Conversation not found")
 
     try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx.AsyncClient(timeout=600.0) as client:
             resp = await client.post(
                 f"{_LANGGRAPH_URL}/compact",
                 json={"session_id": conversation_id, "user_id": user_id},
@@ -566,11 +566,12 @@ def export_conversation(
     conversation_id: str,
     request: Request,
     fmt: str = Query(default="json", pattern="^(json|markdown)$"),
+    language: str = Query(default="en", pattern="^(en|de)$", description="Language of the labels in the Markdown file"),
     current_user: CurrentUser = Depends(resolve_current_user),
 ):
     """Export a conversation as JSON or Markdown."""
     store = _get_store(request)
-    result = store.export_conversation(conversation_id, current_user.user_id, fmt=fmt)
+    result = store.export_conversation(conversation_id, current_user.user_id, fmt=fmt, language=language)
     if result is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
 

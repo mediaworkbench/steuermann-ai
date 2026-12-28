@@ -3,11 +3,14 @@ lists of records) using the stdlib."""
 
 import csv
 import json
+import math
+import operator
 import os
 import re
-import statistics
+from collections import Counter
+from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Iterable, Optional
 
 import structlog
 from langchain_core.tools import BaseTool
@@ -18,6 +21,8 @@ from universal_agentic_framework.tools.vision_utils import _resolve_local_file
 logger = structlog.get_logger()
 
 _DEFAULT_WORKSPACE_ROOT = "/tmp/steuermann-ai/chat-workspaces"
+_DELIMITERS = ",;\t|"
+_NO_DELIMITER = "\x1f"  # for files with a single column
 
 
 def _workspace_root() -> str:
@@ -30,26 +35,89 @@ def _workspace_root() -> str:
 
 def _sniff_delimiter(sample: str) -> str:
     try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
-        return dialect.delimiter
+        delimiter = csv.Sniffer().sniff(sample, delimiters=_DELIMITERS).delimiter
     except csv.Error:
-        return ","
+        delimiter = ","
+    # The delimiter has to separate the headers too: a single column of "1,50" has none.
+    header = next((line for line in sample.splitlines() if line.strip()), "")
+    if delimiter in header:
+        return delimiter
+    return max(_DELIMITERS, key=header.count) if any(d in header for d in _DELIMITERS) else _NO_DELIMITER
 
 
-def _coerce_numeric(value: str) -> Optional[float]:
-    """Tolerant numeric coercion for DE/EN formatted numbers and currency prefixes."""
-    v = value.strip().lstrip("€$£¥").strip()
-    # DE format: 1.234,56 → 1234.56
-    if re.match(r"^-?\d{1,3}(?:\.\d{3})*,\d+$", v):
-        v = v.replace(".", "").replace(",", ".")
-    # EN format: 1,234.56 → 1234.56
-    elif re.match(r"^-?\d{1,3}(?:,\d{3})*\.\d+$", v):
-        v = v.replace(",", "")
-    # Bare comma-as-decimal: 1234,56 (no thousands sep)
-    elif re.match(r"^-?\d+,\d+$", v):
-        v = v.replace(",", ".")
-    try:
+# ── numbers and dates ─────────────────────────────────────────────────────────
+# "1.234" is 1234 in a German file and 1.234 in an English one, so the decimal mark is
+# decided per column: by the cells that can only be read one way, then by the file.
+
+_CURRENCY = r"(?:[€$£¥]|EUR|USD|GBP|CHF)"
+_AFFIXES = re.compile(rf"^{_CURRENCY}\s*|\s*(?:{_CURRENCY}|%)$", re.IGNORECASE)
+_SPACED_THOUSANDS = re.compile(r"^[+-]?[1-9]\d{0,2}(?:[ '’]\d{3})+(?:[.,]\d+)?$")
+_PLAIN = re.compile(r"^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$")
+_SCIENTIFIC = re.compile(r"^[+-]?\d+(?:\.\d+)?[eE][+-]?\d+$")
+_AMBIGUOUS = re.compile(r"^[+-]?[1-9]\d{0,2}[.,]\d{3}$")
+
+
+def _strip_number(value: str) -> str:
+    """The bare number: no currency, percent sign, brackets for negatives or spaced thousands."""
+    v = re.sub(r"\s", " ", value).strip().replace("−", "-")
+    negative = v.startswith("(") and v.endswith(")")
+    if negative:
+        v = v[1:-1].strip()
+    sign = "-" if v.startswith("-") else ""
+    if sign:
+        v = v[1:].strip()
+    v = _AFFIXES.sub("", _AFFIXES.sub("", v)).strip()
+    if v.startswith("-") and not sign:  # "€ -5"
+        sign, v = "-", v[1:].strip()
+    if _SPACED_THOUSANDS.match(v):
+        v = re.sub(r"[ '’]", "", v)
+    return ("-" if negative and not sign else sign) + v
+
+
+def _decimal_mark(number: str) -> Optional[str]:
+    """The decimal mark this (stripped) number must be using, or None when it can't tell."""
+    for decimal, thousands in ((".", ","), (",", ".")):
+        t = re.escape(thousands)
+        if re.match(rf"^[+-]?\d{{1,3}}(?:{t}\d{{3}})+{re.escape(decimal)}\d+$", number):
+            return decimal  # 1.234,56
+        if re.match(rf"^[+-]?\d{{1,3}}(?:{t}\d{{3}}){{2,}}$", number):
+            return decimal  # 1.234.567
+    if _PLAIN.match(number) and not _AMBIGUOUS.match(number):
+        return next((mark for mark in ".," if mark in number), None)  # 12,5
+    return None
+
+
+def _coerce_numeric(value: str, decimal: str = ".") -> Optional[float]:
+    """The number in a cell, or None. ``decimal`` only settles cells like "1.234"."""
+    v = _strip_number(value)
+    if _SCIENTIFIC.match(v):
         return float(v)
+    mark = _decimal_mark(v)
+    if mark is None:
+        if not _PLAIN.match(v):
+            return None
+        mark = decimal
+    v = v.replace("," if mark == "." else ".", "").replace(mark, ".")
+    return float(v)
+
+
+def _dominant_mark(cells: Iterable[str]) -> Optional[str]:
+    votes = Counter(filter(None, (_decimal_mark(_strip_number(c)) for c in cells)))
+    return votes.most_common(1)[0][0] if votes else None
+
+
+_DATE_FORMATS = ("%Y-%m-%d", "%d.%m.%Y", "%d.%m.%y", "%Y/%m/%d")
+
+
+def _parse_date(value: str) -> Optional[datetime]:
+    v = value.strip()
+    for fmt in _DATE_FORMATS:
+        try:
+            return datetime.strptime(v, fmt)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(v).replace(tzinfo=None) if re.match(r"\d{4}-\d{2}-\d{2}[T ]", v) else None
     except ValueError:
         return None
 
@@ -57,10 +125,10 @@ def _coerce_numeric(value: str) -> Optional[float]:
 def _read_rows(path: Path, delimiter: str) -> tuple[list[str], list[dict[str, str]]]:
     """Return (headers, rows) where each row is a dict keyed by header."""
     with path.open(newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh, delimiter=delimiter)
-        headers = reader.fieldnames or []
-        rows = list(reader)
-    return list(headers), rows
+        reader = csv.DictReader(fh, delimiter=delimiter, restval="")
+        headers = list(reader.fieldnames or [])
+        rows = [{h: row[h] for h in headers} for row in reader]
+    return headers, rows
 
 
 def _json_records(data: object) -> tuple[Optional[list], Optional[str]]:
@@ -126,32 +194,41 @@ def _find_column(headers: list[str], column: str) -> Optional[str]:
     return None
 
 
-def _filter_rows(
-    rows: list[dict[str, str]],
-    column: str,
-    op: str,
-    value: str,
-    limit: int,
-) -> tuple[list[dict[str, str]], int]:
-    """Apply a simple filter; returns (matching_rows[:limit], total_matches)."""
-    results: list[dict[str, str]] = []
-    num_val = _coerce_numeric(value)
-    for row in rows:
-        cell = row.get(column, "")
-        cell_num = _coerce_numeric(cell)
-        match = False
-        if op == "==" or op == "=":
-            match = cell.strip() == value.strip() or (cell_num is not None and num_val is not None and cell_num == num_val)
-        elif op == "!=":
-            match = cell.strip() != value.strip()
-        elif op in (">", ">=", "<", "<=") and cell_num is not None and num_val is not None:
-            match = eval(f"{cell_num} {op} {num_val}")  # noqa: S307 — safe; ops are whitelisted
-        elif op == "contains":
-            match = value.strip().casefold() in cell.casefold()
-        if match:
-            results.append(row)
-    total = len(results)
-    return results[:limit], total
+_COMPARISONS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
+
+
+def _filter_rows(rows: list[dict[str, str]], column: str, op: str, value: str, decimal: str) -> list[dict[str, str]]:
+    """The rows whose cell matches; ValueError when the operator can't be applied."""
+    op = op.strip().lower()
+    wanted = value.strip()
+    if op == "contains":
+        return [r for r in rows if wanted.casefold() in r.get(column, "").casefold()]
+
+    wanted_date = _parse_date(wanted)
+    wanted_num = _coerce_numeric(wanted, decimal)
+
+    if op in ("=", "==", "!="):
+        def equal(cell: str) -> bool:
+            if cell.strip().casefold() == wanted.casefold():
+                return True
+            if wanted_date is not None:
+                return _parse_date(cell) == wanted_date
+            return wanted_num is not None and _coerce_numeric(cell, decimal) == wanted_num
+
+        return [r for r in rows if equal(r.get(column, "")) == (op != "!=")]
+
+    compare = _COMPARISONS.get(op)
+    if compare is None:
+        raise ValueError(f"Unknown filter_op '{op}'. Valid: == != > >= < <= contains.")
+    if wanted_date is None and wanted_num is None:
+        raise ValueError(f"'{value}' is neither a number nor a date (YYYY-MM-DD or DD.MM.YYYY), so '{op}' can't be used.")
+    read = _parse_date if wanted_date is not None else (lambda cell: _coerce_numeric(cell, decimal))
+    target = wanted_date if wanted_date is not None else wanted_num
+    parsed = [(r, read(r.get(column, ""))) for r in rows]
+    if rows and all(cell is None for _, cell in parsed):
+        kind = "dates (YYYY-MM-DD or DD.MM.YYYY)" if wanted_date is not None else "numbers"
+        raise ValueError(f"Column '{column}' contains no {kind} to compare with '{value}'.")
+    return [r for r, cell in parsed if cell is not None and compare(cell, target)]
 
 
 def _format_rows(headers: list[str], rows: list[dict[str, str]]) -> str:
@@ -163,6 +240,15 @@ def _format_rows(headers: list[str], rows: list[dict[str, str]]) -> str:
     divider = "-+-".join("-" * col_widths[h] for h in headers)
     data_lines = [sep.join(str(r.get(h, "")).ljust(col_widths[h]) for h in headers) for r in rows]
     return "\n".join([header_line, divider] + data_lines)
+
+
+def _mean(nums: list[float]) -> float:
+    return math.fsum(nums) / len(nums)
+
+
+_AGGREGATIONS: dict[str, Callable[[list[float]], float]] = {
+    "sum": math.fsum, "mean": _mean, "average": _mean, "avg": _mean, "min": min, "max": max,
+}
 
 
 class CsvAnalyzeInput(BaseModel):
@@ -178,8 +264,9 @@ class CsvAnalyzeInput(BaseModel):
     column: Optional[str] = Field(default=None, description="Column name (required for aggregate, filter, unique, value_counts).")
     aggregation: Optional[str] = Field(default=None, description="Aggregation function: sum | mean | min | max | count (used with 'aggregate' operation).")
     group_by: Optional[str] = Field(default=None, description="Optional column to group by when using 'aggregate'.")
-    filter_op: Optional[str] = Field(default=None, description="Filter operator: == != > >= < <= contains (used with 'filter' operation).")
-    filter_value: Optional[str] = Field(default=None, description="Value to compare against in 'filter' operation.")
+    filter_column: Optional[str] = Field(default=None, description="Column the filter looks at (default: 'column').")
+    filter_op: Optional[str] = Field(default=None, description="Filter operator: == != > >= < <= contains. Works with every operation, e.g. aggregate only the matching rows.")
+    filter_value: Optional[str] = Field(default=None, description="Number, text or date (YYYY-MM-DD or DD.MM.YYYY) to compare 'filter_column' with.")
     limit: int = Field(default=20, description="Maximum number of rows to return for filter/head/tail/value_counts.")
 
 
@@ -192,7 +279,8 @@ class CsvAnalyzeTool(BaseTool):
         "JSON records become rows and their fields columns (nested fields as a.b). "
         "Supported operations: summary (row count, columns, types), "
         "aggregate (sum / total / average / mean / min / max / count) over a column, "
-        "with optional group by; filter rows by column value; "
+        "with optional group by; filter rows by number, text or date (also combined with the "
+        "other operations, e.g. the sum of all rows since a date); "
         "head / tail (first / last rows); unique values; value_counts. "
         "Use this when the user asks to sum, total, average, count rows, "
         "how many rows, group by, filter a spreadsheet or CSV column. "
@@ -212,6 +300,7 @@ class CsvAnalyzeTool(BaseTool):
         column: Optional[str] = None,
         aggregation: Optional[str] = None,
         group_by: Optional[str] = None,
+        filter_column: Optional[str] = None,
         filter_op: Optional[str] = None,
         filter_value: Optional[str] = None,
         limit: int = 20,
@@ -222,6 +311,7 @@ class CsvAnalyzeTool(BaseTool):
         except (ValueError, FileNotFoundError) as exc:
             return f"Error: {exc}"
 
+        file_mark = "."  # how to read "1.234" when its column doesn't tell
         if path.suffix.lower() == ".json":
             try:
                 headers, rows = _read_json_rows(path)
@@ -244,15 +334,55 @@ class CsvAnalyzeTool(BaseTool):
 
             if not headers:
                 return "Error: CSV has no headers."
+            # Semicolon files come from a locale where the comma is the decimal mark.
+            file_mark = _dominant_mark(c for row in rows for c in row.values()) or (
+                "," if delimiter == ";" else "."
+            )
+
+        def decimal_of(name: str) -> str:
+            return _dominant_mark(row.get(name, "") for row in all_rows) or file_mark
 
         op = operation.strip().lower()
+        all_rows = rows
 
-        if op == "summary":
-            return self._op_summary(headers, rows)
-        if op == "aggregate":
-            return self._op_aggregate(headers, rows, column, aggregation, group_by)
+        note = ""
+        if op == "filter" or filter_op or filter_value is not None:
+            if not (filter_column or column):
+                return "Error: 'column' is required for filter operation."
+            if not filter_op:
+                return "Error: 'filter_op' is required for filter operation (== != > >= < <= contains)."
+            if filter_value is None:
+                return "Error: 'filter_value' is required for filter operation."
+            canonical = _find_column(headers, filter_column or column)
+            if not canonical:
+                return f"Error: Column '{filter_column or column}' not found. Available: {', '.join(headers)}"
+            try:
+                rows = _filter_rows(rows, canonical, filter_op, filter_value, decimal_of(canonical))
+            except ValueError as exc:
+                return f"Error: {exc}"
+            note = f"Filter: {canonical} {filter_op} '{filter_value}' → {len(rows)} matching rows"
+
         if op == "filter":
-            return self._op_filter(headers, rows, column, filter_op, filter_value, limit)
+            return f"{note} (showing up to {limit})\n" + _format_rows(headers, rows[:limit])
+        result = self._apply(op, operation, headers, rows, column, aggregation, group_by, limit, decimal_of)
+        return f"{note}\n{result}" if note else result
+
+    def _apply(
+        self,
+        op: str,
+        operation: str,
+        headers: list[str],
+        rows: list[dict[str, str]],
+        column: Optional[str],
+        aggregation: Optional[str],
+        group_by: Optional[str],
+        limit: int,
+        decimal_of: Callable[[str], str],
+    ) -> str:
+        if op == "summary":
+            return self._op_summary(headers, rows, decimal_of)
+        if op == "aggregate":
+            return self._op_aggregate(headers, rows, column, aggregation, group_by, decimal_of)
         if op == "head":
             return _format_rows(headers, rows[:limit])
         if op == "tail":
@@ -270,6 +400,7 @@ class CsvAnalyzeTool(BaseTool):
         column: Optional[str] = None,
         aggregation: Optional[str] = None,
         group_by: Optional[str] = None,
+        filter_column: Optional[str] = None,
         filter_op: Optional[str] = None,
         filter_value: Optional[str] = None,
         limit: int = 20,
@@ -281,6 +412,7 @@ class CsvAnalyzeTool(BaseTool):
             column=column,
             aggregation=aggregation,
             group_by=group_by,
+            filter_column=filter_column,
             filter_op=filter_op,
             filter_value=filter_value,
             limit=limit,
@@ -288,7 +420,7 @@ class CsvAnalyzeTool(BaseTool):
 
     # ── operations ──────────────────────────────────────────────────────────
 
-    def _op_summary(self, headers: list[str], rows: list[dict]) -> str:
+    def _op_summary(self, headers: list[str], rows: list[dict], decimal_of: Callable[[str], str]) -> str:
         lines = [
             f"Rows: {len(rows)}",
             f"Columns ({len(headers)}): {', '.join(headers)}",
@@ -297,7 +429,8 @@ class CsvAnalyzeTool(BaseTool):
         ]
         for h in headers:
             values = [row.get(h, "") for row in rows if row.get(h, "").strip()]
-            numeric_count = sum(1 for v in values if _coerce_numeric(v) is not None)
+            decimal = decimal_of(h)
+            numeric_count = sum(1 for v in values if _coerce_numeric(v, decimal) is not None)
             pct = (numeric_count / len(values) * 100) if values else 0
             col_type = "numeric" if pct >= 80 else "text"
             lines.append(f"  {h}: {col_type} ({numeric_count}/{len(values)} numeric values)")
@@ -310,6 +443,7 @@ class CsvAnalyzeTool(BaseTool):
         column: Optional[str],
         aggregation: Optional[str],
         group_by: Optional[str],
+        decimal_of: Callable[[str], str],
     ) -> str:
         if not column:
             return "Error: 'column' is required for aggregate operation."
@@ -317,6 +451,17 @@ class CsvAnalyzeTool(BaseTool):
         canonical = _find_column(headers, column)
         if not canonical:
             return f"Error: Column '{column}' not found. Available: {', '.join(headers)}"
+        if agg not in _AGGREGATIONS and agg != "count":
+            return f"Error: Unknown aggregation '{aggregation}'. Valid: sum, mean, min, max, count."
+
+        decimal = decimal_of(canonical)
+        cells = [row.get(canonical, "").strip() for row in rows]
+        skipped = [c for c in cells if c and _coerce_numeric(c, decimal) is None]
+        skipped_note = (
+            f"\nNot included: {len(skipped)} of {sum(1 for c in cells if c)} values are not numbers "
+            f"(e.g. {skipped[0]!r})."
+            if skipped else ""
+        )
 
         if group_by:
             gb_canonical = _find_column(headers, group_by)
@@ -330,7 +475,7 @@ class CsvAnalyzeTool(BaseTool):
                 cell = row.get(canonical, "")
                 if cell.strip():
                     group_counts[key] = group_counts.get(key, 0) + 1
-                num = _coerce_numeric(cell)
+                num = _coerce_numeric(cell, decimal)
                 if num is not None:
                     numeric_groups.setdefault(key, []).append(num)
             if agg == "count":
@@ -346,58 +491,22 @@ class CsvAnalyzeTool(BaseTool):
             for key in sorted(numeric_groups):
                 vals = numeric_groups[key]
                 result_lines.append(f"  {key}: {self._apply_agg(agg, vals)}")
-            return "\n".join(result_lines)
+            return "\n".join(result_lines) + skipped_note
 
         # No group_by
         if agg == "count":
             non_empty = sum(1 for row in rows if row.get(canonical, "").strip())
             return f"count({canonical}): {non_empty}"
-        vals = [_coerce_numeric(row.get(canonical, "")) for row in rows]
+        vals = [_coerce_numeric(c, decimal) for c in cells]
         nums = [v for v in vals if v is not None]
         if not nums:
             return f"No numeric values found in column '{canonical}'."
-        return f"{agg}({canonical}): {self._apply_agg(agg, nums)}"
-
-    @staticmethod
-    def _fmt(value: float) -> str:
-        """Format a float, stripping insignificant trailing zeros after rounding."""
-        return str(round(value, 6)).rstrip("0").rstrip(".")
+        return f"{agg}({canonical}): {self._apply_agg(agg, nums)}{skipped_note}"
 
     @staticmethod
     def _apply_agg(agg: str, nums: list[float]) -> str:
-        if agg == "sum":
-            return CsvAnalyzeTool._fmt(sum(nums))
-        if agg in ("mean", "average", "avg"):
-            return CsvAnalyzeTool._fmt(statistics.mean(nums))
-        if agg == "min":
-            return CsvAnalyzeTool._fmt(min(nums))
-        if agg == "max":
-            return CsvAnalyzeTool._fmt(max(nums))
-        if agg == "count":
-            return str(len(nums))
-        return f"Unknown aggregation '{agg}'"
-
-    def _op_filter(
-        self,
-        headers: list[str],
-        rows: list[dict],
-        column: Optional[str],
-        filter_op: Optional[str],
-        filter_value: Optional[str],
-        limit: int,
-    ) -> str:
-        if not column:
-            return "Error: 'column' is required for filter operation."
-        if not filter_op:
-            return "Error: 'filter_op' is required for filter operation (== != > >= < <= contains)."
-        if filter_value is None:
-            return "Error: 'filter_value' is required for filter operation."
-        canonical = _find_column(headers, column)
-        if not canonical:
-            return f"Error: Column '{column}' not found. Available: {', '.join(headers)}"
-        matched, total = _filter_rows(rows, canonical, filter_op, filter_value, limit)
-        header_line = f"Filter: {canonical} {filter_op} '{filter_value}' → {total} matching rows (showing up to {limit})\n"
-        return header_line + _format_rows(headers, matched)
+        text = f"{_AGGREGATIONS[agg](nums):.6f}".rstrip("0").rstrip(".")
+        return "0" if text == "-0" else text
 
     def _op_unique(self, headers: list[str], rows: list[dict], column: Optional[str]) -> str:
         if not column:

@@ -194,7 +194,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
   }, [rawCancel]);
 
   // ── Post-response trace auto-refresh ───────────────────────────────────
-  // The post-response nodes (compress/summarize/update_memory/cache_stats) run
+  // The post-response nodes (compress/summarize/update_memory) run
   // after [DONE] in a ~43 s background drain; the backend persists their trace
   // onto the assistant message once done. Briefly poll for it so the Inspector
   // fills in without a manual reload. Stops on landing, conversation switch, or

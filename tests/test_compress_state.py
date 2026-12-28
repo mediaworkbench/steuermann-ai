@@ -135,3 +135,7 @@ def test_compress_state_force_ignores_threshold(monkeypatch):
     result = asyncio.run(pn.compress_state(state, force=True))
     assert result["last_compression_status"] == "ok"
     assert len(result["messages"]) < 20
+
+
+def test_compression_node_accepts_a_state_without_messages():
+    assert asyncio.run(pn.conversation_compression_node({}))["last_compression_status"] == "skipped"

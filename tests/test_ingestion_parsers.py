@@ -25,6 +25,33 @@ class TestPDFParser:
         assert not parser.supports_extension(".docx")
         assert not parser.supports_extension(".md")
     
+    def test_reads_a_real_pdf(self, tmp_path):
+        """Against the installed pypdf, not a fake, so an upgrade can't break this unnoticed."""
+        content = b"BT /F1 12 Tf 72 720 Td (\\334bersicht der Laborwerte) Tj ET"
+        objects = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+            b" /Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            b"<< /Title (Laborwerte) >>",
+        ]
+        pdf, offsets = b"%PDF-1.4\n", []
+        for number, body in enumerate(objects, start=1):
+            offsets.append(len(pdf))
+            pdf += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+        xref = len(pdf)
+        pdf += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+        pdf += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+        pdf += b"trailer << /Size %d /Root 1 0 R /Info 6 0 R >>\nstartxref\n%d\n%%%%EOF" % (len(objects) + 1, xref)
+        path = tmp_path / "labor.pdf"
+        path.write_bytes(pdf)
+
+        assert PDFParser().parse(path).strip() == "Übersicht der Laborwerte"
+        metadata = PDFParser().get_metadata(path)
+        assert (metadata["title"], metadata["pages"]) == ("Laborwerte", 1)
+
     @patch("universal_agentic_framework.ingestion.parsers.pdf.PdfReader")
     def test_parse_simple_pdf(self, mock_reader):
         """Test parsing a simple PDF."""

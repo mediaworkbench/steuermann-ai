@@ -285,8 +285,7 @@ User Request (Next.js)
   │    │
   │    ├──> compress_conversation  (rolling digest, bounded history)
   │    ├──> summarize
-  │    ├──> update_memory
-  │    └──> cache_stats
+  │    └──> update_memory
   │
   └──> Return response
         │
@@ -450,11 +449,7 @@ The provider also owns the **single-slot follow-up queue** (`queuedMessage` / `e
 
 ### **4.6 Async Execution Reliability**
 
-Runtime helper paths for performance/cache execute async operations even when an event loop is already active.
-
-- Previous behavior in these helpers could skip operations in loop-active contexts.
-- Current behavior executes coroutines in worker-thread event loops when required.
-- Result: cache/compression paths are no longer silent no-ops under async server execution contexts.
+The graph runs under `ainvoke`; conversation compression is a native async node that is awaited on the event loop.
 
 ---
 
@@ -598,7 +593,7 @@ Tiers map to storage as follows:
 
 | Tier | Store | Mechanism |
 | --- | --- | --- |
-| Working | LangGraph checkpointer + `GraphState.digest_context` + Redis retrieval cache | Reuses existing per-session state (no new tier). |
+| Working | LangGraph checkpointer + `GraphState.digest_context` | Reuses existing per-session state (no new tier). |
 | Episodic | Qdrant via Mem0, `cognitive_tier="episodic"` | The default respond-time write. |
 | Semantic | Same collection, `cognitive_tier="semantic"`, `confidence:0..1` | Written **only** by the engine's promotion cycle (`infer=False`). |
 | Procedural | Postgres `procedural_overrides` | Approved behavioural rules merged onto the YAML persona at prompt assembly. |

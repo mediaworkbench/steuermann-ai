@@ -53,7 +53,7 @@ One codebase, many deployments. Each domain deployment — medical, financial, o
 | **LangGraph**  | 8000 (internal) | Orchestration engine — graph execution, tool routing, memory    |
 | **PostgreSQL** | 5432 (internal) | Conversations, user data, checkpoints, audit logs               |
 | **Qdrant**     | 6333 (internal) | Vector database — RAG embeddings and Mem0 internal storage      |
-| **Redis**      | 6379 (internal) | Response caching, message broker                                |
+| **Redis**      | 6379 (internal) | Short-lived data (learned preferences, memory access counts)    |
 | **Prometheus** | 9090 (internal) | Metrics collection and alerting                                 |
 
 By default only the frontend (3000) and FastAPI (8001) are bound to the host. Internal services (Qdrant, Prometheus, PostgreSQL, Redis) are accessible only within the Docker network. See [Docker Network Configuration](docs/configuration.md#docker-network-configuration) for how to expose them during development.
@@ -115,7 +115,7 @@ Authentication is DB-backed with three built-in roles: **user** (chat, own data,
 
 ### Performance & Reliability
 
-Multi-layer Redis caching covers LLM responses, memory queries, and conversation summaries — with graceful in-memory fallback. Conversations are automatically summarized as they grow to keep token usage bounded. Circuit breakers and per-user rate limiting protect downstream services.
+Conversations are automatically condensed into notes as they grow, which keeps token usage bounded without losing names, dates or decisions. Circuit breakers and per-user rate limiting protect downstream services.
 
 See [docs/performance_optimization.md](docs/performance_optimization.md) for tuning guidance.
 
@@ -340,7 +340,7 @@ See [docs/cli.md](docs/cli.md) for the full command reference.
 | [docs/tool_development_guide.md](docs/tool_development_guide.md) | Building custom tools and MCP integrations |
 | [docs/ingestion.md](docs/ingestion.md) | RAG ingestion pipeline reference |
 | [docs/monitoring.md](docs/monitoring.md) | Prometheus metrics and dashboard guide |
-| [docs/performance_optimization.md](docs/performance_optimization.md) | Caching, token budgets, and conversation compression |
+| [docs/performance_optimization.md](docs/performance_optimization.md) | Token budgets, retrieval cost, and conversation compression |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | Common failure modes and diagnostic commands |
 
 ---
@@ -357,7 +357,7 @@ See [docs/cli.md](docs/cli.md) for the full command reference.
 | Database | [PostgreSQL](https://www.postgresql.org/) ≥15 | Conversations, checkpoints, users, audit logs |
 | Memory | [Mem0 OSS](https://github.com/mem0ai/mem0) ≥2.0 | Memory abstraction with embedded Qdrant backend |
 | Embeddings | Multilingual embedding models | OpenAI-compatible API |
-| Cache | [Redis](https://redis.io/) ≥5 | Response caching, session data |
+| Cache | [Redis](https://redis.io/) ≥5 | Learned preferences, memory access counts |
 | Monitoring | [Prometheus](https://prometheus.io/) | Metrics collection and alerting |
 | LLM Providers | [LM Studio](https://lmstudio.ai/), [Ollama](https://ollama.com/), [OpenRouter](https://openrouter.ai/) | External provider endpoints configured per profile |
 | Tools | [MCP SDK](https://modelcontextprotocol.io/) | Model Context Protocol integration |
