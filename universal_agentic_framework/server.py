@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -55,6 +56,8 @@ async def _lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await setup_checkpointer(GRAPH.checkpointer)
     await prune_checkpoints(GRAPH.checkpointer)
     HEARTBEAT = _start_heartbeat()
+    _start_embedding_probe()
+    logger.info("LangGraph server ready to accept requests")
     yield
     if HEARTBEAT is not None:
         HEARTBEAT.stop()
@@ -229,10 +232,15 @@ def probe_embedding_provider_nonfatal(config: Any) -> bool:
         return False
 
 
-logger.info("Probing embedding provider at startup (best-effort)...")
-probe_embedding_provider_nonfatal(CONFIG)
-
-logger.info("LangGraph server ready to accept requests")
+def _start_embedding_probe() -> threading.Thread:
+    """Run the probe beside the startup: a provider that doesn't answer at all takes about
+    two minutes to time out, longer than the container's health check waits."""
+    logger.info("Probing embedding provider in the background (best-effort)...")
+    thread = threading.Thread(
+        target=probe_embedding_provider_nonfatal, args=(CONFIG,), name="embedding-probe", daemon=True
+    )
+    thread.start()
+    return thread
 
 
 @app.get("/health")

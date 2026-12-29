@@ -15,6 +15,7 @@ docker compose ps            # which services are unhealthy?
 docker compose logs postgres  # check the first failure in the dependency chain
 docker compose logs qdrant
 docker compose logs redis
+docker compose logs --tail 50 langgraph
 ```
 
 **Common causes:**
@@ -26,6 +27,7 @@ docker compose logs redis
 | Port already in use on host | Another service holds 3000 or 8001; stop it or change the host port in `docker-compose.override.yml` |
 | Insufficient disk space | Docker build and Qdrant storage both need headroom; free at least 5 GB |
 | Missing `.env` file | Copy `.env.example` to `.env` and fill in required values |
+| `langgraph` is unhealthy and its log says `Profile '…' cannot override deployment-global core setting '…'` | Your own profile contains a setting that was removed or is not allowed there, for example `memory.retention` since 0.6.0. Delete it from `config/profiles/<id>/core.yaml` and run `docker compose up -d` |
 
 **Health-check dependency order:** `postgres → qdrant → redis → duckduckgo-mcp → langgraph → fastapi → nextjs`. A failure at any point in this chain prevents the services that depend on it from starting.
 

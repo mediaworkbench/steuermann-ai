@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import importlib
+import threading
+import time
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -138,11 +140,7 @@ def test_health_offline_when_no_api_base(monkeypatch):
 
 @pytest.fixture
 def server_module(monkeypatch):
-    """Import server.py with graph construction and the import-time probe stubbed.
-
-    server.py builds the graph at import time and runs a best-effort embedding
-    probe; both are neutralised here so importing is fast and offline-safe.
-    """
+    """Import server.py with graph construction and the embedding provider stubbed."""
     import universal_agentic_framework.orchestration.graph_builder as gb
     import universal_agentic_framework.orchestration.helpers.embedding_provider as ep
 
@@ -176,3 +174,22 @@ def test_startup_probe_returns_true_on_success(server_module, monkeypatch):
 
     assert server_module.probe_embedding_provider_nonfatal(server_module.CONFIG) is True
     fake_embedder.encode.assert_called_once()
+
+
+def test_startup_does_not_wait_for_a_silent_provider(server_module, monkeypatch):
+    """A powered-off provider host swallows requests for minutes; the port must open anyway."""
+    answer = threading.Event()
+    monkeypatch.setattr(
+        server_module, "probe_embedding_provider_nonfatal", lambda _config: answer.wait(30)
+    )
+    monkeypatch.setattr(server_module, "setup_checkpointer", AsyncMock())
+    monkeypatch.setattr(server_module, "prune_checkpoints", AsyncMock())
+    monkeypatch.setattr(server_module, "_start_heartbeat", lambda: None)
+
+    started = time.monotonic()
+    try:
+        with TestClient(server_module.app) as client:
+            assert client.get("/health").status_code == 200
+        assert time.monotonic() - started < 10
+    finally:
+        answer.set()

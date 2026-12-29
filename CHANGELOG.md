@@ -39,7 +39,7 @@
 - fix: ordinary messages with words like "now", "today" or "calculate" no longer start an unsuitable tool, and choosing a tool takes much less time; such answers arrive up to twice as fast.
 - fix: the calculator knows the usual unit names (miles, pounds, °C, Kilometer, Pfund) as well as time, speed, area and energy units, and names the real reason when it can't convert.
 - fix: the history of automatic memory changes, including the text of deleted memories, is deleted after `audit_retention_days` (90 days) as documented.
-- chore: removed the settings `memory.retention` and `tool_routing.force_tool_use_score`; the first never had an effect.
+- chore: removed the settings `memory.retention` and `tool_routing.force_tool_use_score`; the first never had an effect. Delete `memory.retention` from your own profiles, otherwise the services don't start.
 - fix: questions about CSV and JSON files use the real column names instead of guessed ones, and a month filter no longer also counts the same day of other months.
 - fix: CSV files whose first heading contains a line break are read correctly.
 - fix: a web page named in a message is always read; for some questions the page was never opened and its content made up.
@@ -52,6 +52,7 @@
 - fix: questions, one-time requests and calculations are no longer stored as memories, and deleted memories can no longer come back from earlier messages
 - fix: unit conversions such as "150 Pfund in kg" are always calculated, with the unit you wrote
 - fix: a follow-up question gets all files the last answer used, not only the first
+- fix: the stack starts even when the computer with the embedding model is switched off; the assistant service waited for it so long that Docker reported it as unhealthy
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates
