@@ -149,7 +149,7 @@ Computes exact aggregates over workspace CSV/spreadsheet files and **JSON lists 
 | --- | --- | --- |
 | `summary` | Row count, column names, inferred numeric vs text per column | "Describe this spreadsheet", "what columns are there?" |
 | `aggregate` | `sum` / `mean` / `min` / `max` / `count` over a column; optional `group_by` | "sum the amount column", "average price per category" |
-| `filter` | Rows where `column <op> value`; ops: `== != > >= < <= contains`; compares numbers, text (case-insensitive) and dates (`YYYY-MM-DD`, `DD.MM.YYYY`). `filter_column` / `filter_op` / `filter_value` also limit the rows of every other operation | "filter where status == active", "sum of all amounts since 1 February" |
+| `filter` | Rows where `column <op> value`; ops: `== != > >= < <= contains`; compares numbers, text (case-insensitive) and dates (`YYYY-MM-DD`, `DD.MM.YYYY`). On a date column, `contains` with `2026-02`, `02.2026`, `-02-` or `02.` selects that month, whatever the date format of the file. `filter_column` / `filter_op` / `filter_value` also limit the rows of every other operation | "filter where status == active", "sum of all amounts since 1 February" |
 | `head` / `tail` | First / last N rows (default 20) | "show the first 10 rows" |
 | `unique` | Distinct values in a column | "unique values in the status column" |
 | `value_counts` | Top-N value frequencies | "most common categories" |
@@ -157,6 +157,8 @@ Computes exact aggregates over workspace CSV/spreadsheet files and **JSON lists 
 **Delimiter detection:** `csv.Sniffer` automatically detects `,` `;` `\t` `|`  — handles German `;`-delimited exports. A file whose header has no delimiter is read as a single column.
 
 **Numbers:** German (`1.234,56`) and English (`1,234.56`) formats, currencies before or after the number, percentages, spaced thousands and bracketed negatives. Whether `1.234` means 1234 or 1.234 is decided per column by its unambiguous values, then by the rest of the file, then by the delimiter (`;` → German). `aggregate` reports how many values were not numbers.
+
+**Column names:** The tool-calling prompt lists each data file's columns with an example value, so the model passes real names instead of guessing them. An aggregation given as the operation (`count`, `sum`, …) works like `aggregate`.
 
 **File access:** The tool receives the file's absolute `stored_path` via the tool-calling node's system prompt (native, structured and react mode). It validates the path is inside the workspace root (`CHAT_WORKSPACE_ROOT`) before reading — paths outside are rejected.
 

@@ -2,6 +2,7 @@
 lists of records) using the stdlib."""
 
 import csv
+import io
 import json
 import math
 import operator
@@ -9,6 +10,7 @@ import os
 import re
 from collections import Counter
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
@@ -23,6 +25,7 @@ logger = structlog.get_logger()
 _DEFAULT_WORKSPACE_ROOT = "/tmp/steuermann-ai/chat-workspaces"
 _DELIMITERS = ",;\t|"
 _NO_DELIMITER = "\x1f"  # for files with a single column
+_EXAMPLE_ROWS = 20
 
 
 def _workspace_root() -> str:
@@ -39,7 +42,12 @@ def _sniff_delimiter(sample: str) -> str:
     except csv.Error:
         delimiter = ","
     # The delimiter has to separate the headers too: a single column of "1,50" has none.
-    header = next((line for line in sample.splitlines() if line.strip()), "")
+    # Line breaks inside a quoted heading don't end the header.
+    header = ""
+    for line in sample.splitlines():
+        header += line
+        if header.strip() and header.count('"') % 2 == 0:
+            break
     if delimiter in header:
         return delimiter
     return max(_DELIMITERS, key=header.count) if any(d in header for d in _DELIMITERS) else _NO_DELIMITER
@@ -170,8 +178,12 @@ def _flatten_record(record: dict, prefix: str = "") -> dict[str, str]:
 
 
 def _read_json_rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
+    return _json_rows(path.read_text(encoding="utf-8-sig"))
+
+
+def _json_rows(text: str) -> tuple[list[str], list[dict[str, str]]]:
     """Return (headers, rows) for a JSON list of records, in the same shape as _read_rows."""
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    data = json.loads(text)
     records, _key = _json_records(data)
     if records is None:
         raise ValueError("JSON file has no list of records (objects) to analyze.")
@@ -186,15 +198,55 @@ def _read_json_rows(path: Path) -> tuple[list[str], list[dict[str, str]]]:
     return headers, rows
 
 
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
 def _find_column(headers: list[str], column: str) -> Optional[str]:
-    """Case-insensitive column lookup; returns canonical header name or None."""
+    """Column lookup ignoring case and line breaks; returns canonical header name or None."""
     for h in headers:
-        if h.strip().casefold() == column.strip().casefold():
+        if _one_line(h).casefold() == _one_line(column).casefold():
             return h
     return None
 
 
+def column_examples(text: str, *, is_json: bool = False) -> dict[str, str]:
+    """The columns of a data file as this tool reads them, each with its first value found
+    in the first rows ("" if none). Empty when the text is not a table."""
+    text = text.lstrip("\ufeff")
+    try:
+        if is_json:
+            headers, rows = _json_rows(text)
+        else:
+            reader = csv.DictReader(io.StringIO(text, newline=""), delimiter=_sniff_delimiter(text[:4096]), restval="")
+            headers = list(reader.fieldnames or [])
+            rows = list(islice(reader, _EXAMPLE_ROWS))
+    except (csv.Error, ValueError, RecursionError):
+        return {}
+    return {
+        _one_line(h): next((_one_line(row[h]) for row in rows[:_EXAMPLE_ROWS] if row.get(h, "").strip()), "")
+        for h in headers
+        if h.strip()
+    }
+
+
 _COMPARISONS = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
+
+
+_MONTH = re.compile(r"^(?:(?P<year>\d{4})-|[.-])?(?P<month>0?[1-9]|1[0-2])(?:\.(?P<year2>\d{4})|[.-])?$")
+
+
+def _month_wanted(rows: list[dict[str, str]], column: str, value: str) -> Optional[tuple[int, Optional[int]]]:
+    """(month, year or None) when a "contains" filter names part of a date ("2026-02", "02.2026",
+    "02.") and the column holds dates. As plain text "02." would also match 02.03.2026."""
+    match = _MONTH.match(value.strip())
+    if not match:
+        return None
+    cells = [cell for row in rows if (cell := row.get(column, "").strip())]
+    if sum(_parse_date(cell) is not None for cell in cells) * 2 <= len(cells):
+        return None
+    year = match["year"] or match["year2"]
+    return int(match["month"]), int(year) if year else None
 
 
 def _filter_rows(rows: list[dict[str, str]], column: str, op: str, value: str, decimal: str) -> list[dict[str, str]]:
@@ -202,6 +254,10 @@ def _filter_rows(rows: list[dict[str, str]], column: str, op: str, value: str, d
     op = op.strip().lower()
     wanted = value.strip()
     if op == "contains":
+        if wanted_month := _month_wanted(rows, column, wanted):
+            month, year = wanted_month
+            dated = [(r, _parse_date(r.get(column, ""))) for r in rows]
+            return [r for r, d in dated if d and d.month == month and year in (None, d.year)]
         return [r for r in rows if wanted.casefold() in r.get(column, "").casefold()]
 
     wanted_date = _parse_date(wanted)
@@ -266,7 +322,7 @@ class CsvAnalyzeInput(BaseModel):
     group_by: Optional[str] = Field(default=None, description="Optional column to group by when using 'aggregate'.")
     filter_column: Optional[str] = Field(default=None, description="Column the filter looks at (default: 'column').")
     filter_op: Optional[str] = Field(default=None, description="Filter operator: == != > >= < <= contains. Works with every operation, e.g. aggregate only the matching rows.")
-    filter_value: Optional[str] = Field(default=None, description="Number, text or date (YYYY-MM-DD or DD.MM.YYYY) to compare 'filter_column' with.")
+    filter_value: Optional[str] = Field(default=None, description="Number, text or date (YYYY-MM-DD or DD.MM.YYYY) to compare 'filter_column' with. For a month use 'contains' with '2026-02', or '-02-' for any year.")
     limit: int = Field(default=20, description="Maximum number of rows to return for filter/head/tail/value_counts.")
 
 
@@ -343,6 +399,8 @@ class CsvAnalyzeTool(BaseTool):
             return _dominant_mark(row.get(name, "") for row in all_rows) or file_mark
 
         op = operation.strip().lower()
+        if op in _AGGREGATIONS or op == "count":  # models also write operation="count"
+            op, aggregation = "aggregate", op
         all_rows = rows
 
         note = ""
@@ -360,7 +418,11 @@ class CsvAnalyzeTool(BaseTool):
                 rows = _filter_rows(rows, canonical, filter_op, filter_value, decimal_of(canonical))
             except ValueError as exc:
                 return f"Error: {exc}"
-            note = f"Filter: {canonical} {filter_op} '{filter_value}' → {len(rows)} matching rows"
+            condition = f"{filter_op} '{filter_value}'"
+            if filter_op.strip().lower() == "contains" and (wanted_month := _month_wanted(all_rows, canonical, filter_value)):
+                month, year = wanted_month
+                condition = f"in month {month}" + (f" of {year}" if year else " of any year")
+            note = f"Filter: {canonical} {condition} → {len(rows)} matching rows"
 
         if op == "filter":
             return f"{note} (showing up to {limit})\n" + _format_rows(headers, rows[:limit])
@@ -445,9 +507,13 @@ class CsvAnalyzeTool(BaseTool):
         group_by: Optional[str],
         decimal_of: Callable[[str], str],
     ) -> str:
+        agg = (aggregation or "sum").strip().lower()
+        if not column and agg == "count":
+            if not group_by:
+                return f"count: {len(rows)} rows"
+            column = group_by
         if not column:
             return "Error: 'column' is required for aggregate operation."
-        agg = (aggregation or "sum").strip().lower()
         canonical = _find_column(headers, column)
         if not canonical:
             return f"Error: Column '{column}' not found. Available: {', '.join(headers)}"

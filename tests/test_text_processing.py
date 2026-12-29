@@ -480,3 +480,33 @@ def test_workspace_images_join_the_attachments_once():
     assert [a["original_name"] for a in with_workspace_images([attached], docs)] == ["a.png", "b.png"]
     assert with_workspace_images(None, None) == []
     assert "[Image: b.png]\nPath: /d/b.png" in build_tool_files_context([], docs)
+
+
+class TestDataFileColumns:
+    """The tool step sees the real column names; otherwise the model guesses them."""
+
+    @staticmethod
+    def _section(content, filename="sales.csv"):
+        return build_workspace_tool_paths(
+            [{"filename": filename, "stored_path": f"/ws/{filename}", "content_text": content}]
+        )
+
+    def test_csv_columns_with_an_example_value(self):
+        section = self._section('\ufeffKunde;"Betrag\nnetto";Datum\nAnna;;03.01.2026\nBen;1.200,50;\n')
+        assert 'Columns: "Kunde" (e.g. Anna), "Betrag netto" (e.g. 1.200,50), "Datum" (e.g. 03.01.2026)' in section
+
+    def test_json_columns_include_nested_fields(self):
+        section = self._section('{"data": [{"amt": 5, "cust": {"city": "Oslo"}}]}', "orders.json")
+        assert 'Columns: "amt" (e.g. 5), "cust.city" (e.g. Oslo)' in section
+
+    @pytest.mark.parametrize("content", ["", '{"a": 1}', "{broken"])
+    def test_json_without_records_has_no_columns(self, content):
+        section = self._section(content, "settings.json")
+        assert "/ws/settings.json" in section
+        assert "Columns:" not in section
+
+    def test_many_columns_and_long_values_are_cut(self):
+        names = [f"column_{i}" for i in range(500)]
+        section = self._section(",".join(names) + "\n" + ",".join(["x" * 5000] * 500) + "\n")
+        assert '"column_0"' in section and " more" in section
+        assert len(section) < 3000

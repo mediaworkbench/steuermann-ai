@@ -362,3 +362,59 @@ class TestRealWorldFiles:
         assert tool._run(
             file_path=path, operation="filter", column="a", filter_op=op, filter_value=value
         ).startswith("Error:")
+
+
+def test_column_with_a_line_break_is_found_by_its_one_line_name(tmp_path):
+    """The tool prompt lists column names on one line."""
+    path = tmp_path / "s.csv"
+    path.write_text('"Betrag\nnetto",Ort\n5,Graz\n7,Wien\n', encoding="utf-8")
+    tool = CsvAnalyzeTool(workspace_base_dir=str(tmp_path))
+    result = tool._run(file_path=str(path), operation="aggregate", column="betrag netto", aggregation="sum")
+    assert result.endswith(": 12")
+
+
+@pytest.mark.parametrize(
+    "args, expected",
+    [
+        ({"operation": "count", "filter_column": "Ort", "filter_op": "==", "filter_value": "Graz"}, "count: 2 rows"),
+        ({"operation": "count", "column": "Ort"}, "count(Ort): 3"),
+        ({"operation": "count", "group_by": "Ort"}, "  Graz: 2\n  Wien: 1"),
+        ({"operation": "sum", "column": "Betrag"}, "sum(Betrag): 15"),
+    ],
+)
+def test_aggregation_given_as_the_operation(tmp_path, args, expected):
+    path = tmp_path / "s.csv"
+    path.write_text("Betrag,Ort\n5,Graz\n7,Wien\n3,Graz\n", encoding="utf-8")
+    result = CsvAnalyzeTool(workspace_base_dir=str(tmp_path))._run(file_path=str(path), **args)
+    assert result.endswith(expected)
+
+
+@pytest.mark.parametrize("dates", ["03.02.2026 02.03.2026 14.02.2025 02.12.2026", "2026-02-03 2026-03-02 2025-02-14 2026-12-02"])
+@pytest.mark.parametrize(
+    "value, count, label",
+    [
+        ("02.", 2, "in month 2 of any year"),  # as text it also matches the 2nd of March
+        (".02.", 2, "in month 2 of any year"),
+        ("-02-", 2, "in month 2 of any year"),
+        ("2026-02", 1, "in month 2 of 2026"),
+        ("02.2026", 1, "in month 2 of 2026"),
+        ("2.2026", 1, "in month 2 of 2026"),
+        ("2026", 3, "contains '2026'"),
+    ],
+)
+def test_part_of_a_date_selects_the_month(tmp_path, dates, value, count, label):
+    path = tmp_path / "s.csv"
+    path.write_text("id;datum\n" + "".join(f"{i};{d}\n" for i, d in enumerate(dates.split())), encoding="utf-8")
+    result = CsvAnalyzeTool(workspace_base_dir=str(tmp_path))._run(
+        file_path=str(path), operation="count", filter_column="datum", filter_op="contains", filter_value=value
+    )
+    assert result == f"Filter: datum {label} → {count} matching rows\ncount: {count} rows"
+
+
+def test_short_numbers_stay_text_outside_date_columns(tmp_path):
+    path = tmp_path / "s.csv"
+    path.write_text("room\nA-02\nB-12\n02.5\n", encoding="utf-8")
+    result = CsvAnalyzeTool(workspace_base_dir=str(tmp_path))._run(
+        file_path=str(path), operation="count", filter_column="room", filter_op="contains", filter_value="02"
+    )
+    assert result.endswith("count: 2 rows")

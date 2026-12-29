@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from universal_agentic_framework.llm.budget import estimate_content_tokens
+from universal_agentic_framework.tools.csv_analyze.tool import column_examples
 
 
 def extract_json_object(text: str) -> Optional[dict]:
@@ -506,8 +507,33 @@ def build_context_manifest(
     )
 
 
+_COLUMN_LIST_CHARS = 2000
+_COLUMN_EXAMPLE_CHARS = 40
+
+
+def _column_list(document: Dict[str, Any]) -> str:
+    """The data file's column names with an example value each, for the tool-calling prompt:
+    without them the model guesses names ("Month" for "datum"). "" when there are none."""
+    columns = column_examples(str(document.get("content_text") or ""), is_json=not _is_tabular_doc(document))
+    parts: List[str] = []
+    room = _COLUMN_LIST_CHARS
+    for name, example in columns.items():
+        if len(example) > _COLUMN_EXAMPLE_CHARS:
+            example = example[:_COLUMN_EXAMPLE_CHARS] + "…"
+        part = json.dumps(name, ensure_ascii=False) + (f" (e.g. {example})" if example else "")
+        room -= len(part) + 2
+        if room < 0:
+            break
+        parts.append(part)
+    if not parts:
+        return ""
+    more = f", and {len(columns) - len(parts)} more" if len(parts) < len(columns) else ""
+    return f"\nColumns: {', '.join(parts)}{more}"
+
+
 def build_workspace_tool_paths(workspace_documents: List[Dict[str, Any]]) -> str:
-    """Build a system-prompt section listing CSV / JSON workspace docs with their stored paths.
+    """Build a system-prompt section listing CSV / JSON workspace docs with their stored
+    paths and columns.
 
     Part of ``build_tool_files_context``, so the model can pass the correct file_path
     argument to csv_analyze_tool.
@@ -523,13 +549,13 @@ def build_workspace_tool_paths(workspace_documents: List[Dict[str, Any]]) -> str
         if not stored_path:
             continue
         kind = "Spreadsheet" if _is_tabular_doc(doc) else "JSON data"
-        lines.append(f"[{kind}: {filename}]\nPath: {stored_path}")
+        lines.append(f"[{kind}: {filename}]\nPath: {stored_path}{_column_list(doc)}")
     if len(lines) == 1:
         return ""  # no docs with valid stored_path
     lines.append(
         "To compute over a spreadsheet or a JSON list of records (sum, average, count, "
         "group by, filter, first/last entries), call csv_analyze_tool with file_path set "
-        "to the path shown."
+        "to the path shown and the column names exactly as listed."
     )
     lines.append("=== END DATA FILE WORKSPACE DOCUMENTS ===")
     return "\n".join(lines)

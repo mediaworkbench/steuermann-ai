@@ -40,6 +40,8 @@
 - fix: the calculator knows the usual unit names (miles, pounds, °C, Kilometer, Pfund) as well as time, speed, area and energy units, and names the real reason when it can't convert.
 - fix: the history of automatic memory changes, including the text of deleted memories, is deleted after `audit_retention_days` (90 days) as documented.
 - chore: removed the settings `memory.retention` and `tool_routing.force_tool_use_score`; the first never had an effect.
+- fix: questions about CSV and JSON files use the real column names instead of guessed ones, and a month filter no longer also counts the same day of other months.
+- fix: CSV files whose first heading contains a line break are read correctly.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates
