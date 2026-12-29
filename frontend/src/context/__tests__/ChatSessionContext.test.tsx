@@ -96,9 +96,9 @@ test("a refused first message leaves no empty chat and gives the text back once"
 
   expect(mockRemove).toHaveBeenCalledWith("new", { silent: true });
   expect(result.current.messages).toEqual([]);
-  expect(result.current.unsentMessage).toEqual({ text: "Hello", convId: null });
+  expect(result.current.unsentMessage).toEqual({ text: "Hello", documentIds: [], convId: null });
   act(() => {
-    expect(result.current.takeUnsentMessage()).toBe("Hello");
+    expect(result.current.takeUnsentMessage()?.text).toBe("Hello");
     expect(result.current.takeUnsentMessage()).toBeNull();
   });
   expect(result.current.unsentMessage).toBeNull();
@@ -108,14 +108,14 @@ test("the text belongs to the chat when that chat could not be removed", async (
   mockRemove.mockReturnValue(false);
   const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
   await act(async () => result.current.sendMessage("Hello"));
-  expect(result.current.unsentMessage).toEqual({ text: "Hello", convId: "new" });
+  expect(result.current.unsentMessage).toEqual({ text: "Hello", documentIds: [], convId: "new" });
 });
 
 test("a chat that cannot be created gives the text back, too", async () => {
   mockCreate.mockReturnValue(null);
   const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
   await act(async () => result.current.sendMessage("Hello"));
-  expect(result.current.unsentMessage).toEqual({ text: "Hello", convId: null });
+  expect(result.current.unsentMessage).toEqual({ text: "Hello", documentIds: [], convId: null });
   expect(mockRemove).not.toHaveBeenCalled();
 });
 
@@ -132,8 +132,21 @@ test("in an existing chat a refused edit or regeneration restores the conversati
 
   await act(async () => result.current.sendMessage("Other question", { replaceFromIndex: 0 }));
   expect(contents()).toEqual(["Question", "Answer"]);
-  expect(result.current.unsentMessage).toEqual({ text: "Other question", convId: "c1" });
+  expect(result.current.unsentMessage).toEqual({ text: "Other question", documentIds: [], convId: "c1" });
   expect(mockRemove).not.toHaveBeenCalled();
+});
+
+test("a refused message gives its documents back, a regenerated one only them", async () => {
+  mockInitialId = "c1";
+  saved(QUESTION, ANSWER);
+  const { result } = renderHook(() => useChatSession(), { wrapper: ChatSessionProvider });
+  await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+  await act(async () => result.current.sendMessage("New", { documentIds: ["d1"] }));
+  expect(result.current.unsentMessage).toEqual({ text: "New", documentIds: ["d1"], convId: "c1" });
+
+  await act(async () => result.current.sendMessage("Question", { replaceFromIndex: 0, documentIds: ["d2"] }));
+  expect(result.current.unsentMessage).toEqual({ text: "", documentIds: ["d2"], convId: "c1" });
 });
 
 test("a chat that could not be loaded says so and takes no message until it is there", async () => {
@@ -145,7 +158,7 @@ test("a chat that could not be loaded says so and takes no message until it is t
   await act(async () => result.current.sendMessage("Next question"));
   expect(global.fetch).not.toHaveBeenCalled();
   expect(result.current.messages).toEqual([]);
-  expect(result.current.unsentMessage).toEqual({ text: "Next question", convId: "c1" });
+  expect(result.current.unsentMessage).toEqual({ text: "Next question", documentIds: [], convId: "c1" });
 
   saved(QUESTION, ANSWER);
   act(() => result.current.reloadHistory());
@@ -189,7 +202,7 @@ test("regenerating or editing never removes messages from another tab", async ()
 
   expect(global.fetch).not.toHaveBeenCalled();
   expect(result.current.messages.map((m) => m.content)).toEqual(["Question", "Answer", "Other tab"]);
-  expect(result.current.unsentMessage).toEqual({ text: "Edited", convId: "c1" });
+  expect(result.current.unsentMessage).toEqual({ text: "Edited", documentIds: [], convId: "c1" });
   expect(toast.info).toHaveBeenCalled();
 });
 

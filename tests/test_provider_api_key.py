@@ -58,7 +58,7 @@ def test_memory_extraction_gets_key_and_instructions(monkeypatch, llm_provider):
         client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
     )
     memory = SimpleNamespace(
-        from_config=lambda config: captured.update(config) or SimpleNamespace(llm=llm)
+        from_config=lambda config: captured.update(config) or SimpleNamespace(llm=llm, db=SimpleNamespace())
     )
     monkeypatch.setitem(sys.modules, "mem0", SimpleNamespace(Memory=memory))
 

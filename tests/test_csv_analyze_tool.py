@@ -505,3 +505,56 @@ def test_error_for_text_columns_is_quick_on_large_files(tmp_path):
     result = _run_on(tmp_path, content, operation="sum", column="a")
     assert result.endswith("Columns with numbers: none.")
     assert time.monotonic() - started < 5
+
+
+class TestSeveralConditions:
+    TABLE = (
+        "Datum;Region;Betrag\n"
+        "03.01.2026;Ost;900,00\n"
+        "14.02.2026;Ost;800,00\n"
+        "20.02.2026;West;1.200,00\n"
+        "05.03.2026;Ost;1.100,50\n"
+        "09.05.2026;Nord;50,00\n"
+    )
+
+    def _filter(self, csv_dir, filters, **more):
+        path = _write_csv(csv_dir, "o.csv", self.TABLE)
+        args = CsvAnalyzeInput(**{"file_path": path, "operation": "filter", "filters": filters, **more}).model_dump()
+        return CsvAnalyzeTool(workspace_base_dir=str(csv_dir)).invoke(args)
+
+    def test_all_must_match(self, csv_dir):
+        result = self._filter(csv_dir, [
+            {"column": "region", "op": "==", "value": "Ost"}, {"column": "Betrag", "op": ">", "value": 850},
+        ])
+        assert "2 matching rows" in result
+        assert "Region == 'Ost' and Betrag > '850'" in result
+        assert "800,00" not in result and "1.200,00" not in result
+
+    def test_names_of_the_single_filter_and_both_ways_together(self, csv_dir):
+        result = self._filter(
+            csv_dir, [{"filter_column": "Region", "filter_op": "==", "filter_value": "Ost"}],
+            filter_column="Betrag", filter_op=">", filter_value=850,
+        )
+        assert "2 matching rows" in result
+
+    def test_date_range_with_an_aggregate(self, csv_dir):
+        result = self._filter(
+            csv_dir,
+            [{"column": "Datum", "op": ">=", "value": "2026-02-01"}, {"column": "Datum", "op": "<=", "value": "2026-03-31"}],
+            operation="aggregate", column="Betrag", aggregation="sum",
+        )
+        assert "3 matching rows" in result and result.endswith("3100.5")
+
+    @pytest.mark.parametrize("filters,count", [
+        ([("Region", "==", "Ost"), ("Region", "==", "Nord")], 4),
+        ([("Datum", "contains", "2026-01"), ("Datum", "contains", "2026-05")], 2),
+        ([("Region", "==", "Ost"), ("Region", "==", "West"), ("Betrag", ">", "1000")], 2),
+        ([("Region", "!=", "Ost"), ("Region", "!=", "Nord")], 1),
+    ])
+    def test_two_values_of_one_column_are_alternatives(self, csv_dir, filters, count):
+        result = self._filter(csv_dir, [dict(zip(("column", "op", "value"), f)) for f in filters])
+        assert f"→ {count} matching rows" in result
+
+    def test_unknown_column_is_an_error(self, csv_dir):
+        result = self._filter(csv_dir, [{"column": "Region", "op": "==", "value": "Ost"}, {"column": "Preis", "op": ">", "value": "1"}])
+        assert result.startswith("Error: Column 'Preis' not found.")

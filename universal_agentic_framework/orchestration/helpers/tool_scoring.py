@@ -61,6 +61,7 @@ _INTENT_OVERRIDE_FLOOR: Dict[str, str] = {
     "map_tool": "mentions_map",
     "weather_tool": "mentions_weather",
     "datetime_tool": "asks_current_time",
+    "calculator_tool": "converts_units",
     # Set by node_prefilter_tools. Without these tools the model makes the page up, and guesses
     # from the visible part of a data file. No word list covers "who bought the most?", so the
     # file alone is enough; the model declines when it doesn't need the tool.

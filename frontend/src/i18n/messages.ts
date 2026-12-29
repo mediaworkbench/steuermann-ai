@@ -394,6 +394,8 @@ export type Messages = {
     insertReference: string;
     deleteAttachment: string;
     uploadingAttachment: string;
+    nextMessageDocuments: string;
+    removeNextMessageDocument: string;
     reasoning: string;
     reasoningActive: string;
     message: string;
@@ -1323,6 +1325,8 @@ export const messages: Record<Locale, Messages> = {
       insertReference: "Insert reference into message",
       deleteAttachment: "Delete attachment",
       uploadingAttachment: "Uploading attachment...",
+      nextMessageDocuments: "Used for your next message:",
+      removeNextMessageDocument: "Don't use {name} for the next message",
       reasoning: "Reasoning",
       reasoningActive: "Reasoning…",
       message: "Message",
@@ -2250,6 +2254,8 @@ export const messages: Record<Locale, Messages> = {
       insertReference: "Referenz in Nachricht einfügen",
       deleteAttachment: "Anhang löschen",
       uploadingAttachment: "Anhang wird hochgeladen...",
+      nextMessageDocuments: "Für deine nächste Nachricht:",
+      removeNextMessageDocument: "{name} nicht für die nächste Nachricht verwenden",
       reasoning: "Gedankengang",
       reasoningActive: "Denkt nach…",
       message: "Nachricht",

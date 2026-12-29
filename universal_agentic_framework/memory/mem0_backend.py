@@ -61,16 +61,34 @@ Never store:
 If nothing is left, answer {"memory": []}. This is the normal case."""
 
 # "User asked for the capital of Peru", but not "User asked to always be answered briefly".
-_ONE_TIME_REQUEST = re.compile(r"(the )?user (has )?(asked|requested|instructed)\b", re.IGNORECASE)
+_ONE_TIME_REQUEST = re.compile(
+    r"(the )?user (has )?(asks|asked|is asking|requests|requested|instructs|instructed|inquires|inquired)\b",
+    re.IGNORECASE,
+)
 _LASTING_WISH = re.compile(
     r"\b(always|never|from now on|future|remember\w*|every|all|answers|replies|responses|addressed|called)\b",
     re.IGNORECASE,
 )
 
+# "User wants to know which customer bought the most", "User wishes for a table to be sorted",
+# but not "User wants to learn Spanish" or "User wants to know more about astronomy".
+_WISH = r"(the )?user (wants|wanted|wishes|wished|needs|needed|would like|is interested in|is looking for|is trying)\b"
+_QUESTION_AS_WISH = re.compile(
+    _WISH + r" (to )?(know|knowing|see|seeing|find out|finding out|be told|determine|identify|check) "
+    r"(who|whom|whose|which|what|when|where|why|how|whether|if|the (name|number|amount|total|sum|average|result|answer)s?)\b"
+    r"|" + _WISH + r" [^,.;]*\bto be (sorted|filtered|listed|shown|displayed|summari[sz]ed|translated|shortened|"
+    r"rewritten|corrected|calculated|converted|explained|analy[sz]ed|formatted|created|generated)\b",
+    re.IGNORECASE,
+)
+_CALCULATION = re.compile(r"\d[^a-z]*(?!.*\buser\b)", re.IGNORECASE)  # "150 Pfund is equal to 75 kg"
+_FROM_NOW_ON = re.compile(r"\b(always|never|from now on|future|remember\w*)\b", re.IGNORECASE)
+
 
 def _is_about_the_user(fact: Dict[str, Any]) -> bool:
     text = str(fact.get("text") or "").strip()
-    one_time = _ONE_TIME_REQUEST.match(text) and not _LASTING_WISH.search(text)
+    one_time = (_ONE_TIME_REQUEST.match(text) and not _LASTING_WISH.search(text)) or (
+        _QUESTION_AS_WISH.match(text) and not _FROM_NOW_ON.search(text)
+    ) or _CALCULATION.match(text)
     return fact.get("attributed_to") != "assistant" and not one_time
 
 
@@ -104,6 +122,17 @@ def _check_extractions(memory: Any) -> None:
         return answer
 
     memory.llm.generate_response = checked
+
+
+def _keep_no_messages(memory: Any) -> None:
+    """Stop Mem0 from keeping texts next to the memories.
+
+    It stores the last ten messages of a user and every change in an SQLite database, and gives
+    those messages to the next extraction: deleted memories came back from there.
+    """
+    memory.db.get_last_messages = lambda *args, **kwargs: []
+    for write in ("save_messages", "add_history", "batch_add_history"):
+        setattr(memory.db, write, lambda *args, **kwargs: None)
 
 
 class Mem0MemoryBackend(MemoryBackend):
@@ -177,6 +206,7 @@ class Mem0MemoryBackend(MemoryBackend):
                     "embedding_model_dims": int(dimension),
                 },
             },
+            "history_db_path": ":memory:",  # no file; see _keep_no_messages
             "embedder": {
                 "provider": "openai",
                 "config": {
@@ -230,6 +260,7 @@ class Mem0MemoryBackend(MemoryBackend):
 
                 self._memory = Memory.from_config(config)
                 _check_extractions(self._memory)
+                _keep_no_messages(self._memory)
                 # Thinking was most of the output and kept a local model busy for seconds.
                 completions = self._memory.llm.client.chat.completions
                 completions.create = without_reasoning(

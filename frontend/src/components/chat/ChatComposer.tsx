@@ -14,6 +14,7 @@ import { formatModelName } from "@/components/product/modelSelection";
 import { useEdgeEffect } from "@/hooks/useEdgeEffect";
 import { useI18n } from "@/hooks/useI18n";
 import { useProviderHealth } from "@/context/ProviderHealthContext";
+import type { NextMessageDocument } from "@/hooks/useNextMessageDocuments";
 import type { SystemConfig } from "@/lib/api";
 import type { ConversationAttachment, ContextBreakdown } from "@/lib/types";
 
@@ -36,6 +37,9 @@ interface ChatComposerProps {
   attachmentsStatus: "loading" | "ready" | "error";
   onRetryAttachments: () => void;
   uploadingAttachment: boolean;
+  /** Freshly uploaded workspace documents that go along with the next message. */
+  nextMessageDocuments: NextMessageDocument[];
+  onNextMessageDocumentRemove: (id: string) => void;
   /** False until the open chat's messages are on screen. */
   historyReady: boolean;
   onAttachmentUpload: (event: React.ChangeEvent<HTMLInputElement>) => void;
@@ -86,6 +90,8 @@ export function ChatComposer({
   attachmentsStatus,
   onRetryAttachments,
   uploadingAttachment,
+  nextMessageDocuments,
+  onNextMessageDocumentRemove,
   historyReady,
   onAttachmentUpload,
   onAttachmentDelete,
@@ -216,6 +222,31 @@ export function ChatComposer({
                 <span>{t("chat.uploadingAttachment")}</span>
               </div>
             )}
+          </div>
+        )}
+
+        {nextMessageDocuments.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 px-1">
+            <span className="text-xs text-muted-foreground">{t("chat.nextMessageDocuments")}</span>
+            {nextMessageDocuments.map((doc) => (
+              <span
+                key={doc.id}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-surface-muted px-3 py-1.5 text-xs text-foreground"
+              >
+                <FileText size={14} className="shrink-0 text-primary" />
+                <span className="min-w-0 truncate font-medium">{doc.filename}</span>
+                <Button
+                  type="button"
+                  onClick={() => onNextMessageDocumentRemove(doc.id)}
+                  variant="ghost"
+                  size="sm"
+                  className="rounded-full p-0.5 hover:bg-surface-muted cursor-pointer"
+                  aria-label={t("chat.removeNextMessageDocument", { name: doc.filename })}
+                >
+                  <X size={14} className="text-muted-foreground" />
+                </Button>
+              </span>
+            ))}
           </div>
         )}
 

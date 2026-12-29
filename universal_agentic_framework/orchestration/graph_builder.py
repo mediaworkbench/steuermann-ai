@@ -79,7 +79,9 @@ from universal_agentic_framework.orchestration.respond.text_cleanup import (
     filter_untrusted_urls,
 )
 from universal_agentic_framework.orchestration.respond.failures import llm_failure_message
+from universal_agentic_framework.tools.calculator.tool import asks_unit_conversion
 from universal_agentic_framework.orchestration.helpers.long_results import cut_tool_result, shorten_page_result
+from universal_agentic_framework.orchestration.helpers.question_language import answer_language, in_another_language
 from universal_agentic_framework.orchestration.respond.prompt_builder import (
     build_tool_results_block,
     select_synthesis_instruction,
@@ -275,12 +277,15 @@ def _recent_history_for_tool_calling(messages: List[Dict[str, Any]]) -> List[Any
     return out[-_TOOL_HISTORY_MAX_MESSAGES:]
 
 
+_ABOUT_ONESELF = re.compile(r"\b(?:i|i'm|my|me|we|our|us|ich|mein\w*|mir|mich|wir|unser\w*|uns)\b")
+
+
 def _should_write_memory(state: GraphState, features_config: Any) -> bool:
     """True when this turn's exchange is worth a long-term memory write.
 
     False when long-term memory is disabled (globally or by the per-session toggle) or
-    the latest user turn is trivial (a greeting/acknowledgement, or under 5
-    characters). Shared by node_summarize (to skip
+    the latest user turn is trivial (a greeting/acknowledgement, a plain unit conversion, or
+    under 5 characters). Shared by node_summarize (to skip
     the auxiliary-model fact-extraction call) and node_update_memory (to skip the upsert),
     so the expensive summary is never produced for a turn that won't be persisted.
     """
@@ -292,6 +297,9 @@ def _should_write_memory(state: GraphState, features_config: Any) -> bool:
     if len(stripped) < 5:
         return False
     if len(stripped) < 20 and stripped in _TRIVIAL_MEMORY_PATTERNS:
+        return False
+    # "150 Pfund in kg" came back as a fact; "I weigh 80 kg, what is that in pounds?" is one.
+    if asks_unit_conversion(stripped) and not _ABOUT_ONESELF.search(stripped):
         return False
     return True
 
@@ -1610,6 +1618,22 @@ def node_generate_response(state: GraphState) -> GraphState:
             f"If that language is unclear, respond in language code '{lang}'."
         )
     )
+    _user_texts = [
+        str(m.get("content") or "") for m in state.get("messages") or [] if m.get("role") == "user"
+    ]
+    named_language, language_requested = answer_language(
+        user_msg, _user_texts[:-1], [str(m.get("text") or "") for m in state.get("loaded_memory") or []]
+    )
+    if named_language and language_requested:
+        language_instruction = (
+            f"The user has asked for answers in {named_language}. Write your answer in {named_language}, "
+            "whatever language their latest message is in."
+        )
+    elif named_language:
+        language_instruction = (
+            f"The user's latest message is in {named_language}. Write your answer in {named_language}, even though "
+            "earlier messages or documents may be in another language."
+        )
     if state.get("workspace_writeback_requested"):
         language_instruction += (
             "\nThis applies to your own words only: keep an existing document in its language "
@@ -1904,6 +1928,13 @@ def node_generate_response(state: GraphState) -> GraphState:
             messages.append(HumanMessage(content=content))
         elif role == "assistant":
             messages.append(AIMessage(content=content))
+
+    # After turns in another language the rule above is not enough for small models: "And in
+    # March?" still got a German answer in half of the cases. Only the model sees this note.
+    if named_language and latest_user_idx is not None and latest_user_idx == len(messages) - 1:
+        # The last two turns and the question itself (a wish can differ from its language).
+        if in_another_language(named_language, [m.content for m in messages[1:][-5:]]):
+            messages[-1] = HumanMessage(content=f"{messages[-1].content}\n\n(Answer in {named_language}.)")
 
     # In writeback mode the target document goes in whole (it is excluded from the
     # excerpted workspace context above, so it appears exactly once).

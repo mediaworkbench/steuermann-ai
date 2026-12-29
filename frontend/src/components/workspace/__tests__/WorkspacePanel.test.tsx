@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { WorkspacePanel } from "../WorkspacePanel";
 import { EvidenceChips } from "../EvidenceChips";
 import { InspectorTab } from "../InspectorTab";
@@ -568,5 +568,50 @@ describe("DocumentEditorView version history", () => {
     // The current version is not a restore target.
     expect(screen.queryByText("workspace.restore")).not.toBeInTheDocument();
     expect(screen.queryByText("workspace.noSavedVersions")).not.toBeInTheDocument();
+  });
+});
+
+describe("Uploading a document", () => {
+  const nextMessageDocuments = () => ({
+    chosen: [],
+    uploading: false,
+    setUploading: jest.fn(),
+    add: jest.fn(),
+    remove: jest.fn(),
+    clear: jest.fn(),
+    putBack: jest.fn(),
+    forget: jest.fn(),
+  });
+  const upload = () =>
+    act(async () => {
+      fireEvent.change(screen.getByLabelText("workspace.uploadAriaLabel"), {
+        target: { files: [new File(["a;b"], "orders.csv", { type: "text/csv" })] },
+      });
+    });
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  test("the file goes along with the next message; sending waits for the upload", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ document: doc("d1", "orders.csv", "text/csv") }),
+    });
+    const next = nextMessageDocuments();
+    renderWithPanel(<WorkspacePanel {...baseProps} nextMessageDocuments={next} />);
+    await upload();
+    await waitFor(() => expect(next.add).toHaveBeenCalledWith({ id: "d1", filename: "orders.csv" }));
+    expect(next.setUploading.mock.calls).toEqual([[true], [false]]);
+  });
+
+  test("a failed upload adds nothing and does not block sending", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    const next = nextMessageDocuments();
+    renderWithPanel(<WorkspacePanel {...baseProps} nextMessageDocuments={next} />);
+    await upload();
+    await waitFor(() => expect(next.setUploading).toHaveBeenLastCalledWith(false));
+    expect(next.add).not.toHaveBeenCalled();
   });
 });

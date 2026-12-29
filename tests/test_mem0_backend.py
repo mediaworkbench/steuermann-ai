@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from universal_agentic_framework.memory.backend import MemoryRatingBackend
-from universal_agentic_framework.memory.mem0_backend import Mem0MemoryBackend, _check_extractions, _is_about_the_user
+from universal_agentic_framework.memory.mem0_backend import Mem0MemoryBackend, _check_extractions, _is_about_the_user, _keep_no_messages
 
 
 # ---------------------------------------------------------------------------
@@ -218,7 +218,7 @@ def test_mem0_embedder_model_is_passed_verbatim(monkeypatch):
             captured["config"] = config
             completions = SimpleNamespace(create=None)
             client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
-            return SimpleNamespace(llm=SimpleNamespace(generate_response=None, client=client))
+            return SimpleNamespace(llm=SimpleNamespace(generate_response=None, client=client), db=SimpleNamespace())
 
     import sys
     import types
@@ -740,9 +740,39 @@ def test_what_the_assistant_said_is_not_a_memory():
     ("User requests to be addressed using 'Du'.", True),
     ("User asked to be called Paul.", True),
     ("User was asked to lead the project.", True),
+    ("User asks for the capital of Peru.", False),
+    ("150 Pfund is equal to 75 kg.", False),
+    ("3 children live with the user.", True),
+    ("User has 3 children.", True),
+    ("User wants to know which customer bought the most based on the `sales.csv` file.", False),
+    ("User wants to know who bought all the chairs.", False),
+    ("The user would like to see how many orders came from Ost.", False),
+    ("User wants to know the total of all orders.", False),
+    ("User wishes for a table to be sorted by date.", False),
+    ("User is interested in knowing whether it rains tomorrow.", False),
+    ("User wants to always know which source an answer comes from.", True),
+    ("User wants to know where the numbers come from in future answers.", True),
+    ("User wants to learn Spanish.", True),
+    ("User wants to know more about astronomy.", True),
+    ("User wants to see the northern lights.", True),
+    ("User needs to be at the airport at 6 on Friday.", True),
+    ("User is looking for a new job.", True),
+    ("User is interested in what happens in Peru because his wife is from Lima.", True),
 ])
 def test_one_time_requests_are_not_facts(text, kept):
     assert _is_about_the_user({"text": text, "attributed_to": "user"}) is kept
+
+
+def test_mem0_keeps_no_messages_that_could_bring_back_deleted_memories():
+    storage = pytest.importorskip("mem0.memory.storage")
+    memory = SimpleNamespace(db=storage.SQLiteManager(":memory:"))
+    _keep_no_messages(memory)
+    memory.db.save_messages([{"role": "user", "content": "I live in Bonn."}], "user_id=u1")
+    memory.db.add_history("m1", None, "User lives in Bonn.", "ADD")
+    memory.db.batch_add_history([{"memory_id": "m2", "new_memory": "User lives in Bonn."}])
+    assert memory.db.get_last_messages("user_id=u1", limit=10) == []
+    for table in ("messages", "history"):
+        assert memory.db.connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
 
 
 def test_extraction_gets_rules_finding_and_only_the_newest_message():

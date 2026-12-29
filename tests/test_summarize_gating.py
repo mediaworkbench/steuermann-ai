@@ -170,3 +170,14 @@ def test_load_memory_toggle_off_clears_previous_turn_analytics(monkeypatch) -> N
     assert result["loaded_memory"] == []
     assert result["memory_analytics"] == {}
     assert result["digest_context"] == []
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("150 Pfund in kg", False),
+    ("How many kg are 150 pounds?", False),
+    ("Ich wiege 80 kg, wie viel Pfund sind das?", True),
+    ("I weigh 80 kg in pounds?", True),
+])
+def test_a_plain_unit_conversion_is_not_remembered(message, expected) -> None:
+    state = {"messages": [{"role": "user", "content": message}]}
+    assert graph_builder._should_write_memory(state, _features()) is expected

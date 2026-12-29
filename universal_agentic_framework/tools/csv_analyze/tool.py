@@ -12,11 +12,11 @@ from collections import Counter
 from datetime import datetime
 from itertools import islice
 from pathlib import Path
-from typing import Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 import structlog
 from langchain_core.tools import BaseTool
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from universal_agentic_framework.tools.vision_utils import _resolve_local_file
 
@@ -343,7 +343,48 @@ _AGGREGATIONS: dict[str, Callable[[list[float]], float]] = {
 }
 
 
+class CsvCondition(BaseModel):
+    """One condition of 'filters'. Small models also write the names of the single filter fields."""
+
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
+    column: str = Field(description="Column to compare.", validation_alias=AliasChoices("column", "filter_column"))
+    op: str = Field(description="== != > >= < <= contains", validation_alias=AliasChoices("op", "filter_op", "operator"))
+    value: str = Field(description="Number, text or date, as in 'filter_value'.", validation_alias=AliasChoices("value", "filter_value"))
+
+
+def _matching_rows(
+    headers: list[str], rows: list[dict[str, str]], conditions: list[CsvCondition], decimal_of: Callable[[str], str]
+) -> tuple[list[dict[str, str]], str]:
+    """The rows that meet all conditions, and the conditions in words. ValueError when one can't
+    be applied. Two values a cell can't have at once ("== Ost" and "== West") are alternatives."""
+    alternatives: dict[Any, tuple[set[int], list[str]]] = {}
+    for number, condition in enumerate(conditions):
+        column = _find_column(headers, condition.column)
+        if not column:
+            raise ValueError(f"Column '{condition.column}' not found. Available: {', '.join(headers)}")
+        op, value = condition.op.strip().lower(), condition.value
+        matching = _filter_rows(rows, column, op, value, decimal_of(column))
+        words, key = f"{column} {condition.op} '{value}'", number
+        if op in ("=", "=="):
+            key = (column, "==")
+        elif op == "contains" and (wanted_month := _month_wanted(rows, column, value)):
+            month, year = wanted_month
+            words, key = f"{column} in month {month}" + (f" of {year}" if year else " of any year"), (column, "month")
+        found, texts = alternatives.setdefault(key, (set(), []))
+        found.update(id(row) for row in matching)
+        if words not in texts:
+            texts.append(words)
+    described = " and ".join(
+        f"({' or '.join(texts)})" if len(texts) > 1 < len(alternatives) else " or ".join(texts)
+        for _, texts in alternatives.values()
+    )
+    return [row for row in rows if all(id(row) in found for found, _ in alternatives.values())], described
+
+
 class CsvAnalyzeInput(BaseModel):
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
     file_path: str = Field(description="Absolute path to the CSV or JSON workspace document.")
     operation: str = Field(
         description=(
@@ -360,6 +401,7 @@ class CsvAnalyzeInput(BaseModel):
     filter_column: Optional[str] = Field(default=None, description="Column the filter looks at (default: 'column').")
     filter_op: Optional[str] = Field(default=None, description="Filter operator: == != > >= < <= contains. Works with every operation, e.g. aggregate only the matching rows.")
     filter_value: Optional[str] = Field(default=None, description="Number, text or date (YYYY-MM-DD or DD.MM.YYYY) to compare 'filter_column' with. For a month use 'contains' with '2026-02', or '-02-' for any year.")
+    filters: Optional[list[CsvCondition]] = Field(default=None, description="Instead of the three filter fields when rows must meet several conditions at once, e.g. [{\"column\": \"City\", \"op\": \"==\", \"value\": \"Bonn\"}, {\"column\": \"Price\", \"op\": \">\", \"value\": \"100\"}], or a range (>= and <= on the same column).")
     ascending: bool = Field(default=False, description="With 'sort': lowest or earliest first.")
     limit: int = Field(default=20, description="Maximum number of rows to return for filter/sort/head/tail/value_counts.")
 
@@ -373,7 +415,7 @@ class CsvAnalyzeTool(BaseTool):
         "JSON records become rows and their fields columns (nested fields as a.b). "
         "Supported operations: summary (row count, columns, types), "
         "aggregate (sum / total / average / mean / min / max / count) over a column, "
-        "with optional group by; filter rows by number, text or date (also combined with the "
+        "with optional group by; filter rows by one or several conditions on numbers, texts or dates (also combined with the "
         "other operations, e.g. the sum of all rows since a date); "
         "sort; head / tail (first / last rows); unique values; value_counts. "
         "Use this when the user asks to sum, total, average, count rows, "
@@ -398,6 +440,7 @@ class CsvAnalyzeTool(BaseTool):
         filter_column: Optional[str] = None,
         filter_op: Optional[str] = None,
         filter_value: Optional[str] = None,
+        filters: Optional[list[Any]] = None,
         ascending: bool = False,
         limit: int = 20,
         **kwargs,
@@ -446,25 +489,21 @@ class CsvAnalyzeTool(BaseTool):
         all_rows = rows
 
         note = ""
-        if op == "filter" or filter_op or filter_value is not None:
+        conditions = [CsvCondition.model_validate(condition) for condition in filters or []]
+        if filter_op or filter_value is not None or (op == "filter" and not conditions):
             if not (filter_column or column):
                 return "Error: 'column' is required for filter operation."
             if not filter_op:
                 return "Error: 'filter_op' is required for filter operation (== != > >= < <= contains)."
             if filter_value is None:
                 return "Error: 'filter_value' is required for filter operation."
-            canonical = _find_column(headers, filter_column or column)
-            if not canonical:
-                return f"Error: Column '{filter_column or column}' not found. Available: {', '.join(headers)}"
+            conditions.append(CsvCondition(column=filter_column or column, op=filter_op, value=filter_value))
+        if conditions:
             try:
-                rows = _filter_rows(rows, canonical, filter_op, filter_value, decimal_of(canonical))
+                rows, described = _matching_rows(headers, all_rows, conditions, decimal_of)
             except ValueError as exc:
                 return f"Error: {exc}"
-            condition = f"{filter_op} '{filter_value}'"
-            if filter_op.strip().lower() == "contains" and (wanted_month := _month_wanted(all_rows, canonical, filter_value)):
-                month, year = wanted_month
-                condition = f"in month {month}" + (f" of {year}" if year else " of any year")
-            note = f"Filter: {canonical} {condition} → {len(rows)} matching rows"
+            note = f"Filter: {described} → {len(rows)} matching rows"
 
         if op == "filter":
             return f"{note} (showing up to {limit})\n" + _format_rows(headers, rows[:limit])
@@ -512,6 +551,7 @@ class CsvAnalyzeTool(BaseTool):
         filter_column: Optional[str] = None,
         filter_op: Optional[str] = None,
         filter_value: Optional[str] = None,
+        filters: Optional[list[Any]] = None,
         ascending: bool = False,
         limit: int = 20,
         **kwargs,
@@ -526,6 +566,7 @@ class CsvAnalyzeTool(BaseTool):
             filter_column=filter_column,
             filter_op=filter_op,
             filter_value=filter_value,
+            filters=filters,
             ascending=ascending,
             limit=limit,
         )

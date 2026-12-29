@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { ConversationAttachment } from "@/lib/types";
+import type { NextMessageDocuments } from "@/hooks/useNextMessageDocuments";
 import type { WorkspaceDocument } from "./types";
 import { formatFileSize, workspaceAuthHeaders } from "./utils";
 import { useActiveDocument } from "@/context/ActiveDocumentContext";
@@ -42,6 +43,7 @@ interface DocumentsTabProps {
   onEnsureConversation?: () => Promise<string | null>;
   onDiscardConversation?: (conversationId: string) => void;
   onAttachmentUploaded?: (attachment: ConversationAttachment) => void;
+  nextMessageDocuments?: NextMessageDocuments;
   documentsLoading?: boolean;
   documentsError?: string | null;
   onRetryDocuments?: () => void;
@@ -55,11 +57,18 @@ export function DocumentsTab({
   onEnsureConversation,
   onDiscardConversation,
   onAttachmentUploaded,
+  nextMessageDocuments,
   documentsLoading = false,
   documentsError = null,
   onRetryDocuments,
 }: DocumentsTabProps) {
   const { t } = useI18n();
+  const {
+    add: addToNextMessage,
+    remove: removeFromNextMessage,
+    forget: forgetForNextMessage,
+    setUploading: setUploadingForNextMessage,
+  } = nextMessageDocuments ?? {};
   const [uploadingFile, setUploadingFile] = useState(false);
   const [nukeConfirmOpen, setNukeConfirmOpen] = useState(false);
   const [renamingDocId, setRenamingDocId] = useState<string | null>(null);
@@ -118,6 +127,7 @@ export function DocumentsTab({
         // Nothing left to save to: unsaved text goes with the document.
         if (editorDocId === docId) void closeEditor({ force: true });
         if (historyDocId === docId) closeHistory();
+        forgetForNextMessage?.(docId);
         toast.success(t("workspace.delete"), { description: docName });
         onDocumentsRefresh?.();
       } catch (err) {
@@ -126,7 +136,7 @@ export function DocumentsTab({
         setProcessingAction(null);
       }
     },
-    [editorDocId, closeEditor, historyDocId, closeHistory, getDocumentName, onDocumentsRefresh, setProcessingAction, t],
+    [editorDocId, closeEditor, historyDocId, closeHistory, forgetForNextMessage, getDocumentName, onDocumentsRefresh, setProcessingAction, t],
   );
 
   const handleRenameDocument = useCallback(
@@ -177,6 +187,7 @@ export function DocumentsTab({
       if (!file) return;
 
       setUploadingFile(true);
+      setUploadingForNextMessage?.(true);
       try {
         const formData = new FormData();
         formData.append("file", file);
@@ -189,18 +200,21 @@ export function DocumentsTab({
         if (!response.ok) {
           throw await responseError(response);
         }
+        const { document: uploaded } = (await response.json()) as { document: WorkspaceDocument };
+        addToNextMessage?.({ id: uploaded.id, filename: uploaded.filename });
         toast.success(t("workspace.documentUploaded"), { description: file.name });
         onDocumentsRefresh?.();
       } catch (err) {
         toast.error(t("workspace.uploadFailed"), { description: describeError(err, t) });
       } finally {
         setUploadingFile(false);
+        setUploadingForNextMessage?.(false);
         if (fileInputRef.current) {
           fileInputRef.current.value = "";
         }
       }
     },
-    [onDocumentsRefresh, t],
+    [addToNextMessage, setUploadingForNextMessage, onDocumentsRefresh, t],
   );
 
   const handleAttachFromWorkspace = useCallback(
@@ -214,6 +228,7 @@ export function DocumentsTab({
       try {
         const attachment = await attachWorkspaceDocumentToConversation(convId, doc.id);
         onAttachmentUploaded?.(attachment);
+        removeFromNextMessage?.(doc.id); // the chat has its own copy now
         toast.success(t("workspace.attachSuccess"), { description: doc.filename });
       } catch (err) {
         toast.error(t("workspace.attachFailed"), { description: describeError(err, t) });
@@ -223,7 +238,7 @@ export function DocumentsTab({
         setProcessingAction(null);
       }
     },
-    [conversationId, onEnsureConversation, onDiscardConversation, onAttachmentUploaded, setProcessingAction, t],
+    [conversationId, onEnsureConversation, onDiscardConversation, onAttachmentUploaded, removeFromNextMessage, setProcessingAction, t],
   );
 
   const handleClearAllDocuments = useCallback(async () => {
@@ -235,6 +250,7 @@ export function DocumentsTab({
       // reference a deleted document.
       void closeEditor({ force: true });
       closeHistory();
+      forgetForNextMessage?.();
       toast.success(t("workspace.nukeSuccess", { count }));
       onDocumentsRefresh?.();
     } catch (err) {
@@ -242,7 +258,7 @@ export function DocumentsTab({
     } finally {
       setUploadingFile(false);
     }
-  }, [closeEditor, closeHistory, onDocumentsRefresh, t]);
+  }, [closeEditor, closeHistory, forgetForNextMessage, onDocumentsRefresh, t]);
 
   const renderDocRow = (doc: WorkspaceDocument) => {
     const isImage = doc.mime_type?.startsWith("image/");

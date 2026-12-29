@@ -43,6 +43,7 @@ export function WorkspacePanel({
   onEnsureConversation,
   onDiscardConversation,
   onAttachmentUploaded,
+  nextMessageDocuments,
   documentsLoading = false,
   documentsError = null,
   onRetryDocuments,
@@ -162,6 +163,7 @@ export function WorkspacePanel({
               onEnsureConversation={onEnsureConversation}
               onDiscardConversation={onDiscardConversation}
               onAttachmentUploaded={onAttachmentUploaded}
+              nextMessageDocuments={nextMessageDocuments}
               documentsLoading={documentsLoading}
               documentsError={documentsError}
               onRetryDocuments={onRetryDocuments}

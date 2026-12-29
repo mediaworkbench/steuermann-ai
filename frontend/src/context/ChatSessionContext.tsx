@@ -57,7 +57,9 @@ export interface QueuedMessage {
 
 /** A message the server refused before storing anything; goes back into the message box. */
 interface UnsentMessage {
+  /** Empty when a regenerated question was refused: it is still in the chat. */
   text: string;
+  documentIds: string[];
   /** Chat it belongs to; null = a new chat. */
   convId: string | null;
 }
@@ -106,8 +108,8 @@ interface ChatSessionValue {
   enqueueMessage: (text: string, opts?: SendMessageOptions) => void;
   clearQueue: () => void;
   unsentMessage: UnsentMessage | null;
-  /** The unsent text, once: a second call returns null. */
-  takeUnsentMessage: () => string | null;
+  /** The unsent message, once: a second call returns null. */
+  takeUnsentMessage: () => UnsentMessage | null;
   ensureConversation: (seedText?: string) => Promise<string | null>;
   /** Removes a chat made by `ensureConversation` when nothing could be put into it. */
   discardConversation: (id: string) => Promise<boolean>;
@@ -227,14 +229,15 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
   const unsentRef = useRef<UnsentMessage | null>(null);
   const [unsentMessage, setUnsentMessage] = useState<UnsentMessage | null>(null);
   const keepUnsent = useCallback((message: UnsentMessage) => {
+    if (!message.text && message.documentIds.length === 0) return;
     unsentRef.current = message;
     setUnsentMessage(message);
   }, []);
   const takeUnsentMessage = useCallback(() => {
-    const text = unsentRef.current?.text ?? null;
+    const message = unsentRef.current;
     unsentRef.current = null;
     setUnsentMessage(null);
-    return text;
+    return message;
   }, []);
 
   const enqueueMessage = useCallback((text: string, opts: SendMessageOptions = {}) => {
@@ -611,7 +614,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       }
       // Without the earlier messages on screen nobody can tell what is being continued.
       if (historyStatus !== "ready") {
-        if (replaceFromIndex == null) keepUnsent({ text: userMessage, convId: activeId });
+        if (replaceFromIndex == null) keepUnsent({ text: userMessage, documentIds, convId: activeId });
         return;
       }
       sendBusyRef.current = true;
@@ -624,7 +627,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
       if (replaceFromIndex != null && activeId) {
         const giveBack = () => {
           sendBusyRef.current = false;
-          if (!regenerated) keepUnsent({ text: userMessage, convId: activeId });
+          keepUnsent({ text: regenerated ? "" : userMessage, documentIds, convId: activeId });
         };
         try {
           for (const wait of TURN_SYNC_DELAYS_MS.slice(0, 3)) {
@@ -654,7 +657,7 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         if (!convId) {
           sendBusyRef.current = false;
           toast.error(t("chat.messageFailed"), { description: t("requestErrors.serverProblem") });
-          keepUnsent({ text: userMessage, convId: null });
+          keepUnsent({ text: userMessage, documentIds, convId: null });
           return;
         }
       }
@@ -734,15 +737,17 @@ export function ChatSessionProvider({ children }: { children: React.ReactNode })
         // (Another chat may be on screen by now: its messages stay.)
         setMessages((prev) => (prev === sent ? before : prev));
         const texts = regenerated ? [] : [userMessage];
+        const refusedIds = [...documentIds];
         let owner: string | null = convId;
         if (!activeId) {
           if (queuedMessageRef.current?.convId === convId) {
             texts.push(queuedMessageRef.current.text);
+            refusedIds.push(...(queuedMessageRef.current.opts.documentIds ?? []));
             clearQueue();
           }
           if (await discardConversation(convId)) owner = null;
         }
-        if (texts.length > 0) keepUnsent({ text: texts.join("\n\n"), convId: owner });
+        keepUnsent({ text: texts.join("\n\n"), documentIds: refusedIds, convId: owner });
       }
       refresh();
     },

@@ -46,6 +46,12 @@
 - fix: answers about long web pages use the passages that fit the question instead of only the beginning, and the model is told when something is missing.
 - fix: any question about an open CSV or JSON file can use the spreadsheet tool, and rankings over many groups show the highest and lowest values; the right answer used to be cut off.
 - feat: the spreadsheet tool sorts rows, combines dates by month or year and names the row with the highest or lowest value.
+- feat: a file you upload to the workspace is used for your next message without naming it; a label above the message box shows it and lets you leave it out
+- feat: the spreadsheet tool can apply several conditions at once ("orders from region Ost over 850", "March to May")
+- fix: answers follow the language of the latest message, also after messages in another language; "always answer in English" still wins
+- fix: questions, one-time requests and calculations are no longer stored as memories, and deleted memories can no longer come back from earlier messages
+- fix: unit conversions such as "150 Pfund in kg" are always calculated, with the unit you wrote
+- fix: a follow-up question gets all files the last answer used, not only the first
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates

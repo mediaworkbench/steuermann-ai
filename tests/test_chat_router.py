@@ -1158,6 +1158,20 @@ def test_history_document_used_when_nothing_named() -> None:
     assert [d["id"] for d in resolved] == ["doc-a"]
 
 
+def test_follow_up_gets_all_documents_of_the_last_answer() -> None:
+    from backend.routers.chat import ChatRequest, _resolve_workspace_documents
+
+    conv = FakeConversationStore()
+    conv.messages.append({"conversation_id": "c1", "role": "assistant",
+                          "metadata": {"documents_used": [{"id": "doc-a"}, {"id": "deleted"}, {"id": "doc-b"}]}})
+    docs = FakeWorkspaceDocumentStore([_doc("doc-a", "a.csv"), _doc("doc-b", "b.csv")])
+    body = ChatRequest(message="and which of them is larger?", conversation_id="c1")
+
+    resolved = _resolve_workspace_documents(_doc_resolution_request(conv, docs), body, "u1")
+
+    assert [d["id"] for d in resolved] == ["doc-a", "doc-b"]
+
+
 def test_history_inference_uses_newest_messages() -> None:
     from backend.routers.chat import ChatRequest, _resolve_workspace_documents
 

@@ -4,7 +4,8 @@ import re
 
 import pytest
 
-from universal_agentic_framework.tools.calculator.tool import CalculatorTool
+from universal_agentic_framework.orchestration.helpers.intent_detection import detect_tool_routing_intents
+from universal_agentic_framework.tools.calculator.tool import CalculatorTool, asks_unit_conversion
 
 
 def _convert(value, from_unit, to_unit):
@@ -54,3 +55,35 @@ def test_errors_name_the_real_reason():
     )
     assert _convert(5, "km", "smoots").startswith("Error: Unknown unit 'smoots'. Known units: mm, cm, m, km")
     assert _convert(5, "km/kg", "m/s").startswith("Error: Unknown unit 'km/kg'")
+
+
+@pytest.mark.parametrize("message", [
+    "150 Pfund in kg",
+    "Wie viel sind 150 Pfund in kg?",
+    "150 pounds to kg",
+    "what is 20 °C in Fahrenheit?",
+    "Was sind 5,5 Meilen in Kilometern?",
+    "how many kg are 150 pounds",
+    "Wie viele Kilometer sind 26 Meilen?",
+    "100 km/h in mph",
+    "30 square meters in square feet",
+    "Wieviel Liter sind 3 m³?",
+])
+def test_unit_conversions_are_recognized(message):
+    assert asks_unit_conversion(message)
+    assert detect_tool_routing_intents(user_msg=message)["converts_units"]
+
+
+@pytest.mark.parametrize("message", [
+    "We meet in 5 minutes in Berlin",
+    "I have 2 days in Rome and want to walk 5 km to the sea",
+    "Our 3 employees in Spain",
+    "Schneide 200 g Butter in Würfel",
+    "I lost 5 kg in 3 months",
+    "Wie viele Tage sind 2024 vergangen?",
+    "How many people are 100 years old?",
+    "Add 2 cups to the bowl",
+    "",
+])
+def test_other_messages_with_units_are_not_conversions(message):
+    assert not asks_unit_conversion(message)

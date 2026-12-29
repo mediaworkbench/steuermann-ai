@@ -1,4 +1,5 @@
 import type { ConversationAttachment, MessageMetrics, NodeTraceEntry } from "@/lib/types";
+import type { NextMessageDocuments } from "@/hooks/useNextMessageDocuments";
 
 export type VersionSource = "user" | "assistant" | "restore";
 
@@ -40,6 +41,8 @@ export interface WorkspacePanelProps {
   /** Removes a chat made by `onEnsureConversation` when nothing could be put into it. */
   onDiscardConversation?: (conversationId: string) => void;
   onAttachmentUploaded?: (attachment: ConversationAttachment) => void;
+  /** Uploaded documents go along with the next message. */
+  nextMessageDocuments?: NextMessageDocuments;
   /** True while the document list is being (re)fetched by the parent. */
   documentsLoading?: boolean;
   /** Non-null when the last document-list fetch failed (message for display). */

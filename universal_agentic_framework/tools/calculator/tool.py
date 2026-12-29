@@ -208,6 +208,29 @@ def _find_unit(unit: str) -> Optional[Tuple[str, float, str]]:
     return None
 
 
+_NUMBER = r"(?<![\w.,])\d+(?:[.,]\d+)*"
+_UNIT_TEXT = r"[a-zäöüß°²³/]+\d?(?:\s[a-zäöüß/]+\d?)?"
+_CONVERSIONS = (
+    # "150 Pfund in kg", "20 °C to Fahrenheit"
+    re.compile(rf"{_NUMBER}\s*(?P<source>{_UNIT_TEXT}?)\s+(?:in|into|to|nach|zu)\s+(?P<target>{_UNIT_TEXT})"),
+    # "how many kg are 150 pounds", "wie viel Kilo sind 150 Pfund"
+    re.compile(rf"(?:how many|how much|wie ?viele?)\s+(?P<target>{_UNIT_TEXT}?)\s+(?:is|are|in|sind|ist|hat|haben|ergeben)\s+{_NUMBER}\s*(?P<source>{_UNIT_TEXT})"),
+)
+
+
+def asks_unit_conversion(message: str) -> bool:
+    """True when the message names a number with a unit and another unit of the same kind."""
+    def kinds(text: str) -> set:
+        words = text.split()
+        return {unit[0] for unit in map(_find_unit, (" ".join(words), words[0])) if unit}
+
+    return any(
+        kinds(match["source"]) & kinds(match["target"])
+        for pattern in _CONVERSIONS
+        for match in pattern.finditer(message.casefold().replace("ß", "ss"))
+    )
+
+
 class CalculatorInput(BaseModel):
     """Input for calculator operations."""
 
@@ -224,10 +247,10 @@ class CalculatorInput(BaseModel):
         description="Numeric value for conversion or percentage operations",
     )
     from_unit: Optional[str] = Field(
-        default=None, description="Source unit for conversion (e.g., 'km', 'lb', 'celsius')"
+        default=None, description="Source unit exactly as the user wrote it, never translated (e.g., 'km', 'pounds', 'Pfund', 'celsius'): 'Pfund' is not 'lb'"
     )
     to_unit: Optional[str] = Field(
-        default=None, description="Target unit for conversion (e.g., 'mi', 'kg', 'fahrenheit')"
+        default=None, description="Target unit as the user wrote it (e.g., 'mi', 'kg', 'Pfund', 'fahrenheit')"
     )
     values: Optional[List[float]] = Field(
         default=None, description="List of numbers for statistical operations"

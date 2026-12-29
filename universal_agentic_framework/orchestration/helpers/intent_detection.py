@@ -3,6 +3,8 @@
 import re
 from typing import Any, Dict
 
+from universal_agentic_framework.tools.calculator.tool import asks_unit_conversion
+
 # Queries shorter than this character count are candidates for the trivial-query RAG skip
 # heuristic. Tune here if false positives emerge — do not inline this threshold.
 _RAG_SKIP_SHORT_QUERY_CHARS: int = 35
@@ -84,7 +86,8 @@ def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
     )
 
     # Calculator: math expressions or calculation keywords
-    mentions_calculation = bool(
+    converts_units = asks_unit_conversion(user_msg)
+    mentions_calculation = converts_units or bool(
         re.search(r"\b\d+\s*[\+\-\*/\^]\s*\d+", user_msg)  # 2 + 3, 10 * 5
         or re.search(r"\b(sqrt|log|sin|cos|tan|factorial)\s*\(", user_msg_lower)  # sqrt(16)
         or re.search(r"\b\d+\s*%\s*(of|von|de)\b", user_msg_lower)  # 15% of
@@ -286,6 +289,7 @@ def detect_tool_routing_intents(user_msg: str) -> Dict[str, Any]:
         "mentions_datetime": mentions_datetime,
         "asks_current_time": asks_current_time,
         "mentions_calculation": mentions_calculation,
+        "converts_units": converts_units,
         "mentions_web_search": mentions_web_search,
         "url_in_query": url_in_query,
         "image_in_query": image_in_query,

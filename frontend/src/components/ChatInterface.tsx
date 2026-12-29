@@ -12,6 +12,7 @@ import { useConversationContext } from "./LayoutShell";
 import { useChatSession } from "@/context/ChatSessionContext";
 import { useEdgeEffect } from "@/hooks/useEdgeEffect";
 import { usePanelAnswer } from "@/hooks/usePanelAnswer";
+import { useNextMessageDocuments } from "@/hooks/useNextMessageDocuments";
 import { useWorkspaceDocuments } from "@/hooks/useWorkspaceDocuments";
 import { useComposerSettings } from "@/hooks/useComposerSettings";
 import { useConversationAttachments } from "@/hooks/useConversationAttachments";
@@ -81,6 +82,8 @@ export function ChatInterface() {
 
   const { documents, documentsLoading, documentsError, refresh: refreshDocs } =
     useWorkspaceDocuments();
+
+  const nextMessageDocs = useNextMessageDocuments(documents);
 
   const {
     attachments,
@@ -326,13 +329,15 @@ export function ChatInterface() {
   const buildSendOptions = useCallback(
     () => ({
       attachmentIds: attachments.map((a) => a.id),
-      documentIds: activeWorkspaceDocId ? [activeWorkspaceDocId] : [],
+      documentIds: Array.from(
+        new Set([...(activeWorkspaceDocId ? [activeWorkspaceDocId] : []), ...nextMessageDocs.chosen.map((d) => d.id)]),
+      ),
       // Unknown until the settings are loaded: the server then uses the stored ones.
       ragEnabled: settingsLoaded ? ragEnabled : undefined,
       memoryEnabled: settingsLoaded ? memoryEnabled : undefined,
       disabledTools: disabledToolsByConv[convKey] ?? [],
     }),
-    [attachments, activeWorkspaceDocId, settingsLoaded, ragEnabled, memoryEnabled, disabledToolsByConv, convKey],
+    [attachments, activeWorkspaceDocId, nextMessageDocs.chosen, settingsLoaded, ragEnabled, memoryEnabled, disabledToolsByConv, convKey],
   );
 
   const flushActiveDocBeforeSend = useCallback(async (): Promise<boolean> => {
@@ -341,14 +346,19 @@ export function ChatInterface() {
     return true;
   }, []);
 
+  const { clear: clearNextDocuments, putBack: putBackDocuments } = nextMessageDocs;
+
   // A message that wasn't sent comes back into the box, before anything typed since.
   useEffect(() => {
     if (!unsentMessage || unsentMessage.convId !== activeId) return;
-    const text = takeUnsentMessage();
+    const unsent = takeUnsentMessage();
+    if (!unsent) return;
+    putBackDocuments(unsent.documentIds);
+    const { text } = unsent;
     if (!text) return;
     setInput((prev) => (prev.trim() ? `${text}\n\n${prev}` : text));
     setTimeout(() => composerApiRef.current?.resize(), 0);
-  }, [unsentMessage, activeId, takeUnsentMessage]);
+  }, [unsentMessage, activeId, takeUnsentMessage, putBackDocuments]);
 
   /** The server refuses what is over a limit; say so while the text can still be changed. */
   function fitsLimits(text: string): boolean {
@@ -359,25 +369,30 @@ export function ChatInterface() {
       );
       return false;
     }
-    if (attachments.length > MAX_CHAT_ATTACHMENTS) {
+    if (
+      attachments.length > MAX_CHAT_ATTACHMENTS ||
+      buildSendOptions().documentIds.length > MAX_CHAT_ATTACHMENTS
+    ) {
       toast.error(t("chat.tooManyAttachments", { max: MAX_CHAT_ATTACHMENTS }));
       return false;
     }
     return true;
   }
 
+  const uploadingDocument = nextMessageDocs.uploading;
+
   /** False while the chat's files are unknown: the model would answer without them. */
   const filesReady = useCallback((): boolean => {
     if (attachmentsStatus === "error") toast.error(t("chat.attachmentsLoadFailed"));
-    return attachmentsStatus === "ready";
-  }, [attachmentsStatus, t]);
+    return attachmentsStatus === "ready" && !uploadingDocument;
+  }, [attachmentsStatus, uploadingDocument, t]);
 
   async function handleSend() {
     if (!input.trim()) return;
     if (!fitsLimits(input)) return;
     // The file must be stored first, or the question would go out without it.
     // Files that couldn't be loaded are reported right above the message box.
-    if (uploadingAttachment || historyStatus !== "ready" || attachmentsStatus !== "ready") return;
+    if (uploadingAttachment || uploadingDocument || historyStatus !== "ready" || attachmentsStatus !== "ready") return;
     // Block new sends while the chat provider is unreachable (covers Enter-to-send;
     // the composer's send button is already disabled). Queueing during an active
     // stream is still allowed.
@@ -394,6 +409,7 @@ export function ChatInterface() {
     } else {
       sendMessage(userMessage, buildSendOptions());
     }
+    clearNextDocuments();
   }
 
   const handleRegenerate = useCallback(async () => {
@@ -403,10 +419,11 @@ export function ChatInterface() {
       if (messages[i].role === "user") {
         followOwnSend();
         sendMessage(messages[i].content, { ...buildSendOptions(), replaceFromIndex: i });
+        clearNextDocuments();
         return;
       }
     }
-  }, [messages, sendMessage, buildSendOptions, flushActiveDocBeforeSend, streamBusy, followOwnSend, filesReady]);
+  }, [messages, sendMessage, buildSendOptions, clearNextDocuments, flushActiveDocBeforeSend, streamBusy, followOwnSend, filesReady]);
 
   /** False = not sent, so the edit field stays open with the text. */
   function handleEditAndResend(index: number, newContent: string): boolean {
@@ -415,6 +432,7 @@ export function ChatInterface() {
       if (!saved) return;
       followOwnSend();
       sendMessage(newContent, { ...buildSendOptions(), replaceFromIndex: index });
+      clearNextDocuments();
     });
     return true;
   }
@@ -569,7 +587,10 @@ export function ChatInterface() {
             onRegenerate={handleRegenerate}
             onFeedback={handleFeedback}
             onEditAndResend={handleEditAndResend}
-            onClearQueue={clearQueue}
+            onClearQueue={() => {
+              putBackDocuments(queuedMessage?.opts.documentIds ?? []);
+              clearQueue();
+            }}
             onSendQueuedNow={() => {
               const q = queuedMessage;
               if (!q || historyStatus !== "ready") return;
@@ -581,6 +602,7 @@ export function ChatInterface() {
               if (input.trim()) return;
               if (!queuedMessage) return;
               setInput(queuedMessage.text);
+              putBackDocuments(queuedMessage.opts.documentIds ?? []);
               clearQueue();
               setTimeout(() => {
                 composerApiRef.current?.focus();
@@ -602,7 +624,9 @@ export function ChatInterface() {
             attachments={attachments}
             attachmentsStatus={attachmentsStatus}
             onRetryAttachments={reloadAttachments}
-            uploadingAttachment={uploadingAttachment}
+            uploadingAttachment={uploadingAttachment || uploadingDocument}
+            nextMessageDocuments={nextMessageDocs.chosen}
+            onNextMessageDocumentRemove={nextMessageDocs.remove}
             historyReady={historyStatus === "ready"}
             onAttachmentUpload={handleAttachmentUpload}
             onAttachmentDelete={handleAttachmentDelete}
@@ -652,6 +676,7 @@ export function ChatInterface() {
           documents={documents}
           isLoading={loading}
           onDocumentsRefresh={refreshDocs}
+          nextMessageDocuments={nextMessageDocs}
           onRetryDocuments={refreshDocs}
           documentsLoading={documentsLoading}
           documentsError={documentsError}

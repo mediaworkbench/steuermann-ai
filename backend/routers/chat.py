@@ -257,7 +257,7 @@ class ChatRequest(BaseModel):
     language: str = Field(default="en", min_length=2, max_length=10)
     conversation_id: Optional[str] = Field(default=None, max_length=36)
     attachment_ids: List[str] = Field(default_factory=list, max_length=MAX_CHAT_ATTACHMENTS)
-    document_ids: List[str] = Field(default_factory=list, max_length=20)
+    document_ids: List[str] = Field(default_factory=list, max_length=MAX_CHAT_ATTACHMENTS)
     preferred_model: Optional[str] = Field(default=None, max_length=256)
     rag_enabled: Optional[bool] = None  # Per-message override; None = use stored user setting
     memory_enabled: Optional[bool] = None  # Per-message override; None = use stored user setting
@@ -459,15 +459,16 @@ def _infer_workspace_document_ids_from_recent_conversation_context(
 
         documents_used = metadata.get("documents_used") or []
         if isinstance(documents_used, list):
-            for doc_entry in documents_used:
-                if not isinstance(doc_entry, dict):
-                    continue
-                doc_id = doc_entry.get("id")
-                if not isinstance(doc_id, str) or not doc_id:
-                    continue
-                doc = document_store.get_document(document_id=doc_id, user_id=user_id)
-                if doc:
-                    return [doc_id]
+            used_ids = [entry.get("id") for entry in documents_used if isinstance(entry, dict)]
+            # All of them: "compare it with the other one" needs both files again.
+            still_there = [
+                doc_id
+                for doc_id in dict.fromkeys(used_ids)
+                if isinstance(doc_id, str) and doc_id
+                and document_store.get_document(document_id=doc_id, user_id=user_id)
+            ]
+            if still_there:
+                return still_there
 
     return []
 

@@ -22,7 +22,7 @@ For the full selection architecture, see [tool_development_guide.md](tool_develo
 
 | Tool | Category | Vision LLM required | Intent boost |
 | --- | --- | --- | --- |
-| `calculator_tool` | Utility | No | Yes — math expressions, `berechne`, `calculate`, `sqrt(...)` |
+| `calculator_tool` | Utility | No | Yes — math expressions, `berechne`, `calculate`, `sqrt(...)`; always offered for unit conversions ("150 Pfund in kg") |
 | `datetime_tool` | Utility | No | Yes — date/time patterns, `heute`, `time`, `date` |
 | `map_tool` | Utility | No | Yes — "where is", "map of", "how far", "distance between", "locate" |
 | `weather_tool` | Utility | No | Yes — "weather", "wetter", "temperature", "forecast", "how warm", "warmer than" |
@@ -149,7 +149,7 @@ Computes exact aggregates over workspace CSV/spreadsheet files and **JSON lists 
 | --- | --- | --- |
 | `summary` | Row count, column names, inferred numeric vs text per column | "Describe this spreadsheet", "what columns are there?" |
 | `aggregate` | `sum` / `mean` / `min` / `max` / `count` over a column; optional `group_by`, with `period` (`month` / `year`) for a date column. More than 40 groups: the 25 highest and 10 lowest. `min` / `max` name the row | "sum the amount column", "average price per category" |
-| `filter` | Rows where `column <op> value`; ops: `== != > >= < <= contains`; compares numbers, text (case-insensitive) and dates (`YYYY-MM-DD`, `DD.MM.YYYY`). On a date column, `contains` with `2026-02`, `02.2026`, `-02-` or `02.` selects that month, whatever the date format of the file. `filter_column` / `filter_op` / `filter_value` also limit the rows of every other operation | "filter where status == active", "sum of all amounts since 1 February" |
+| `filter` | Rows where `column <op> value`; ops: `== != > >= < <= contains`; compares numbers, text (case-insensitive) and dates (`YYYY-MM-DD`, `DD.MM.YYYY`). On a date column, `contains` with `2026-02`, `02.2026`, `-02-` or `02.` selects that month, whatever the date format of the file. `filter_column` / `filter_op` / `filter_value` also limit the rows of every other operation. `filters` takes several conditions (`[{"column", "op", "value"}, …]`): all must match, but several `==` values or months of the same column are alternatives | "filter where status == active", "sum of all amounts since 1 February" |
 | `sort` | Rows ordered by a column (numbers, dates or text), highest first or `ascending` | "the 3 smallest orders", "sort by amount" |
 | `head` / `tail` | First / last N rows (default 20) | "show the first 10 rows" |
 | `unique` | Distinct values in a column | "unique values in the status column" |
