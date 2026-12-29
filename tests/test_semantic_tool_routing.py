@@ -1,5 +1,7 @@
 """Test semantic tool routing (model-agnostic tool execution)."""
 
+import json
+
 import pytest
 from types import SimpleNamespace
 from datetime import datetime, timezone
@@ -1247,6 +1249,8 @@ _SALES_CSV = [{"filename": "sales.csv", "mime_type": "text/csv", "stored_path": 
         "Was ist der höchste Betrag in sales.csv?",
         "Welche Region hat den niedrigsten Betrag?",
         "Wie hoch ist der Gesamtumsatz?",
+        "Welcher Kunde hat am meisten gekauft?",  # no word list covers all such questions
+        "Zähl die Zeilen mit Region Süd",
     ],
 )
 @patch("universal_agentic_framework.orchestration.graph_builder.score_tool_similarity")
@@ -1275,6 +1279,26 @@ def test_prefilter_does_not_protect_csv_tool_without_a_data_file(
     assert _prefilter_with_scores(
         mock_config, mock_embedding_provider, mock_score_similarity, scores, "What is the highest mountain?", []
     ) == []
+
+
+@pytest.mark.parametrize("question, offered", [
+    ("Which twin towns does Graz have according to https://en.wikipedia.org/wiki/Graz ?", True),
+    ("Fasse https://de.wikipedia.org/wiki/Graz zusammen", True),
+    ("What is on https://example.com/cat.jpg ?", False),
+    ("Which twin towns does Graz have?", False),
+])
+@patch("universal_agentic_framework.orchestration.graph_builder.score_tool_similarity")
+@patch("universal_agentic_framework.orchestration.graph_builder.get_routing_embedding_provider")
+@patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
+def test_prefilter_offers_page_tool_for_every_web_address(
+    mock_config, mock_embedding_provider, mock_score_similarity, question, offered
+):
+    """Without the tool the model makes up what the page says."""
+    scores = {"extract_webpage_mcp": 0.42, "web_search_mcp": 0.6, "map_tool": 0.58, "calculator_tool": 0.4}
+
+    assert ("extract_webpage_mcp" in _prefilter_with_scores(
+        mock_config, mock_embedding_provider, mock_score_similarity, scores, question, []
+    )) is offered
 
 
 _IMAGE = {"id": "i1", "mime_type": "image/png", "stored_path": "/data/i.png"}
@@ -1307,3 +1331,43 @@ def test_prefilter_offers_image_tools_in_near_tie_only_with_an_image(
     })
 
     assert {c["name"] for c in result["candidate_tools"]} == expected
+
+
+@pytest.mark.parametrize("node", [node_call_tools_structured, node_call_tools_native])
+@patch("universal_agentic_framework.orchestration.graph_builder.get_model")
+@patch("universal_agentic_framework.orchestration.graph_builder.load_core_config")
+def test_model_corrects_a_rejected_data_file_call(mock_config, mock_model_factory, node, tmp_path):
+    """"Top 10 customers by revenue" first added up the name column and ended in an error."""
+    from universal_agentic_framework.tools.csv_analyze.tool import CsvAnalyzeTool
+
+    set_mock_config(mock_config)
+    path = tmp_path / "s.csv"
+    path.write_text("who,amount\nAnn,5\nBen,9\n")
+    prompts = []
+
+    class CorrectingModel:
+        def bind_tools(self, tools):
+            return self
+
+        def invoke(self, messages, **_):
+            prompts.append(str(messages[-1].content))
+            args = {"file_path": str(path), "operation": "sum", "column": "who" if len(prompts) == 1 else "amount"}
+            return SimpleNamespace(
+                content=json.dumps({"tool": "csv_analyze_tool", "args": args}),
+                tool_calls=[{"name": "csv_analyze_tool", "args": args, "id": "1"}],
+            )
+
+    mock_model_factory.return_value = CorrectingModel()
+    state = node({
+        "messages": [{"role": "user", "content": "top customers"}],
+        "candidate_tools": [
+            {"tool": CsvAnalyzeTool(workspace_base_dir=str(tmp_path)), "name": "csv_analyze_tool", "score": 0.8}
+        ],
+        "workspace_documents": [{"filename": "s.csv", "mime_type": "text/csv", "stored_path": str(path)}],
+        "tool_calling_mode": "native" if node is node_call_tools_native else "structured",
+        "language": "en",
+    })
+
+    assert len(prompts) == 2
+    assert "Columns with numbers: amount" in prompts[1]
+    assert state["tool_results"]["csv_analyze_tool"] == "sum(amount): 14"

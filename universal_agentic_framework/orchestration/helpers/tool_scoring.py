@@ -61,9 +61,11 @@ _INTENT_OVERRIDE_FLOOR: Dict[str, str] = {
     "map_tool": "mentions_map",
     "weather_tool": "mentions_weather",
     "datetime_tool": "asks_current_time",
-    # Set by node_prefilter_tools: mentions_csv_analysis AND a data file in this turn. Without
-    # the tool the model estimates totals and averages from the file's text and gets them wrong.
-    "csv_analyze_tool": "csv_analysis_requested",
+    # Set by node_prefilter_tools. Without these tools the model makes the page up, and guesses
+    # from the visible part of a data file. No word list covers "who bought the most?", so the
+    # file alone is enough; the model declines when it doesn't need the tool.
+    "extract_webpage_mcp": "webpage_in_query",
+    "csv_analyze_tool": "data_file_present",
 }
 
 

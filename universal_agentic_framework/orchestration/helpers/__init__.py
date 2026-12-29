@@ -48,6 +48,7 @@ from .tool_call_args import (
     apply_web_search_max_results,
     infer_extract_webpage_url,
     coerce_tool_args,
+    rejected_arguments,
     check_local_path_args,
     turn_local_paths,
 )
@@ -117,6 +118,7 @@ __all__ = [
     "apply_web_search_max_results",
     "infer_extract_webpage_url",
     "coerce_tool_args",
+    "rejected_arguments",
     "check_local_path_args",
     "turn_local_paths",
     # Embedding provider

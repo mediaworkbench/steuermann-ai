@@ -26,6 +26,11 @@ _DEFAULT_WORKSPACE_ROOT = "/tmp/steuermann-ai/chat-workspaces"
 _DELIMITERS = ",;\t|"
 _NO_DELIMITER = "\x1f"  # for files with a single column
 _EXAMPLE_ROWS = 20
+_RESULT_CHARS = 6000
+_CELL_CHARS = 200
+_MAX_GROUPS = 40
+_TOP_GROUPS = 25
+_BOTTOM_GROUPS = 10
 
 
 def _workspace_root() -> str:
@@ -290,12 +295,43 @@ def _filter_rows(rows: list[dict[str, str]], column: str, op: str, value: str, d
 def _format_rows(headers: list[str], rows: list[dict[str, str]]) -> str:
     if not rows:
         return "(no rows)"
-    col_widths = {h: max(len(h), max((len(str(r.get(h, ""))) for r in rows), default=0)) for h in headers}
+    rows = [{h: _clip(str(r.get(h, "")), _CELL_CHARS) for h in headers} for r in rows]
+    col_widths = {h: max(len(h), max((len(r[h]) for r in rows), default=0)) for h in headers}
     sep = " | "
     header_line = sep.join(h.ljust(col_widths[h]) for h in headers)
     divider = "-+-".join("-" * col_widths[h] for h in headers)
     data_lines = [sep.join(str(r.get(h, "")).ljust(col_widths[h]) for h in headers) for r in rows]
-    return "\n".join([header_line, divider] + data_lines)
+    return "\n".join([header_line, divider] + _fitting(data_lines, "rows"))
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _fitting(lines: list[str], what: str) -> list[str]:
+    """The first lines that fit into one result, and a note how many are missing."""
+    size = 0
+    for i, line in enumerate(lines):
+        size += len(line) + 1
+        if size > _RESULT_CHARS and i > 0:
+            return lines[:i] + [f"({len(lines) - i} more {what} not shown)"]
+    return lines
+
+
+def _group_lines(groups: dict[str, float], text: Callable[[float], str], *, by_name: bool) -> list[str]:
+    """One line per group. With many groups those with the highest and lowest values, since a
+    list cut off by name would hide them."""
+    if by_name or len(groups) <= _MAX_GROUPS:
+        return _fitting([f"  {key}: {text(groups[key])}" for key in sorted(groups)], "groups")
+    ranked = [f"  {key}: {text(value)}" for key, value in sorted(groups.items(), key=lambda kv: -kv[1])]
+    return [
+        f"{len(ranked)} groups. The {_TOP_GROUPS} highest:", *ranked[:_TOP_GROUPS],
+        f"The {_BOTTOM_GROUPS} lowest:", *ranked[-_BOTTOM_GROUPS:],
+        f"({len(ranked) - _TOP_GROUPS - _BOTTOM_GROUPS} groups in between not shown)",
+    ]
+
+
+_PERIODS = {"month": "%Y-%m", "year": "%Y"}
 
 
 def _mean(nums: list[float]) -> float:
@@ -311,19 +347,21 @@ class CsvAnalyzeInput(BaseModel):
     file_path: str = Field(description="Absolute path to the CSV or JSON workspace document.")
     operation: str = Field(
         description=(
-            "Operation to perform: summary | aggregate | filter | head | tail | unique | value_counts. "
+            "Operation to perform: summary | aggregate | filter | sort | head | tail | unique | value_counts. "
             "Use 'summary' for an overview; 'aggregate' for sum/mean/min/max/count; "
-            "'filter' to find rows matching a condition; 'head'/'tail' for first/last rows; "
+            "'filter' to find rows matching a condition; 'sort' for the rows with the highest values in 'column' first; 'head'/'tail' for first/last rows; "
             "'unique'/'value_counts' for distinct values in a column."
         )
     )
-    column: Optional[str] = Field(default=None, description="Column name (required for aggregate, filter, unique, value_counts).")
-    aggregation: Optional[str] = Field(default=None, description="Aggregation function: sum | mean | min | max | count (used with 'aggregate' operation).")
+    column: Optional[str] = Field(default=None, description="Column name (required for aggregate, filter, sort, unique, value_counts).")
+    aggregation: Optional[str] = Field(default=None, description="Aggregation function: sum | mean | min | max | count (used with 'aggregate' operation). To compare groups ('who bought the most or least?', 'weakest region') use sum with 'group_by'; min and max look at single rows only.")
     group_by: Optional[str] = Field(default=None, description="Optional column to group by when using 'aggregate'.")
+    period: Optional[str] = Field(default=None, description="month | year: when 'group_by' is a date column, combine its dates by month or year.")
     filter_column: Optional[str] = Field(default=None, description="Column the filter looks at (default: 'column').")
     filter_op: Optional[str] = Field(default=None, description="Filter operator: == != > >= < <= contains. Works with every operation, e.g. aggregate only the matching rows.")
     filter_value: Optional[str] = Field(default=None, description="Number, text or date (YYYY-MM-DD or DD.MM.YYYY) to compare 'filter_column' with. For a month use 'contains' with '2026-02', or '-02-' for any year.")
-    limit: int = Field(default=20, description="Maximum number of rows to return for filter/head/tail/value_counts.")
+    ascending: bool = Field(default=False, description="With 'sort': lowest or earliest first.")
+    limit: int = Field(default=20, description="Maximum number of rows to return for filter/sort/head/tail/value_counts.")
 
 
 class CsvAnalyzeTool(BaseTool):
@@ -337,7 +375,7 @@ class CsvAnalyzeTool(BaseTool):
         "aggregate (sum / total / average / mean / min / max / count) over a column, "
         "with optional group by; filter rows by number, text or date (also combined with the "
         "other operations, e.g. the sum of all rows since a date); "
-        "head / tail (first / last rows); unique values; value_counts. "
+        "sort; head / tail (first / last rows); unique values; value_counts. "
         "Use this when the user asks to sum, total, average, count rows, "
         "how many rows, group by, filter a spreadsheet or CSV column. "
         "Trigger phrases: sum column, total amount, average price, count rows, "
@@ -356,9 +394,11 @@ class CsvAnalyzeTool(BaseTool):
         column: Optional[str] = None,
         aggregation: Optional[str] = None,
         group_by: Optional[str] = None,
+        period: Optional[str] = None,
         filter_column: Optional[str] = None,
         filter_op: Optional[str] = None,
         filter_value: Optional[str] = None,
+        ascending: bool = False,
         limit: int = 20,
         **kwargs,
     ) -> str:
@@ -401,6 +441,8 @@ class CsvAnalyzeTool(BaseTool):
         op = operation.strip().lower()
         if op in _AGGREGATIONS or op == "count":  # models also write operation="count"
             op, aggregation = "aggregate", op
+        if op == "sort" and group_by:  # ranks the groups, not the rows
+            op = "aggregate"
         all_rows = rows
 
         note = ""
@@ -426,7 +468,7 @@ class CsvAnalyzeTool(BaseTool):
 
         if op == "filter":
             return f"{note} (showing up to {limit})\n" + _format_rows(headers, rows[:limit])
-        result = self._apply(op, operation, headers, rows, column, aggregation, group_by, limit, decimal_of)
+        result = self._apply(op, operation, headers, rows, column, aggregation, group_by, period, ascending, limit, decimal_of)
         return f"{note}\n{result}" if note else result
 
     def _apply(
@@ -438,13 +480,17 @@ class CsvAnalyzeTool(BaseTool):
         column: Optional[str],
         aggregation: Optional[str],
         group_by: Optional[str],
+        period: Optional[str],
+        ascending: bool,
         limit: int,
         decimal_of: Callable[[str], str],
     ) -> str:
         if op == "summary":
             return self._op_summary(headers, rows, decimal_of)
         if op == "aggregate":
-            return self._op_aggregate(headers, rows, column, aggregation, group_by, decimal_of)
+            return self._op_aggregate(headers, rows, column, aggregation, group_by, period, decimal_of)
+        if op == "sort":
+            return self._op_sort(headers, rows, column, ascending, limit, decimal_of)
         if op == "head":
             return _format_rows(headers, rows[:limit])
         if op == "tail":
@@ -453,7 +499,7 @@ class CsvAnalyzeTool(BaseTool):
             return self._op_unique(headers, rows, column)
         if op == "value_counts":
             return self._op_value_counts(headers, rows, column, limit)
-        return f"Error: Unknown operation '{operation}'. Valid: summary, aggregate, filter, head, tail, unique, value_counts."
+        return f"Error: Unknown operation '{operation}'. Valid: summary, aggregate, filter, sort, head, tail, unique, value_counts."
 
     async def _arun(
         self,
@@ -462,9 +508,11 @@ class CsvAnalyzeTool(BaseTool):
         column: Optional[str] = None,
         aggregation: Optional[str] = None,
         group_by: Optional[str] = None,
+        period: Optional[str] = None,
         filter_column: Optional[str] = None,
         filter_op: Optional[str] = None,
         filter_value: Optional[str] = None,
+        ascending: bool = False,
         limit: int = 20,
         **kwargs,
     ) -> str:
@@ -474,9 +522,11 @@ class CsvAnalyzeTool(BaseTool):
             column=column,
             aggregation=aggregation,
             group_by=group_by,
+            period=period,
             filter_column=filter_column,
             filter_op=filter_op,
             filter_value=filter_value,
+            ascending=ascending,
             limit=limit,
         )
 
@@ -496,7 +546,7 @@ class CsvAnalyzeTool(BaseTool):
             pct = (numeric_count / len(values) * 100) if values else 0
             col_type = "numeric" if pct >= 80 else "text"
             lines.append(f"  {h}: {col_type} ({numeric_count}/{len(values)} numeric values)")
-        return "\n".join(lines)
+        return "\n".join(_fitting(lines, "columns"))
 
     def _op_aggregate(
         self,
@@ -505,6 +555,7 @@ class CsvAnalyzeTool(BaseTool):
         column: Optional[str],
         aggregation: Optional[str],
         group_by: Optional[str],
+        period: Optional[str],
         decimal_of: Callable[[str], str],
     ) -> str:
         agg = (aggregation or "sum").strip().lower()
@@ -533,31 +584,51 @@ class CsvAnalyzeTool(BaseTool):
             gb_canonical = _find_column(headers, group_by)
             if not gb_canonical:
                 return f"Error: group_by column '{group_by}' not found. Available: {', '.join(headers)}"
+            date_format = _PERIODS.get((period or "").strip().lower())
+            if period and not date_format:
+                return f"Error: Unknown period '{period}'. Valid: month, year."
+            undated = 0
+            by = f"{gb_canonical} ({period.strip().lower()})" if period else gb_canonical
             # count tracks non-empty strings per group; numeric_groups tracks parseable floats.
             group_counts: dict[str, int] = {}
             numeric_groups: dict[str, list[float]] = {}
             for row in rows:
                 key = row.get(gb_canonical, "").strip()
+                if date_format:
+                    date = _parse_date(key)
+                    if date is None:
+                        undated += 1
+                        continue
+                    key = date.strftime(date_format)
                 cell = row.get(canonical, "")
                 if cell.strip():
                     group_counts[key] = group_counts.get(key, 0) + 1
                 num = _coerce_numeric(cell, decimal)
                 if num is not None:
                     numeric_groups.setdefault(key, []).append(num)
+            if date_format:
+                if undated == len(rows):
+                    return f"Error: Column '{gb_canonical}' contains no dates (YYYY-MM-DD or DD.MM.YYYY)."
+                if undated:
+                    skipped_note += f"\nNot included: {undated} rows without a date in '{gb_canonical}'."
             if agg == "count":
                 if not group_counts:
                     return f"No non-empty values found in column '{canonical}'."
-                result_lines = [f"count({canonical}) group by {gb_canonical}"]
-                for key in sorted(group_counts):
-                    result_lines.append(f"  {key}: {group_counts[key]}")
-                return "\n".join(result_lines)
+                lines = _group_lines(group_counts, str, by_name=bool(date_format))
+                undated_note = f"\nNot included: {undated} rows without a date." if undated else ""
+                return "\n".join([f"count({canonical}) group by {by}", *lines]) + undated_note
             if not numeric_groups:
-                return f"No numeric values found in column '{canonical}'."
-            result_lines = [f"Aggregation: {agg}({canonical}) group by {gb_canonical}"]
-            for key in sorted(numeric_groups):
-                vals = numeric_groups[key]
-                result_lines.append(f"  {key}: {self._apply_agg(agg, vals)}")
-            return "\n".join(result_lines) + skipped_note
+                return self._no_numbers(headers, rows, canonical, decimal_of)
+            values = {key: _AGGREGATIONS[agg](nums) for key, nums in numeric_groups.items()}
+            lines = _group_lines(values, self._number, by_name=bool(date_format))
+            if agg in ("min", "max"):  # "who spent the least?" is about totals, not single rows
+                totals = sorted(((math.fsum(nums), key) for key, nums in numeric_groups.items()), reverse=True)
+                (high, first), (low, last) = totals[0], totals[-1]
+                lines.append(
+                    f"These are single rows. By total: highest {first} ({self._number(high)}), "
+                    f"lowest {last} ({self._number(low)})."
+                )
+            return "\n".join([f"Aggregation: {agg}({canonical}) group by {by}", *lines]) + skipped_note
 
         # No group_by
         if agg == "count":
@@ -566,13 +637,59 @@ class CsvAnalyzeTool(BaseTool):
         vals = [_coerce_numeric(c, decimal) for c in cells]
         nums = [v for v in vals if v is not None]
         if not nums:
-            return f"No numeric values found in column '{canonical}'."
-        return f"{agg}({canonical}): {self._apply_agg(agg, nums)}{skipped_note}"
+            return self._no_numbers(headers, rows, canonical, decimal_of)
+        value = _AGGREGATIONS[agg](nums)
+        found_in = ""
+        if agg in ("min", "max"):  # "which order was the largest?" asks for the row
+            matches = [row for row, v in zip(rows, vals) if v == value]
+            found_in = f"\nFound in {len(matches)} row(s):\n{_format_rows(headers, matches[:5])}"
+        return f"{agg}({canonical}): {self._number(value)}{skipped_note}{found_in}"
+
+    def _no_numbers(
+        self, headers: list[str], rows: list[dict], column: str, decimal_of: Callable[[str], str]
+    ) -> str:
+        if not rows:
+            return f"No values in column '{column}': no row matches."
+        numeric = []
+        for h in headers:
+            decimal = decimal_of(h)  # reads the whole column
+            if any(_coerce_numeric(r.get(h, ""), decimal) is not None for r in rows):
+                numeric.append(h)
+        return f"Error: Column '{column}' contains no numbers. Columns with numbers: {', '.join(numeric) or 'none'}."
 
     @staticmethod
-    def _apply_agg(agg: str, nums: list[float]) -> str:
-        text = f"{_AGGREGATIONS[agg](nums):.6f}".rstrip("0").rstrip(".")
+    def _number(value: float) -> str:
+        text = f"{value:.6f}".rstrip("0").rstrip(".")
         return "0" if text == "-0" else text
+
+    def _op_sort(
+        self,
+        headers: list[str],
+        rows: list[dict],
+        column: Optional[str],
+        ascending: bool,
+        limit: int,
+        decimal_of: Callable[[str], str],
+    ) -> str:
+        if not column:
+            return "Error: 'column' is required for sort operation."
+        canonical = _find_column(headers, column)
+        if not canonical:
+            return f"Error: Column '{column}' not found. Available: {', '.join(headers)}"
+        decimal = decimal_of(canonical)
+        filled = [r for r in rows if r.get(canonical, "").strip()]
+        # Numbers or dates when most values are such, else text; other values are left out.
+        for read in (lambda c: _coerce_numeric(c, decimal), _parse_date, str.casefold):
+            keyed = [(value, r) for r in filled if (value := read(r[canonical].strip())) is not None]
+            if len(keyed) * 2 > len(filled):
+                break
+        ordered = [r for _, r in sorted(keyed, key=lambda pair: pair[0], reverse=not ascending)]
+        order = "lowest" if ascending else "highest"
+        left_out = f", {len(rows) - len(ordered)} rows without a usable value left out" if len(ordered) < len(rows) else ""
+        return (
+            f"Sorted by {canonical}, {order} first ({min(limit, len(ordered))} of {len(ordered)} rows{left_out}):\n"
+            + _format_rows(headers, ordered[:limit])
+        )
 
     def _op_unique(self, headers: list[str], rows: list[dict], column: Optional[str]) -> str:
         if not column:
@@ -585,7 +702,7 @@ class CsvAnalyzeTool(BaseTool):
             v = row.get(canonical, "").strip()
             seen[v] = seen.get(v, 0) + 1
         values = sorted(seen)
-        return f"Unique values in '{canonical}' ({len(values)} distinct):\n" + "\n".join(values)
+        return f"Unique values in '{canonical}' ({len(values)} distinct):\n" + "\n".join(_fitting(values, "values"))
 
     def _op_value_counts(
         self, headers: list[str], rows: list[dict], column: Optional[str], limit: int
@@ -600,7 +717,7 @@ class CsvAnalyzeTool(BaseTool):
             v = row.get(canonical, "").strip()
             counts[v] = counts.get(v, 0) + 1
         sorted_counts = sorted(counts.items(), key=lambda x: -x[1])[:limit]
-        lines = [f"Value counts for '{canonical}' (top {limit}):"]
+        lines = [f"Value counts for '{canonical}' (top {len(sorted_counts)} of {len(counts)}):"]
         for val, cnt in sorted_counts:
-            lines.append(f"  {val!r}: {cnt}")
+            lines.append(f"  {_clip(val, _CELL_CHARS)!r}: {cnt}")
         return "\n".join(lines)

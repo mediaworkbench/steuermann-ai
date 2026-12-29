@@ -17,6 +17,7 @@ from typing import Any, Dict, List
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from universal_agentic_framework.monitoring.logging import get_logger
+from universal_agentic_framework.orchestration.helpers.long_results import cut_tool_result
 from universal_agentic_framework.orchestration.respond.text_cleanup import strip_control_tokens
 
 logger = get_logger(__name__)
@@ -90,7 +91,7 @@ def retry_synthesis_if_empty(
         retry_parts.append(f"=== KNOWLEDGE BASE ===\n{context_text}\n=== END KNOWLEDGE BASE ===\n")
     if tool_results:
         for _tn, _tr in tool_results.items():
-            retry_parts.append(f"=== TOOL: {_tn} ===\n{_tr}\n=== END TOOL ===\n")
+            retry_parts.append(f"=== TOOL: {_tn} ===\n{cut_tool_result(str(_tr))}\n=== END TOOL ===\n")
     if collected_sources:
         src_lines = []
         for src in collected_sources:
@@ -276,7 +277,7 @@ def retry_on_web_extract_contradiction(
         "Answer the user's question ONLY from this extracted content. "
         "Do not claim connection or access errors.\n\n"
         "=== EXTRACTED WEBPAGE CONTENT ===\n"
-        f"{extract_result[:12000]}\n"
+        f"{cut_tool_result(extract_result)}\n"
         "=== END EXTRACTED WEBPAGE CONTENT ==="
     )
     correction_messages = [

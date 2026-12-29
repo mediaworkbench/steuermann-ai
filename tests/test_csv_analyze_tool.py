@@ -1,6 +1,7 @@
 """Tests for csv_analyze_tool."""
 
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -153,7 +154,7 @@ class TestAggregateOperation:
     def test_no_numeric_values(self, tool, csv_dir):
         path = _write_csv(csv_dir, "text.csv", "name\nAlice\nBob\n")
         result = tool._run(file_path=path, operation="aggregate", column="name", aggregation="sum")
-        assert "No numeric values" in result
+        assert "contains no numbers" in result
 
     def test_de_formatted_numbers(self, tool, csv_dir):
         path = _write_csv(csv_dir, "de.csv", "betrag\n1.234,56\n2.000,00\n")
@@ -418,3 +419,89 @@ def test_short_numbers_stay_text_outside_date_columns(tmp_path):
         file_path=str(path), operation="count", filter_column="room", filter_op="contains", filter_value="02"
     )
     assert result.endswith("count: 2 rows")
+
+
+def _run_on(tmp_path, content, **args):
+    path = tmp_path / "s.csv"
+    path.write_text(content, encoding="utf-8")
+    return CsvAnalyzeTool(workspace_base_dir=str(tmp_path))._run(file_path=str(path), **args)
+
+
+def test_many_groups_show_the_highest_and_lowest(tmp_path):
+    """Sorted by name and cut off, the answer to "who bought the most?" was missing."""
+    content = "customer,amount\n" + "".join(f"C{i:04},{i}\n" for i in range(1000)) + "Zoe,50000\nZack,-5\n"
+    result = _run_on(tmp_path, content, operation="sum", column="amount", group_by="customer")
+    lines = result.splitlines()
+    assert lines[1:3] == ["1002 groups. The 25 highest:", "  Zoe: 50000"]
+    assert lines[-2] == "  Zack: -5"
+    assert lines[-1] == "(967 groups in between not shown)"
+
+
+def test_dates_combined_by_month(tmp_path):
+    content = "amount;datum\n5;03.01.2026\n7;09.01.2026\n3;02.02.2026\n1;02.01.2025\n9;unknown\n"
+    result = _run_on(tmp_path, content, operation="sum", column="amount", group_by="datum", period="month")
+    assert result == (
+        "Aggregation: sum(amount) group by datum (month)\n  2025-01: 1\n  2026-01: 12\n  2026-02: 3"
+        "\nNot included: 1 rows without a date in 'datum'."
+    )
+    result = _run_on(tmp_path, content, operation="count", group_by="datum", period="year")
+    assert "  2025: 1\n  2026: 3\nNot included: 1 rows" in result
+    assert "contains no dates" in _run_on(tmp_path, content, operation="count", group_by="amount", period="month")
+    assert "Unknown period" in _run_on(tmp_path, content, operation="count", group_by="datum", period="week")
+
+
+def test_maximum_names_the_row(tmp_path):
+    result = _run_on(tmp_path, "id,who,amount\n1,Ann,5\n2,Ben,9\n", operation="max", column="amount")
+    assert result.startswith("max(amount): 9\nFound in 1 row(s):")
+    assert "Ben" in result and "Ann" not in result
+
+
+@pytest.mark.parametrize("args, note", [
+    ({"operation": "head", "limit": 5000}, "more rows not shown)"),
+    ({"operation": "unique", "column": "id"}, "more values not shown)"),
+])
+def test_long_lists_say_what_is_missing(tmp_path, args, note):
+    content = "id,text\n" + "".join(f"{i},{'long text ' * 50}\n" for i in range(3000))
+    result = _run_on(tmp_path, content, **args)
+    assert result.endswith(note)
+    assert len(result) < 8000
+
+
+def test_sort_by_number_date_or_text(tmp_path):
+    content = "who;amount;datum\nAnn;1.200,00;03.02.2026\nBen;90,00;01.12.2026\nCem;300,00;15.01.2025\nDee;;\n"
+
+    def order(**args):
+        result = _run_on(tmp_path, content, operation="sort", **args)
+        return [line.split(" ")[0] for line in result.splitlines()[3:]], result.splitlines()[0]
+
+    assert order(column="amount") == (
+        ["Ann", "Cem", "Ben"], "Sorted by amount, highest first (3 of 3 rows, 1 rows without a usable value left out):"
+    )
+    assert order(column="amount", ascending=True, limit=1)[0] == ["Ben"]
+    assert order(column="datum")[0] == ["Ben", "Ann", "Cem"]
+    assert order(column="who", ascending=True)[0] == ["Ann", "Ben", "Cem", "Dee"]
+    assert "(no rows)" in _run_on(tmp_path, content, operation="sort", column="who", filter_op="==", filter_value="Zoe")
+
+
+def test_adding_up_text_names_the_columns_with_numbers(tmp_path):
+    content = "who,amount\nAnn,5\nBen,9\n"
+    error = "Error: Column 'who' contains no numbers. Columns with numbers: amount."
+    assert _run_on(tmp_path, content, operation="sum", column="who", group_by="who") == error
+    assert _run_on(tmp_path, content, operation="sum", column="who") == error
+
+
+def test_ranking_groups_is_about_totals(tmp_path):
+    content = "who,amount\nAnn,5\nAnn,90\nBen,20\nCem,30\n"
+    result = _run_on(tmp_path, content, operation="min", column="amount", group_by="who")
+    assert "By total: highest Ann (95), lowest Ben (20)." in result
+    result = _run_on(tmp_path, content, operation="sort", column="amount", group_by="who", ascending=True)
+    assert result == "Aggregation: sum(amount) group by who\n  Ann: 95\n  Ben: 20\n  Cem: 30"
+
+
+def test_error_for_text_columns_is_quick_on_large_files(tmp_path):
+    """It once worked out the number format of a column anew for every row."""
+    content = "a,b,c,d\n" + "x,y,z,w\n" * 20_000
+    started = time.monotonic()
+    result = _run_on(tmp_path, content, operation="sum", column="a")
+    assert result.endswith("Columns with numbers: none.")
+    assert time.monotonic() - started < 5

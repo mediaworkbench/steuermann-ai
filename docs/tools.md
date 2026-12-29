@@ -148,8 +148,9 @@ Computes exact aggregates over workspace CSV/spreadsheet files and **JSON lists 
 | Operation | Description | Example trigger |
 | --- | --- | --- |
 | `summary` | Row count, column names, inferred numeric vs text per column | "Describe this spreadsheet", "what columns are there?" |
-| `aggregate` | `sum` / `mean` / `min` / `max` / `count` over a column; optional `group_by` | "sum the amount column", "average price per category" |
+| `aggregate` | `sum` / `mean` / `min` / `max` / `count` over a column; optional `group_by`, with `period` (`month` / `year`) for a date column. More than 40 groups: the 25 highest and 10 lowest. `min` / `max` name the row | "sum the amount column", "average price per category" |
 | `filter` | Rows where `column <op> value`; ops: `== != > >= < <= contains`; compares numbers, text (case-insensitive) and dates (`YYYY-MM-DD`, `DD.MM.YYYY`). On a date column, `contains` with `2026-02`, `02.2026`, `-02-` or `02.` selects that month, whatever the date format of the file. `filter_column` / `filter_op` / `filter_value` also limit the rows of every other operation | "filter where status == active", "sum of all amounts since 1 February" |
+| `sort` | Rows ordered by a column (numbers, dates or text), highest first or `ascending` | "the 3 smallest orders", "sort by amount" |
 | `head` / `tail` | First / last N rows (default 20) | "show the first 10 rows" |
 | `unique` | Distinct values in a column | "unique values in the status column" |
 | `value_counts` | Top-N value frequencies | "most common categories" |
@@ -162,7 +163,9 @@ Computes exact aggregates over workspace CSV/spreadsheet files and **JSON lists 
 
 **File access:** The tool receives the file's absolute `stored_path` via the tool-calling node's system prompt (native, structured and react mode). It validates the path is inside the workspace root (`CHAT_WORKSPACE_ROOT`) before reading — paths outside are rejected.
 
-**Intent boost triggers (gated on a CSV or JSON workspace doc being present):** "sum", "total", "average", "mean", "count", "group by", "filter", "how many rows", "how many entries", "value counts", "head", "tail", "unique", "Summe", "Durchschnitt", "Mittelwert", "wie viele Zeilen", "Spalte auswerten", "CSV auswerten", "Tabelle auswerten", "gruppieren", "filtern", "highest", "lowest", "largest", "smallest", "how many", "höchste", "niedrigste", "größte", "kleinste", "gesamt", "wie viele". When one matches and a data file is present, the tool also passes both routing gates (like web search, map and weather), so a near-tie with `calculator_tool` can't drop it.
+**Routing:** With a CSV or JSON workspace document in the turn the tool is always offered, past both routing gates; the model decides. A call with an unknown column or a text column to add up goes back to the model with the reason.
+
+**Intent boost triggers (gated on a CSV or JSON workspace doc being present):** "sum", "total", "average", "mean", "count", "group by", "filter", "how many rows", "how many entries", "value counts", "head", "tail", "unique", "Summe", "Durchschnitt", "Mittelwert", "wie viele Zeilen", "Spalte auswerten", "CSV auswerten", "Tabelle auswerten", "gruppieren", "filtern", "highest", "lowest", "largest", "smallest", "how many", "höchste", "niedrigste", "größte", "kleinste", "gesamt", "wie viele".
 
 **Returns:** Compact human-readable text (not JSON). Errors start with `"Error: …"`.
 
@@ -197,7 +200,9 @@ Searches the web through [SearXNG](https://docs.searxng.org/), a metasearch serv
 
 Fetches one web page and returns its text. Runs as a Model Context Protocol (MCP) server inside the Docker stack (`duckduckgo-mcp:8000`), which refuses private and internal addresses.
 
-**URL intent routing:** When a URL is detected anywhere in the user's message, the routing layer applies a +0.2 intent boost to this tool.
+**URL intent routing:** When the user's message contains a URL (other than an image), the tool is always offered to the model, past both routing gates; the model decides.
+
+**Long pages:** up to 100,000 characters are fetched. A page over 12,000 characters is shortened to its beginning plus the passages closest to the question, with `[…]` for left-out parts and a note how much is shown.
 
 **Configuration keys** in the profile's `tools.yaml`:
 

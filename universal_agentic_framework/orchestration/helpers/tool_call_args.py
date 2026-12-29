@@ -66,6 +66,13 @@ def coerce_tool_args(tool_obj: Any, tool_args: Any) -> Tuple[Any, Optional[str]]
         return tool_args, str(val_err)
 
 
+def rejected_arguments(tool_name: str, result: Any) -> Optional[str]:
+    """The reason when a data-file call could not be computed as asked (unknown column or
+    operation, text instead of numbers); the model can then correct its arguments."""
+    text = str(result)
+    return text if tool_name == "csv_analyze_tool" and text.startswith("Error:") else None
+
+
 # Tool arguments that name a local file the tool opens (vision tools, csv_analyze_tool).
 _LOCAL_PATH_ARGS = ("image_source", "file_path")
 

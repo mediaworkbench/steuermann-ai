@@ -79,6 +79,7 @@ from universal_agentic_framework.orchestration.respond.text_cleanup import (
     filter_untrusted_urls,
 )
 from universal_agentic_framework.orchestration.respond.failures import llm_failure_message
+from universal_agentic_framework.orchestration.helpers.long_results import cut_tool_result, shorten_page_result
 from universal_agentic_framework.orchestration.respond.prompt_builder import (
     build_tool_results_block,
     select_synthesis_instruction,
@@ -118,6 +119,7 @@ from universal_agentic_framework.orchestration.helpers import (
     apply_web_search_max_results,
     infer_extract_webpage_url,
     coerce_tool_args,
+    rejected_arguments,
     check_local_path_args,
     turn_local_paths,
     get_routing_embedding_provider,
@@ -587,9 +589,8 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
             csv_workspace_doc_present = any(
                 is_data_file_doc(d) for d in (state.get("workspace_documents") or [])
             )
-            intents["csv_analysis_requested"] = bool(
-                intents.get("mentions_csv_analysis") and csv_workspace_doc_present
-            )
+            intents["data_file_present"] = csv_workspace_doc_present
+            intents["webpage_in_query"] = bool(intents.get("url_in_query") and not intents.get("image_in_query"))
 
             if intents["asks_about_tools"]:
                 logger.info("Meta-question detected: skipping tool pre-filter")
@@ -650,7 +651,7 @@ def node_prefilter_tools(state: GraphState) -> GraphState:
             # Apply top-K
             scored_tools = apply_top_k_scored_tools(scored_tools, top_k)
 
-            # Override-protected tools: those whose explicit intent fired (weather/map/web/csv)
+            # Override-protected tools: those whose explicit intent fired (weather/map/web/page/data file)
             # and the image tools that fit a turn with an image.
             # The intent-override floor only lifts *low* scores; it does not stop a
             # high-scoring tool from being swept away when another boosted tool (e.g.
@@ -883,6 +884,7 @@ def node_call_tools_native(state: GraphState) -> GraphState:
                 # Snapshotted per attempt so a model legitimately calling the same tool twice
                 # within one response is still honoured.
                 executed_before = set(tool_results.keys())
+                rejections: List[str] = []
                 _requested_results = (state.get("prefilter_intents") or {}).get("requested_web_results")
                 for tc in tool_calls:
                     tool_name = tc.get("name", "")
@@ -931,6 +933,12 @@ def node_call_tools_native(state: GraphState) -> GraphState:
                             )
                             result = tool_obj._run(request_url=url_in_query)
 
+                        if attempt < max_retries and (reason := rejected_arguments(tool_name, result)):
+                            logger.warning("Tool rejected the arguments", tool=tool_name, attempt=attempt)
+                            parse_error = True
+                            rejections.append(f"{tool_name}: {reason}")
+                            continue
+
                         record_tool_success(
                             tool_name=tool_name,
                             result=result,
@@ -959,7 +967,10 @@ def node_call_tools_native(state: GraphState) -> GraphState:
                 from langchain_core.messages import AIMessage
                 messages.append(AIMessage(content=response.content or ""))
                 messages.append(HumanMessage(
-                    content="Your previous tool call had errors. Please try again with valid tool names and arguments."
+                    content="\n".join([
+                        "Your previous tool call had errors. Please try again with valid tool names and arguments.",
+                        *rejections,
+                    ])
                 ))
 
             state["tool_results"] = tool_results
@@ -1186,6 +1197,14 @@ def node_call_tools_structured(state: GraphState) -> GraphState:
                 try:
                     check_local_path_args(tool_args, _allowed_paths)
                     result = tool_obj._run(**tool_args)
+                    if attempt < max_retries and (reason := rejected_arguments(tool_name, result)):
+                        logger.warning("Tool rejected the arguments (structured)", tool=tool_name, attempt=attempt)
+                        from langchain_core.messages import AIMessage
+                        messages.append(AIMessage(content=response_text))
+                        messages.append(HumanMessage(
+                            content=f"{reason}\nCorrect the arguments and respond with ONLY the JSON tool call."
+                        ))
+                        continue
                     record_tool_success(
                         tool_name=tool_name,
                         result=result,
@@ -1716,7 +1735,7 @@ def node_generate_response(state: GraphState) -> GraphState:
         if isinstance(_m.get("content"), str):
             used_tokens += estimate_content_tokens(_m["content"])
     for _result in (tool_results or {}).values():
-        used_tokens += estimate_content_tokens(str(_result))
+        used_tokens += estimate_content_tokens(cut_tool_result(str(_result)))
     files_budget = _context_document_budget(config, state, used_tokens)
     attachment_need = sum(
         context_item_need(str(a.get("extracted_text") or ""))
@@ -2347,6 +2366,16 @@ def build_graph() -> StateGraph:
 
     # --- Pass-through convergence node after Layer 2 tool calling ---
     def _after_tool_call(state: GraphState) -> GraphState:
+        """Shorten a long web page to the parts that fit the question."""
+        try:
+            shorten_page_result(
+                state.get("tool_results") or {},
+                state.get("tool_execution_results") or {},
+                latest_user_message(state.get("messages")),
+                lambda texts: _get_routing_embedding_provider(load_core_config())[0].encode(texts),
+            )
+        except Exception as e:  # noqa: BLE001 - the prompt then gets the marked beginning of the page
+            logger.warning("Could not select passages of the web page", error=str(e))
         return state
     
     # Add core nodes

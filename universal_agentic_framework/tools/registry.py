@@ -24,6 +24,8 @@ except Exception:  # pragma: no cover - fallback when schema not available
 
 logger = logging.getLogger(__name__)
 
+_PAGE_MAX_CHARS = 100_000
+
 
 @dataclass
 class ToolManifest:
@@ -122,6 +124,10 @@ class MCPServerTool(BaseTool):
         if normalized_query and not normalized_query.startswith(("http://", "https://")):
             if normalized_query.startswith("www."):
                 normalized_query = f"https://{normalized_query}"
+
+        # The server returns 8,000 characters by default; long pages are shortened to the
+        # parts that fit the question afterwards (helpers/long_results.py).
+        normalized_kwargs.setdefault("max_length", _PAGE_MAX_CHARS)
 
         return normalized_query, normalized_kwargs
 

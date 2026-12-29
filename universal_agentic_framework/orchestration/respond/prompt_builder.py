@@ -10,16 +10,14 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Set
 
+from universal_agentic_framework.orchestration.helpers.long_results import cut_tool_result
+
 # Tools whose output must be relayed verbatim — a synthesis instruction makes the model
 # second-guess an already-correct result (OCR text, decoded barcodes, structured JSON).
 _VERBATIM_RELAY_TOOLS = {
     "ocr_tool", "read_barcodes_tool", "image_metadata_tool",
     "analyze_document_tool", "analyze_chart_tool",
 }
-
-# Per-tool result text is capped before injection so one huge tool dump can't crowd out the
-# rest of the prompt.
-_TOOL_RESULT_RENDER_CAP = 8000
 
 
 def build_tool_results_block(
@@ -37,8 +35,8 @@ def build_tool_results_block(
         envelope = tool_execution_results.get(tool_name, {})
         # Use full output_text (not the 300-char summary) so models have enough content.
         full_result = envelope.get("output_text") or result
-        rendered = str(full_result)[:_TOOL_RESULT_RENDER_CAP]
-        lines.append(f"{header}\n{rendered}")
+        # One huge result must not crowd out the rest of the prompt.
+        lines.append(f"{header}\n{cut_tool_result(str(full_result))}")
     tool_context = "\n\n".join(lines)
     return (
         f"\n\n=== TOOL RESULTS ===\n{tool_context}\n=== END TOOL RESULTS ===\n"

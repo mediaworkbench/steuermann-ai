@@ -101,7 +101,7 @@ class TestExtractWebpageMCPIntegration:
         mock_session.call_tool.assert_called_once()
         call_args = mock_session.call_tool.call_args
         assert call_args[0][0] == "fetch_content"  # default tool
-        assert call_args[1]["arguments"] == {"url": "https://example.com"}
+        assert call_args[1]["arguments"] == {"url": "https://example.com", "max_length": 100_000}
 
     @patch("mcp.ClientSession")
     @patch("mcp.client.streamable_http.streamable_http_client")

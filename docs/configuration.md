@@ -439,6 +439,7 @@ Tool selection uses a three-tier architecture:
 **Filtering gates (Layer 1):**
 
 - `min_top_score` gate: If no tool scores above this value, skip Layer 2 entirely (the query is conversational, not tool-worthy). Prevents unnecessary LLM tool-calling calls.
+- Always offered, whatever the gates say: web search, map, weather and current time when asked for, `extract_webpage_mcp` for a URL, `csv_analyze_tool` with a data file in the turn, and matching image tools with an image.
 - `min_spread` gate: If the top tool does not lead the second-highest-scoring tool by at least `min_spread`, clear all candidates. Comparing against the runner-up (rather than the mean) keeps a single clear winner while still suppressing flat distributions where no tool stands out.
 - `similarity_threshold`: After gates pass, only tools scoring above this are forwarded as candidates.
 

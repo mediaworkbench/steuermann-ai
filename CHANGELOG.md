@@ -42,6 +42,10 @@
 - chore: removed the settings `memory.retention` and `tool_routing.force_tool_use_score`; the first never had an effect.
 - fix: questions about CSV and JSON files use the real column names instead of guessed ones, and a month filter no longer also counts the same day of other months.
 - fix: CSV files whose first heading contains a line break are read correctly.
+- fix: a web page named in a message is always read; for some questions the page was never opened and its content made up.
+- fix: answers about long web pages use the passages that fit the question instead of only the beginning, and the model is told when something is missing.
+- fix: any question about an open CSV or JSON file can use the spreadsheet tool, and rankings over many groups show the highest and lowest values; the right answer used to be cut off.
+- feat: the spreadsheet tool sorts rows, combines dates by month or year and names the row with the highest or lowest value.
 - chore: removed the unused country detection for web searches and the `pycountry` package.
 
 ## [0.5.1] — components updates
